@@ -1,6 +1,6 @@
-import { CandlestickChart, Database } from 'lucide-react';
+import { Activity, CandlestickChart, Database } from 'lucide-react';
 
-export type ActiveSection = 'data' | 'chart';
+export type ActiveSection = 'data' | 'chart' | 'strategy';
 
 interface TopNavProps {
   activeSection: ActiveSection;
@@ -9,6 +9,13 @@ interface TopNavProps {
 }
 
 export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopNavProps) {
+  const ctaLabel =
+    activeSection === 'data'
+      ? 'نمودار'
+      : activeSection === 'chart'
+        ? 'استراتژی'
+        : 'داده جدید';
+
   return (
     <header className="h-14 shrink-0 border-b border-slate-800/90 bg-[#0e1420] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-8 overflow-hidden">
       {/* Zone 1: Brand wordmark */}
@@ -53,6 +60,23 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
             <span className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-sky-400" />
           )}
         </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectSection('strategy')}
+          className={`relative flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            activeSection === 'strategy'
+              ? 'text-sky-400'
+              : 'text-slate-400 hover:text-slate-100'
+          }`}
+        >
+          <Activity className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="sm:hidden">استراتژی</span>
+          <span className="hidden sm:inline">استراتژی و بک‌تست</span>
+          {activeSection === 'strategy' && (
+            <span className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-sky-400" />
+          )}
+        </button>
       </nav>
 
       {/* Zone 3: Single primary action */}
@@ -62,7 +86,7 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
           onClick={onPrimaryAction}
           className="px-2.5 sm:px-4 py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          {activeSection === 'data' ? 'نمودار' : 'داده جدید'}
+          {ctaLabel}
         </button>
       </div>
     </header>

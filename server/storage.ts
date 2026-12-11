@@ -6,12 +6,15 @@ import type {
   DrawingObject,
   IngestionJob,
 } from '../src/types/market';
+import type { PinnedStrategyRun, StrategyPreset } from '../src/types/strategy';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const CANDLES_DIR = path.join(DATA_DIR, 'candles');
 const DATASETS_FILE = path.join(DATA_DIR, 'datasets.json');
 const JOBS_FILE = path.join(DATA_DIR, 'jobs.json');
 const DRAWINGS_FILE = path.join(DATA_DIR, 'drawings.json');
+const STRATEGY_PRESETS_FILE = path.join(DATA_DIR, 'strategy_presets.json');
+const STRATEGY_RUNS_FILE = path.join(DATA_DIR, 'strategy_runs.json');
 
 let tempCounter = 0;
 
@@ -169,6 +172,58 @@ export function saveDrawings(datasetId: string, drawings: DrawingObject[]): void
   const map = readJsonFile<Record<string, DrawingObject[]>>(DRAWINGS_FILE, {});
   map[datasetId] = drawings;
   writeJsonAtomic(DRAWINGS_FILE, map);
+}
+
+export function listStrategyPresets(strategyId?: string): StrategyPreset[] {
+  ensureStorageDirs();
+  const all = readJsonFile<StrategyPreset[]>(STRATEGY_PRESETS_FILE, []);
+  return strategyId ? all.filter((p) => p.strategyId === strategyId) : all;
+}
+
+export function upsertStrategyPreset(preset: StrategyPreset): void {
+  ensureStorageDirs();
+  const all = readJsonFile<StrategyPreset[]>(STRATEGY_PRESETS_FILE, []);
+  const idx = all.findIndex((p) => p.id === preset.id);
+  if (idx >= 0) {
+    all[idx] = preset;
+  } else {
+    all.unshift(preset);
+  }
+  writeJsonAtomic(STRATEGY_PRESETS_FILE, all);
+}
+
+export function deleteStrategyPreset(id: string): void {
+  ensureStorageDirs();
+  const remaining = readJsonFile<StrategyPreset[]>(STRATEGY_PRESETS_FILE, []).filter(
+    (p) => p.id !== id
+  );
+  writeJsonAtomic(STRATEGY_PRESETS_FILE, remaining);
+}
+
+export function listPinnedStrategyRuns(strategyId?: string): PinnedStrategyRun[] {
+  ensureStorageDirs();
+  const all = readJsonFile<PinnedStrategyRun[]>(STRATEGY_RUNS_FILE, []);
+  return strategyId ? all.filter((r) => r.strategyId === strategyId) : all;
+}
+
+export function upsertPinnedStrategyRun(run: PinnedStrategyRun): void {
+  ensureStorageDirs();
+  const all = readJsonFile<PinnedStrategyRun[]>(STRATEGY_RUNS_FILE, []);
+  const idx = all.findIndex((r) => r.id === run.id);
+  if (idx >= 0) {
+    all[idx] = run;
+  } else {
+    all.unshift(run);
+  }
+  writeJsonAtomic(STRATEGY_RUNS_FILE, all.slice(0, 40));
+}
+
+export function deletePinnedStrategyRun(id: string): void {
+  ensureStorageDirs();
+  const remaining = readJsonFile<PinnedStrategyRun[]>(STRATEGY_RUNS_FILE, []).filter(
+    (r) => r.id !== id
+  );
+  writeJsonAtomic(STRATEGY_RUNS_FILE, remaining);
 }
 
 export function clearStorageCacheForTests(): void {

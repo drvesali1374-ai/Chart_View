@@ -17,6 +17,7 @@ import {
   computeCrosshairPosition,
   findCandleIndexAtOrBefore,
   fitAllCandlesViewport,
+  focusTimeRangeViewport,
   formatDurationMs,
   formatPrice,
   formatTimestamp,
@@ -39,6 +40,7 @@ import { renderStrategyOverlays } from '../core/strategyLayer';
 export interface TradingChartHandle {
   fitAll: () => void;
   jumpToLatest: () => void;
+  focusTimeRange: (startMs: number, endMs: number) => void;
   resetAutoScale: () => void;
   zoomIn: () => void;
   zoomOut: () => void;
@@ -62,6 +64,7 @@ interface TradingChartCanvasProps {
   drawings: DrawingObject[];
   selectedDrawingId: string | null;
   strategyOverlays?: StrategyOverlayDataset[];
+  focusTarget?: { startTimeMs: number; endTimeMs: number; nonce: number } | null;
   onSelectDrawing: (id: string | null) => void;
   onCreateDrawing: (drawing: Omit<DrawingObject, 'id' | 'createdAt' | 'updatedAt'>) => void;
   onUpdateDrawing: (drawing: DrawingObject, commitUndo?: boolean) => void;
@@ -104,6 +107,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
       drawings,
       selectedDrawingId,
       strategyOverlays = [],
+      focusTarget = null,
       onSelectDrawing,
       onCreateDrawing,
       onUpdateDrawing,
@@ -194,6 +198,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
     const lastTimeframeRef = useRef<TimeframeId>(timeframe);
     const prevFirstOpenTimeRef = useRef<number | null>(null);
     const prevLastOpenTimeRef = useRef<number | null>(null);
+    const lastAppliedFocusNonceRef = useRef<number>(0);
     const onNeedOlderDataRef = useRef(onNeedOlderData);
     onNeedOlderDataRef.current = onNeedOlderData;
 
@@ -290,10 +295,22 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
         }
       }
 
+      if (focusTarget && focusTarget.nonce !== lastAppliedFocusNonceRef.current) {
+        lastAppliedFocusNonceRef.current = focusTarget.nonce;
+        vpRef.current = focusTimeRangeViewport(
+          candles,
+          timeframe,
+          focusTarget.startTimeMs,
+          focusTarget.endTimeMs,
+          vpRef.current
+        );
+        onAutoScaleChange(true);
+      }
+
       prevFirstOpenTimeRef.current = newFirst;
       prevLastOpenTimeRef.current = newLast;
       scheduleRender();
-    }, [datasetId, timeframe, candles]);
+    }, [datasetId, timeframe, candles, focusTarget?.nonce]);
 
     // Trigger redraw on style/tool/drawings changes
     useEffect(() => {
@@ -340,6 +357,17 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
       },
       jumpToLatest() {
         vpRef.current = jumpToLatestViewport(propsRef.current.candles, vpRef.current, 110);
+        onAutoScaleChange(true);
+        scheduleRender();
+      },
+      focusTimeRange(startMs: number, endMs: number) {
+        vpRef.current = focusTimeRangeViewport(
+          propsRef.current.candles,
+          propsRef.current.timeframe,
+          startMs,
+          endMs,
+          vpRef.current
+        );
         onAutoScaleChange(true);
         scheduleRender();
       },

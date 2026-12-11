@@ -1,0 +1,297 @@
+import type {
+  MarketType,
+  SignalDirection,
+  StrategyDecisionMarker,
+  StrategyOverlayDataset,
+  StrategyTrendOverlay,
+  TimeframeId,
+} from './market';
+
+export type TrendSearchMethod = 'no_overlap' | 'gap_overlap';
+export type ExecutionMode = 'net_tv' | 'isolated_hedge';
+export type AmbiguousBarPolicy = 'tv_ohlc' | 'conservative_sl' | 'optimistic_tp';
+export type CandleClass = 'A' | 'B' | 'C';
+
+export type TrendStagedParams = {
+  minBars: number;
+  maxBars: number;
+  minMovePercent: number; // N
+  trendSearchMethod: TrendSearchMethod;
+  gapBars: number;
+  tpPercentM: number; // M
+  slPercentK: number; // K
+  pos1SizePct: number;
+  pos2SizePct: number;
+  pos3SizePct: number;
+};
+
+export interface BacktestAccountConfig {
+  initialCapital: number;
+  commissionPct: number;
+  slippagePct: number;
+  qtyStep: number;
+  executionMode: ExecutionMode;
+  ambiguousBarPolicy: AmbiguousBarPolicy;
+}
+
+export interface StrategyParamField {
+  key: string;
+  label: string;
+  group: 'trend' | 'risk' | 'sizing';
+  type: 'number' | 'select';
+  min?: number;
+  max?: number;
+  step?: number;
+  suffix?: string;
+  description?: string;
+  options?: Array<{ value: string; label: string }>;
+  visibleWhen?: (params: Record<string, unknown>) => boolean;
+}
+
+export type CycleEndReason =
+  | 'tp_hit'
+  | 'sl_3_failed'
+  | 'time_expired'
+  | 'reversed_by_cycle'
+  | 'open_at_end'
+  | 'no_next_bar';
+
+export interface StrategyTrade {
+  id: string;
+  cycleId: string;
+  cycleNumber: number;
+  positionNumber: 1 | 2 | 3;
+  direction: SignalDirection;
+  signalBarIdx: number;
+  signalTimeMs: number;
+  signalCandleClass: CandleClass;
+  entryBarIdx: number;
+  entryTimeMs: number;
+  entryPrice: number;
+  qty: number;
+  notionalValue: number;
+  equityAtDecision: number;
+  sizePct: number;
+  tpPrice: number;
+  slPrice: number;
+  exitBarIdx?: number;
+  exitTimeMs?: number;
+  exitPrice?: number;
+  exitReason: 'tp' | 'sl' | 'reversed_by_cycle' | 'open';
+  grossPnl: number;
+  commissionPaid: number;
+  netPnl: number;
+  pnlPercentOnNotional: number;
+  pnlPercentOnEquity: number;
+  holdingBars: number;
+  bothTargetsTouchedOnBar?: boolean;
+  reversingCycleId?: string;
+}
+
+export interface StrategyCycle {
+  id: string;
+  cycleNumber: number;
+  trend: StrategyTrendOverlay;
+  startBarIdx: number;
+  endBarIdx: number;
+  L: number;
+  R: number;
+  D: number;
+  threshold25: number;
+  endCandleClass: CandleClass;
+  windowStartBarIdx: number;
+  windowEndBarIdx: number;
+  windowBarsAllowed: number;
+  positionsOpened: number;
+  trades: StrategyTrade[];
+  decisionMarkers: StrategyDecisionMarker[];
+  status: 'active' | 'completed';
+  endReason: CycleEndReason;
+  endTimeMs: number;
+  totalNetPnl: number;
+  totalCommission: number;
+  pnlAttributable: boolean;
+}
+
+export interface EquityPoint {
+  barIdx: number;
+  timeMs: number;
+  equity: number;
+  cash: number;
+  unrealizedPnl: number;
+  drawdownValue: number;
+  drawdownPercent: number;
+  netPositionUnits: number;
+}
+
+export interface BucketPerformanceStats {
+  label: string;
+  count: number;
+  wins: number;
+  losses: number;
+  reversed: number;
+  openCount: number;
+  winRate: number;
+  grossProfit: number;
+  grossLoss: number;
+  netPnl: number;
+  avgPnl: number;
+  profitFactor: number;
+}
+
+export interface PeriodPerformanceStats {
+  periodKey: string;
+  startTimeMs: number;
+  endTimeMs: number;
+  trendsCount: number;
+  cyclesCount: number;
+  tpCyclesCount: number;
+  tradesCount: number;
+  wins: number;
+  winRate: number;
+  netPnl: number;
+  returnPercent: number;
+  maxDrawdownPercent: number;
+  profitFactor: number;
+}
+
+export interface StrategyAnalyticsSummary {
+  initialCapital: number;
+  finalEquity: number;
+  netProfit: number;
+  netProfitPercent: number;
+  grossProfit: number;
+  grossLoss: number;
+  profitFactor: number;
+  expectancyPerTrade: number;
+  payoffRatio: number;
+  maxDrawdownValue: number;
+  maxDrawdownPercent: number;
+  maxDrawdownDurationBars: number;
+  returnOverMaxDrawdown: number;
+  totalCommission: number;
+  avgHoldingBars: number;
+  maxConsecutiveWins: number;
+  maxConsecutiveLosses: number;
+
+  totalTrends: number;
+  bullishTrends: number;
+  bearishTrends: number;
+  avgTrendLengthBars: number;
+  avgTrendMovePercent: number;
+  avgTrendRangeR: number;
+
+  totalCycles: number;
+  cyclesWithTrades: number;
+  cyclesEndedByTp: number;
+  cyclesEndedByTpP1: number;
+  cyclesEndedByTpP2: number;
+  cyclesEndedByTpP3: number;
+  cyclesEndedBy3Sl: number;
+  cyclesEndedByTimeExpired: number;
+  cyclesEndedByReversal: number;
+  cyclesOpenAtEnd: number;
+  cycleSuccessRate: number;
+
+  totalClosedTrades: number;
+  openTradesCount: number;
+  winningTrades: number;
+  losingTrades: number;
+  reversedTradesCount: number;
+  ambiguousBarTradesCount: number;
+  winRate: number;
+  avgWin: number;
+  avgLoss: number;
+
+  byPositionSlot: {
+    p1: BucketPerformanceStats;
+    p2: BucketPerformanceStats;
+    p3: BucketPerformanceStats;
+  };
+  byDirection: {
+    long: BucketPerformanceStats;
+    short: BucketPerformanceStats;
+  };
+  byDecisionClass: {
+    A: BucketPerformanceStats;
+    B: BucketPerformanceStats;
+    C: BucketPerformanceStats;
+  };
+  byPeriod: PeriodPerformanceStats[];
+}
+
+export interface StrategyBacktestResult {
+  strategyId: string;
+  strategyName: string;
+  datasetId: string;
+  symbol: string;
+  exchange: string;
+  marketType: MarketType;
+  timeframe: TimeframeId;
+  rangeStartMs: number;
+  rangeEndMs: number;
+  candlesCount: number;
+  formingBarsSkipped: number;
+  params: Record<string, unknown>;
+  account: BacktestAccountConfig;
+  trends: StrategyTrendOverlay[];
+  decisionMarkers: StrategyDecisionMarker[];
+  cycles: StrategyCycle[];
+  trades: StrategyTrade[];
+  equityCurve: EquityPoint[];
+  summary: StrategyAnalyticsSummary;
+  executionMs: number;
+  warnings: string[];
+}
+
+export interface StrategyDefinition<TParams extends Record<string, unknown> = Record<string, unknown>> {
+  id: string;
+  name: string;
+  shortName: string;
+  version: string;
+  description: string;
+  parameterSchema: StrategyParamField[];
+  defaultParams: TParams;
+  validateParams: (params: TParams) => { valid: boolean; errors: string[] };
+  runBacktest: (input: {
+    datasetId: string;
+    symbol: string;
+    exchange: string;
+    marketType: MarketType;
+    timeframe: TimeframeId;
+    candles: import('./market').Candle[];
+    params: TParams;
+    account: BacktestAccountConfig;
+  }) => StrategyBacktestResult;
+}
+
+export interface StrategyPreset {
+  id: string;
+  strategyId: string;
+  name: string;
+  params: Record<string, unknown>;
+  account: BacktestAccountConfig;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PinnedStrategyRun {
+  id: string;
+  label: string;
+  strategyId: string;
+  strategyName: string;
+  datasetId: string;
+  symbol: string;
+  exchange: string;
+  marketType: MarketType;
+  timeframe: TimeframeId;
+  rangeStartMs: number;
+  rangeEndMs: number;
+  params: Record<string, unknown>;
+  account: BacktestAccountConfig;
+  summary: StrategyAnalyticsSummary;
+  compactEquity: Array<{ timeMs: number; equity: number; drawdownPercent: number }>;
+  createdAt: number;
+}
+
+export type { StrategyOverlayDataset };

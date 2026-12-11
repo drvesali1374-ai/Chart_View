@@ -7,6 +7,7 @@ import type {
   MarketType,
   TimeframeId,
 } from '../types/market';
+import type { PinnedStrategyRun, StrategyPreset } from '../types/strategy';
 
 export interface ExchangeInfo {
   id: ExchangeId;
@@ -142,6 +143,54 @@ export async function saveDrawingsRemote(datasetId: string, drawings: DrawingObj
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ drawings }),
+  });
+  await handleJson(res);
+}
+
+export async function fetchStrategyPresets(strategyId?: string): Promise<StrategyPreset[]> {
+  const qs = strategyId ? `?strategyId=${encodeURIComponent(strategyId)}` : '';
+  const res = await fetch(`/api/strategies/presets${qs}`);
+  const data = await handleJson<{ presets: StrategyPreset[] }>(res);
+  return data.presets;
+}
+
+export async function saveStrategyPresetRemote(preset: StrategyPreset): Promise<StrategyPreset> {
+  const res = await fetch('/api/strategies/presets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preset }),
+  });
+  const data = await handleJson<{ preset: StrategyPreset }>(res);
+  return data.preset;
+}
+
+export async function deleteStrategyPresetRemote(id: string): Promise<void> {
+  const res = await fetch(`/api/strategies/presets/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  await handleJson(res);
+}
+
+export async function fetchPinnedRuns(strategyId?: string): Promise<PinnedStrategyRun[]> {
+  const qs = strategyId ? `?strategyId=${encodeURIComponent(strategyId)}` : '';
+  const res = await fetch(`/api/strategies/runs${qs}`);
+  const data = await handleJson<{ runs: PinnedStrategyRun[] }>(res);
+  return data.runs;
+}
+
+export async function savePinnedRunRemote(run: PinnedStrategyRun): Promise<PinnedStrategyRun> {
+  const res = await fetch('/api/strategies/runs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ run }),
+  });
+  const data = await handleJson<{ run: PinnedStrategyRun }>(res);
+  return data.run;
+}
+
+export async function deletePinnedRunRemote(id: string): Promise<void> {
+  const res = await fetch(`/api/strategies/runs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   });
   await handleJson(res);
 }

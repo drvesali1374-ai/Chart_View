@@ -30,6 +30,8 @@ import type {
   DisplayTimezone,
   DrawingObject,
   DrawingToolType,
+  StrategyOverlayDataset,
+  StrategyOverlayVisibility,
   TimeframeId,
 } from '../types/market';
 import { formatPrice, formatTimestamp } from '../core/coordinates';
@@ -48,11 +50,28 @@ import {
 import { DRAWING_TOOL_NAMES, DrawingInspectorPanel } from './DrawingInspectorPanel';
 import { DrawingSettingsPanel } from './DrawingSettingsPanel';
 
+export interface ChartFocusRequest {
+  datasetId: string;
+  timeframe: TimeframeId;
+  startTimeMs: number;
+  endTimeMs: number;
+  cycleId?: string | null;
+  nonce: number;
+}
+
 interface ChartWorkspaceProps {
   datasets: DatasetWithCompat[];
   selectedDatasetId: string | null;
   onSelectDataset: (id: string) => void;
   onGoToDataManager: () => void;
+  strategyOverlay?: {
+    datasetId: string;
+    timeframe: TimeframeId;
+    overlay: StrategyOverlayDataset;
+  } | null;
+  focusRequest?: ChartFocusRequest | null;
+  onHighlightCycle?: (cycleId: string | null) => void;
+  onGoToStrategy?: () => void;
 }
 
 const DRAWING_TOOLS: Array<{
@@ -75,6 +94,9 @@ export function ChartWorkspace({
   selectedDatasetId,
   onSelectDataset,
   onGoToDataManager,
+  strategyOverlay = null,
+  focusRequest = null,
+  onGoToStrategy,
 }: ChartWorkspaceProps) {
   const chartRef = useRef<TradingChartHandle | null>(null);
 
@@ -82,6 +104,14 @@ export function ChartWorkspace({
     () => datasets.find((d) => d.id === selectedDatasetId) ?? datasets[0] ?? null,
     [datasets, selectedDatasetId]
   );
+
+  const [strategyLayerEnabled, setStrategyLayerEnabled] = useState(true);
+  const [strategyVisibility, setStrategyVisibility] = useState<StrategyOverlayVisibility>({
+    showTrends: true,
+    showDecisionCandles: true,
+    showPositions: true,
+    showTpSl: true,
+  });
 
   const [timeframe, setTimeframe] = useState<TimeframeId>('5m');
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -116,13 +146,21 @@ export function ChartWorkspace({
   const drawingsRef = useRef<DrawingObject[]>([]);
   drawingsRef.current = drawings;
 
-  // Keep timeframe valid when dataset changes
+  // Keep timeframe valid when dataset changes (or apply focusRequest timeframe)
   useEffect(() => {
     if (!selectedDataset) return;
+    if (
+      focusRequest &&
+      focusRequest.datasetId === selectedDataset.id &&
+      selectedDataset.compatibleTimeframes.includes(focusRequest.timeframe)
+    ) {
+      setTimeframe(focusRequest.timeframe);
+      return;
+    }
     if (!selectedDataset.compatibleTimeframes.includes(timeframe)) {
       setTimeframe(selectedDataset.baseTimeframe);
     }
-  }, [selectedDataset?.id]);
+  }, [selectedDataset?.id, focusRequest?.nonce]);
 
   // Windowed initial load + incremental tail sync on dataset.version change
   useEffect(() => {
@@ -144,17 +182,30 @@ export function ChartWorkspace({
     if (!isSameSeries) {
       setCandlesLoading(true);
       setCandlesError(null);
-      fetchDatasetCandles({
-        datasetId: selectedDataset.id,
-        timeframe: activeTf,
-        tail: true,
-        limit: 2500,
-      })
+      const needsFullForFocus =
+        Boolean(focusRequest) &&
+        focusRequest!.datasetId === selectedDataset.id &&
+        focusRequest!.timeframe === activeTf;
+
+      fetchDatasetCandles(
+        needsFullForFocus
+          ? {
+              datasetId: selectedDataset.id,
+              timeframe: activeTf,
+              order: 'asc',
+            }
+          : {
+              datasetId: selectedDataset.id,
+              timeframe: activeTf,
+              tail: true,
+              limit: 2500,
+            }
+      )
         .then((res) => {
           if (cancelled) return;
           loadedSeriesKeyRef.current = seriesKey;
           setCandles(res.candles);
-          setHasMoreBefore(Boolean(res.hasMoreBefore));
+          setHasMoreBefore(needsFullForFocus ? false : Boolean(res.hasMoreBefore));
         })
         .catch((err) => {
           if (cancelled) return;
@@ -229,6 +280,73 @@ export function ChartWorkspace({
         loadingOlderRef.current = false;
       });
   }, [selectedDataset, hasMoreBefore, timeframe]);
+
+  useEffect(() => {
+    if (!focusRequest || !selectedDataset) return;
+    if (focusRequest.datasetId !== selectedDataset.id) return;
+
+    const activeTf = selectedDataset.compatibleTimeframes.includes(timeframe)
+      ? timeframe
+      : selectedDataset.baseTimeframe;
+    if (activeTf !== focusRequest.timeframe) return;
+    if (candlesLoading || candles.length === 0) return;
+
+    const firstLoaded = candles[0].openTime;
+    if (focusRequest.startTimeMs < firstLoaded && hasMoreBefore) {
+      let cancelled = false;
+      setCandlesLoading(true);
+      fetchDatasetCandles({
+        datasetId: selectedDataset.id,
+        timeframe: activeTf,
+        order: 'asc',
+      })
+        .then((res) => {
+          if (cancelled) return;
+          setCandles(res.candles);
+          setHasMoreBefore(false);
+        })
+        .finally(() => {
+          if (!cancelled) setCandlesLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [focusRequest, selectedDataset, timeframe, candles, candlesLoading, hasMoreBefore]);
+
+  const readyFocusTarget = useMemo(() => {
+    if (!focusRequest || !selectedDataset || candlesLoading || candles.length === 0) return null;
+    if (focusRequest.datasetId !== selectedDataset.id) return null;
+    const activeTf = selectedDataset.compatibleTimeframes.includes(timeframe)
+      ? timeframe
+      : selectedDataset.baseTimeframe;
+    if (activeTf !== focusRequest.timeframe) return null;
+    if (focusRequest.startTimeMs < candles[0].openTime && hasMoreBefore) return null;
+    return {
+      startTimeMs: focusRequest.startTimeMs,
+      endTimeMs: focusRequest.endTimeMs,
+      nonce: focusRequest.nonce,
+    };
+  }, [focusRequest, selectedDataset, timeframe, candles, candlesLoading, hasMoreBefore]);
+
+  const activeOverlays = useMemo(() => {
+    if (
+      !strategyOverlay ||
+      !selectedDataset ||
+      strategyOverlay.datasetId !== selectedDataset.id ||
+      !strategyLayerEnabled
+    ) {
+      return [];
+    }
+    return [
+      {
+        ...strategyOverlay.overlay,
+        visible: true,
+        visibility: strategyVisibility,
+        highlightedCycleId: focusRequest?.cycleId ?? strategyOverlay.overlay.highlightedCycleId ?? null,
+      },
+    ];
+  }, [strategyOverlay, selectedDataset, strategyLayerEnabled, strategyVisibility, focusRequest?.cycleId]);
 
   const handleFitAll = useCallback(() => {
     if (!selectedDataset) return;
@@ -605,6 +723,81 @@ export function ChartWorkspace({
               <Layers className="w-3.5 h-3.5" />
               <span>اشیا ({drawings.length})</span>
             </button>
+
+            {strategyOverlay && selectedDataset && strategyOverlay.datasetId === selectedDataset.id && (
+              <div className="flex items-center gap-1 sm:border-r sm:border-slate-800 sm:pr-2 sm:mr-1">
+                <button
+                  type="button"
+                  onClick={() => setStrategyLayerEnabled((v) => !v)}
+                  className={`px-2 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
+                    strategyLayerEnabled
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                      : 'text-slate-400 hover:bg-slate-800 border border-slate-800'
+                  }`}
+                >
+                  لایه استراتژی
+                </button>
+                {strategyLayerEnabled && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStrategyVisibility((v) => ({ ...v, showTrends: !v.showTrends }))
+                      }
+                      className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                        strategyVisibility.showTrends
+                          ? 'bg-slate-800 text-slate-100'
+                          : 'text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      روندها
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStrategyVisibility((v) => ({
+                          ...v,
+                          showDecisionCandles: !v.showDecisionCandles,
+                        }))
+                      }
+                      className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                        strategyVisibility.showDecisionCandles
+                          ? 'bg-slate-800 text-slate-100'
+                          : 'text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      A/B/C
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStrategyVisibility((v) => ({
+                          ...v,
+                          showPositions: !v.showPositions,
+                          showTpSl: !v.showPositions,
+                        }))
+                      }
+                      className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                        strategyVisibility.showPositions
+                          ? 'bg-slate-800 text-slate-100'
+                          : 'text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      معاملات
+                    </button>
+                  </>
+                )}
+                {onGoToStrategy && (
+                  <button
+                    type="button"
+                    onClick={onGoToStrategy}
+                    className="px-2 py-1 rounded-md text-[11px] text-sky-300 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                  >
+                    گزارش استراتژی
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -763,6 +956,8 @@ export function ChartWorkspace({
             snapEnabled={snapEnabled}
             drawings={drawings}
             selectedDrawingId={selectedDrawingId}
+            strategyOverlays={activeOverlays}
+            focusTarget={readyFocusTarget}
             onSelectDrawing={(id) => {
               setSelectedDrawingId(id);
             }}

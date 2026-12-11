@@ -1,0 +1,792 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  ExternalLink,
+  Layers,
+  ListChecks,
+  Maximize2,
+  Play,
+  Sliders,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { formatPrice, formatTimestamp } from '../core/coordinates';
+import {
+  backtestResultToOverlayDataset,
+  executeRegisteredStrategy,
+  getStrategyDefinition,
+  listRegisteredStrategies,
+} from '../core/strategies/registry';
+import { DEFAULT_ACCOUNT_CONFIG } from '../core/strategies/trendStagedStrategy';
+import {
+  deletePinnedRunRemote,
+  deleteStrategyPresetRemote,
+  fetchDatasetCandles,
+  fetchPinnedRuns,
+  fetchStrategyPresets,
+  savePinnedRunRemote,
+  saveStrategyPresetRemote,
+  type DatasetWithCompat,
+} from '../services/api';
+import type {
+  Candle,
+  StrategyOverlayDataset,
+  StrategyOverlayVisibility,
+  TimeframeId,
+} from '../types/market';
+import type {
+  BacktestAccountConfig,
+  PinnedStrategyRun,
+  StrategyBacktestResult,
+  StrategyCycle,
+  StrategyPreset,
+} from '../types/strategy';
+import {
+  TradingChartCanvas,
+  type HoveredCandleInfo,
+  type TradingChartHandle,
+} from './TradingChartCanvas';
+import type { ChartFocusRequest } from './ChartWorkspace';
+import { StrategyConfigSidebar } from './strategy/StrategyConfigSidebar';
+import { EquityCurveChart } from './strategy/EquityCurveChart';
+import { StrategyAnalyticsView } from './strategy/StrategyAnalyticsView';
+import { StrategyCyclesTable } from './strategy/StrategyCyclesTable';
+import { StrategyOptimizerView } from './strategy/StrategyOptimizerView';
+
+type StrategySubTab = 'overview' | 'analytics' | 'cycles' | 'optimizer';
+
+interface StrategyWorkspaceProps {
+  datasets: DatasetWithCompat[];
+  selectedDatasetId: string | null;
+  onSelectDataset: (id: string) => void;
+  onGoToDataManager: () => void;
+  onSyncOverlay: (
+    payload: {
+      datasetId: string;
+      timeframe: TimeframeId;
+      overlay: StrategyOverlayDataset;
+    } | null
+  ) => void;
+  onOpenInMainChart: (focus?: Omit<ChartFocusRequest, 'nonce'>) => void;
+}
+
+function toUtcDatetimeLocal(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(
+    d.getUTCHours()
+  )}:${pad(d.getUTCMinutes())}`;
+}
+
+function fromUtcDatetimeLocal(val: string): number | null {
+  if (!val) return null;
+  const parsed = Date.parse(val.endsWith('Z') ? val : `${val}:00Z`);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function compactEquitySample(
+  equityCurve: StrategyBacktestResult['equityCurve'],
+  maxPoints = 200
+): PinnedStrategyRun['compactEquity'] {
+  if (equityCurve.length === 0) return [];
+  if (equityCurve.length <= maxPoints) {
+    return equityCurve.map((p) => ({
+      timeMs: p.timeMs,
+      equity: p.equity,
+      drawdownPercent: p.drawdownPercent,
+    }));
+  }
+  const step = (equityCurve.length - 1) / (maxPoints - 1);
+  const out: PinnedStrategyRun['compactEquity'] = [];
+  for (let i = 0; i < maxPoints; i++) {
+    const p = equityCurve[Math.round(i * step)];
+    out.push({ timeMs: p.timeMs, equity: p.equity, drawdownPercent: p.drawdownPercent });
+  }
+  return out;
+}
+
+export function StrategyWorkspace({
+  datasets,
+  selectedDatasetId,
+  onSelectDataset,
+  onGoToDataManager,
+  onSyncOverlay,
+  onOpenInMainChart,
+}: StrategyWorkspaceProps) {
+  const strategies = useMemo(() => listRegisteredStrategies(), []);
+  const readyDatasets = useMemo(
+    () => datasets.filter((d) => d.candleCount > 0),
+    [datasets]
+  );
+
+  const activeDataset = useMemo(
+    () =>
+      readyDatasets.find((d) => d.id === selectedDatasetId) ??
+      readyDatasets[0] ??
+      null,
+    [readyDatasets, selectedDatasetId]
+  );
+
+  const [selectedStrategyId, setSelectedStrategyId] = useState<string>(strategies[0].id);
+  const strategyDef = useMemo(
+    () => getStrategyDefinition(selectedStrategyId),
+    [selectedStrategyId]
+  );
+
+  const [timeframe, setTimeframe] = useState<TimeframeId>(
+    activeDataset?.baseTimeframe ?? '5m'
+  );
+  const [rawCandles, setRawCandles] = useState<Candle[]>([]);
+  const [candlesLoading, setCandlesLoading] = useState(false);
+  const [candlesError, setCandlesError] = useState<string | null>(null);
+
+  const [rangeStartLocal, setRangeStartLocal] = useState('');
+  const [rangeEndLocal, setRangeEndLocal] = useState('');
+
+  const [params, setParams] = useState<Record<string, unknown>>(() => ({
+    ...strategyDef.defaultParams,
+  }));
+  const [account, setAccount] = useState<BacktestAccountConfig>(() => ({
+    ...DEFAULT_ACCOUNT_CONFIG,
+  }));
+
+  const [presets, setPresets] = useState<StrategyPreset[]>([]);
+  const [pinnedRuns, setPinnedRuns] = useState<PinnedStrategyRun[]>([]);
+
+  const [activeTab, setActiveTab] = useState<StrategySubTab>('overview');
+  const [isRunning, setIsRunning] = useState(false);
+  const [backtestResult, setBacktestResult] = useState<StrategyBacktestResult | null>(null);
+  const [highlightedCycleId, setHighlightedCycleId] = useState<string | null>(null);
+  const [overlayVisibility, setOverlayVisibility] = useState<StrategyOverlayVisibility>({
+    showTrends: true,
+    showDecisionCandles: true,
+    showPositions: true,
+    showTpSl: true,
+  });
+
+  const previewChartRef = useRef<TradingChartHandle | null>(null);
+  const [hoveredCandle, setHoveredCandle] = useState<HoveredCandleInfo>({
+    candle: null,
+    pointerTimeMs: null,
+    pointerPrice: null,
+  });
+
+  // Load presets & pinned runs on mount / strategy change
+  useEffect(() => {
+    fetchStrategyPresets(selectedStrategyId)
+      .then(setPresets)
+      .catch(() => setPresets([]));
+    fetchPinnedRuns(selectedStrategyId)
+      .then(setPinnedRuns)
+      .catch(() => setPinnedRuns([]));
+  }, [selectedStrategyId]);
+
+  // Keep timeframe valid when dataset changes
+  useEffect(() => {
+    if (!activeDataset) return;
+    if (!activeDataset.compatibleTimeframes.includes(timeframe)) {
+      setTimeframe(activeDataset.baseTimeframe);
+    }
+  }, [activeDataset?.id]);
+
+  // Load full candles for backtest whenever activeDataset or timeframe changes
+  useEffect(() => {
+    if (!activeDataset) {
+      setRawCandles([]);
+      return;
+    }
+    const activeTf = activeDataset.compatibleTimeframes.includes(timeframe)
+      ? timeframe
+      : activeDataset.baseTimeframe;
+    let cancelled = false;
+    setCandlesLoading(true);
+    setCandlesError(null);
+
+    fetchDatasetCandles({
+      datasetId: activeDataset.id,
+      timeframe: activeTf,
+      order: 'asc',
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setRawCandles(res.candles);
+        if (res.candles.length > 0) {
+          setRangeStartLocal(toUtcDatetimeLocal(res.candles[0].openTime));
+          setRangeEndLocal(toUtcDatetimeLocal(res.candles[res.candles.length - 1].closeTime));
+        } else {
+          setRangeStartLocal('');
+          setRangeEndLocal('');
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setCandlesError(err instanceof Error ? err.message : 'خطا در دریافت کندل‌ها');
+        setRawCandles([]);
+      })
+      .finally(() => {
+        if (!cancelled) setCandlesLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDataset?.id, activeDataset?.version, timeframe]);
+
+  const handleApplyRangePreset = useCallback(
+    (preset: 'all' | '7d' | '30d' | '90d') => {
+      if (rawCandles.length === 0) return;
+      const minMs = rawCandles[0].openTime;
+      const maxMs = rawCandles[rawCandles.length - 1].closeTime;
+      if (preset === 'all') {
+        setRangeStartLocal(toUtcDatetimeLocal(minMs));
+        setRangeEndLocal(toUtcDatetimeLocal(maxMs));
+        return;
+      }
+      const days = preset === '7d' ? 7 : preset === '30d' ? 30 : 90;
+      const start = Math.max(minMs, maxMs - days * 86_400_000);
+      setRangeStartLocal(toUtcDatetimeLocal(start));
+      setRangeEndLocal(toUtcDatetimeLocal(maxMs));
+    },
+    [rawCandles]
+  );
+
+  const slicedCandles = useMemo(() => {
+    if (rawCandles.length === 0) return [];
+    const startMs = fromUtcDatetimeLocal(rangeStartLocal);
+    const endMs = fromUtcDatetimeLocal(rangeEndLocal);
+    return rawCandles.filter((c) => {
+      if (startMs !== null && c.openTime < startMs) return false;
+      if (endMs !== null && c.openTime > endMs) return false;
+      return true;
+    });
+  }, [rawCandles, rangeStartLocal, rangeEndLocal]);
+
+  const validation = useMemo(
+    () => strategyDef.validateParams(params),
+    [strategyDef, params]
+  );
+
+  const runWithParams = useCallback(
+    (nextParams: Record<string, unknown>, nextAccount: BacktestAccountConfig) => {
+      if (!activeDataset || slicedCandles.length === 0) return;
+      const v = strategyDef.validateParams(nextParams);
+      if (!v.valid) return;
+
+      const activeTf = activeDataset.compatibleTimeframes.includes(timeframe)
+        ? timeframe
+        : activeDataset.baseTimeframe;
+
+      setIsRunning(true);
+      try {
+        const res = executeRegisteredStrategy({
+          strategyId: strategyDef.id,
+          datasetId: activeDataset.id,
+          symbol: activeDataset.symbol,
+          exchange: activeDataset.exchange,
+          marketType: activeDataset.marketType ?? 'spot',
+          timeframe: activeTf,
+          candles: slicedCandles,
+          params: nextParams,
+          account: nextAccount,
+        });
+        setBacktestResult(res);
+        setHighlightedCycleId(null);
+
+        const overlay = backtestResultToOverlayDataset(res, {
+          visible: true,
+          showTrends: overlayVisibility.showTrends,
+          showDecisionCandles: overlayVisibility.showDecisionCandles,
+          showPositions: overlayVisibility.showPositions,
+          showTpSl: overlayVisibility.showTpSl,
+        });
+        onSyncOverlay({
+          datasetId: activeDataset.id,
+          timeframe: activeTf,
+          overlay,
+        });
+      } finally {
+        setIsRunning(false);
+      }
+    },
+    [activeDataset, slicedCandles, strategyDef, timeframe, overlayVisibility, onSyncOverlay]
+  );
+
+  const handleRunBacktest = useCallback(() => {
+    runWithParams(params, account);
+  }, [runWithParams, params, account]);
+
+  const previewOverlays = useMemo(() => {
+    if (!backtestResult) return [];
+    return [
+      backtestResultToOverlayDataset(backtestResult, {
+        visible: true,
+        highlightedCycleId,
+        showTrends: overlayVisibility.showTrends,
+        showDecisionCandles: overlayVisibility.showDecisionCandles,
+        showPositions: overlayVisibility.showPositions,
+        showTpSl: overlayVisibility.showTpSl,
+      }),
+    ];
+  }, [backtestResult, highlightedCycleId, overlayVisibility]);
+
+  const handleSavePreset = async (name: string) => {
+    const now = Date.now();
+    const preset: StrategyPreset = {
+      id: `pst_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      strategyId: strategyDef.id,
+      name,
+      params,
+      account,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const saved = await saveStrategyPresetRemote(preset);
+    setPresets((prev) => [saved, ...prev]);
+  };
+
+  const handleDeletePreset = async (id: string) => {
+    await deleteStrategyPresetRemote(id);
+    setPresets((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const handlePinRun = async () => {
+    if (!backtestResult) return;
+    const now = Date.now();
+    const label = `${backtestResult.symbol} ${backtestResult.timeframe} · M${backtestResult.params.tpPercentM}/K${backtestResult.params.slPercentK} · N${backtestResult.params.minMovePercent}%`;
+    const run: PinnedStrategyRun = {
+      id: `run_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      strategyId: backtestResult.strategyId,
+      strategyName: backtestResult.strategyName,
+      datasetId: backtestResult.datasetId,
+      symbol: backtestResult.symbol,
+      exchange: backtestResult.exchange,
+      marketType: backtestResult.marketType,
+      timeframe: backtestResult.timeframe,
+      rangeStartMs: backtestResult.rangeStartMs,
+      rangeEndMs: backtestResult.rangeEndMs,
+      params: backtestResult.params,
+      account: backtestResult.account,
+      summary: backtestResult.summary,
+      compactEquity: compactEquitySample(backtestResult.equityCurve),
+      createdAt: now,
+    };
+    const saved = await savePinnedRunRemote(run);
+    setPinnedRuns((prev) => [saved, ...prev]);
+  };
+
+  const handleDeletePinnedRun = async (id: string) => {
+    await deletePinnedRunRemote(id);
+    setPinnedRuns((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  const handleFocusCycleInPreview = (cycle: StrategyCycle) => {
+    setHighlightedCycleId(cycle.id);
+    setActiveTab('overview');
+    const lastTradeExit =
+      cycle.trades.reduce((maxT, t) => Math.max(maxT, t.exitTimeMs ?? t.entryTimeMs), cycle.endTimeMs);
+    requestAnimationFrame(() => {
+      previewChartRef.current?.focusTimeRange(cycle.trend.startTimeMs, lastTradeExit);
+    });
+  };
+
+  const handleOpenCycleInMainChart = (cycle: StrategyCycle) => {
+    if (!backtestResult) return;
+    const lastTradeExit =
+      cycle.trades.reduce((maxT, t) => Math.max(maxT, t.exitTimeMs ?? t.entryTimeMs), cycle.endTimeMs);
+    onOpenInMainChart({
+      datasetId: backtestResult.datasetId,
+      timeframe: backtestResult.timeframe,
+      startTimeMs: cycle.trend.startTimeMs,
+      endTimeMs: lastTradeExit,
+      cycleId: cycle.id,
+    });
+  };
+
+  if (readyDatasets.length === 0) {
+    return (
+      <div className="flex-1 flex items-center justify-center bg-[#0b0f17] p-6">
+        <div className="max-w-md text-center space-y-4 rounded-xl border border-slate-800 bg-[#111827] p-8">
+          <h2 className="text-lg font-semibold text-slate-100">
+            هیچ مجموعه داده آماده‌ای برای بک‌تست وجود ندارد
+          </h2>
+          <p className="text-sm text-slate-400">
+            ابتدا در بخش «دریافت و مدیریت داده‌ها» تاریخچه قیمت یک نماد را دریافت کنید تا بتوانید استراتژی‌ها را روی آن اجرا و تحلیل کنید.
+          </p>
+          <button
+            type="button"
+            onClick={onGoToDataManager}
+            className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-sm font-semibold text-slate-950 cursor-pointer"
+          >
+            رفتن به دریافت داده‌ها
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const s = backtestResult?.summary ?? null;
+  const activeBar = hoveredCandle.candle ?? slicedCandles[slicedCandles.length - 1] ?? null;
+
+  return (
+    <div className="flex-1 flex flex-col lg:flex-row min-h-0 w-full max-w-full bg-[#0b0f17] overflow-y-auto lg:overflow-hidden">
+      {/* Configuration Sidebar */}
+      <StrategyConfigSidebar
+        strategies={strategies}
+        selectedStrategyId={selectedStrategyId}
+        onSelectStrategy={(id) => {
+          const def = getStrategyDefinition(id);
+          setSelectedStrategyId(id);
+          setParams({ ...def.defaultParams });
+          setBacktestResult(null);
+        }}
+        datasets={readyDatasets}
+        selectedDatasetId={activeDataset?.id ?? ''}
+        onSelectDataset={(id) => {
+          onSelectDataset(id);
+          setBacktestResult(null);
+        }}
+        timeframe={timeframe}
+        onSelectTimeframe={(tf) => {
+          setTimeframe(tf);
+          setBacktestResult(null);
+        }}
+        rangeStartLocal={rangeStartLocal}
+        rangeEndLocal={rangeEndLocal}
+        onChangeRangeStartLocal={setRangeStartLocal}
+        onChangeRangeEndLocal={setRangeEndLocal}
+        onApplyRangePreset={handleApplyRangePreset}
+        params={params}
+        onChangeParam={(k, v) => setParams((prev) => ({ ...prev, [k]: v }))}
+        onResetParams={() => setParams({ ...strategyDef.defaultParams })}
+        account={account}
+        onChangeAccount={setAccount}
+        presets={presets}
+        onSavePreset={handleSavePreset}
+        onLoadPreset={(p) => {
+          setParams({ ...strategyDef.defaultParams, ...p.params });
+          setAccount({ ...DEFAULT_ACCOUNT_CONFIG, ...p.account });
+        }}
+        onDeletePreset={handleDeletePreset}
+        validationErrors={validation.errors}
+        isRunning={isRunning || candlesLoading}
+        hasResult={Boolean(backtestResult)}
+        onRunBacktest={handleRunBacktest}
+        onPinRun={handlePinRun}
+      />
+
+      {/* Main Analytical Workspace */}
+      <div className="flex-1 flex flex-col min-w-0 lg:min-h-0 lg:overflow-hidden">
+        {/* Top Sub-Navigation & Dataset Context Bar */}
+        <div className="shrink-0 border-b border-slate-800 bg-[#0e1420] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1 bg-[#0b0f17] border border-slate-800 rounded-lg p-0.5 text-xs overflow-x-auto">
+            {(
+              [
+                { id: 'overview', label: 'نمای کلی و نمودار', icon: Activity },
+                { id: 'analytics', label: 'تحلیل عمیق آمارها', icon: BarChart3 },
+                { id: 'cycles', label: 'چرخه‌ها و معاملات', icon: ListChecks },
+                { id: 'optimizer', label: 'بهینه‌سازی و مقایسه', icon: Sliders },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-sky-500 text-slate-950 font-semibold'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span dir="ltr" className="font-mono-tabular text-slate-300">
+              {activeDataset?.symbol} · {timeframe} · {slicedCandles.length.toLocaleString('en-US')} bars
+            </span>
+            {backtestResult && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenInMainChart({
+                    datasetId: backtestResult.datasetId,
+                    timeframe: backtestResult.timeframe,
+                    startTimeMs: backtestResult.rangeStartMs,
+                    endTimeMs: backtestResult.rangeEndMs,
+                    cycleId: highlightedCycleId,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 text-xs cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>نمایش در نمودار اصلی</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Scrollable Workspace Content */}
+        <div className="flex-1 lg:overflow-y-auto p-3 sm:p-4 space-y-4">
+          {candlesError && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
+              {candlesError}
+            </div>
+          )}
+
+          {backtestResult && backtestResult.warnings.length > 0 && (
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 flex items-start gap-2 text-xs text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                {backtestResult.warnings.map((w, i) => (
+                  <p key={i}>{w}</p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'optimizer' ? (
+            <StrategyOptimizerView
+              strategyDef={strategyDef}
+              datasetId={activeDataset?.id ?? ''}
+              symbol={activeDataset?.symbol ?? ''}
+              exchange={activeDataset?.exchange ?? ''}
+              marketType={activeDataset?.marketType ?? 'spot'}
+              timeframe={timeframe}
+              candles={slicedCandles}
+              baseParams={params}
+              account={account}
+              currentResult={backtestResult}
+              pinnedRuns={pinnedRuns}
+              onApplyParams={(nextParams) => {
+                setParams(nextParams);
+                runWithParams(nextParams, account);
+                setActiveTab('overview');
+              }}
+              onLoadPinnedRun={(run) => {
+                setParams({ ...strategyDef.defaultParams, ...run.params });
+                setAccount({ ...DEFAULT_ACCOUNT_CONFIG, ...run.account });
+                runWithParams({ ...strategyDef.defaultParams, ...run.params }, run.account);
+                setActiveTab('overview');
+              }}
+              onDeletePinnedRun={handleDeletePinnedRun}
+            />
+          ) : !backtestResult ? (
+            <div className="rounded-xl border border-slate-800 bg-[#0e1420] p-8 text-center space-y-4">
+              <h3 className="text-base font-semibold text-slate-100">
+                آماده اجرای بک‌تست استراتژی «{strategyDef.shortName}»
+              </h3>
+              <p className="text-xs text-slate-400 max-w-xl mx-auto leading-relaxed">
+                بازه زمانی و پارامترهای استراتژی در پنل سمت راست تنظیم شده‌اند ({slicedCandles.length.toLocaleString('en-US')} کندل آماده تحلیل). برای مشاهده روندهای شناسایی‌شده، کندل‌های کلاس A/B/C، معاملات مرحله‌ای P1/P2/P3 و گزارش کامل آماری روی دکمه زیر کلیک کنید.
+              </p>
+              <button
+                type="button"
+                disabled={candlesLoading || slicedCandles.length === 0 || validation.errors.length > 0}
+                onClick={handleRunBacktest}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-45 text-xs font-bold text-slate-950 cursor-pointer"
+              >
+                <Play className="w-4 h-4" />
+                <span>{candlesLoading ? 'در حال بارگذاری کندل‌ها...' : 'اجرای بک‌تست روی بازه انتخابی'}</span>
+              </button>
+            </div>
+          ) : activeTab === 'overview' && s ? (
+            <>
+              {/* 6-Metric KPI Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
+                {[
+                  {
+                    label: 'بازده خالص',
+                    value: `${s.netProfitPercent >= 0 ? '+' : ''}${s.netProfitPercent.toFixed(2)}%`,
+                    sub: `${s.netProfit >= 0 ? '+' : '-'}$${Math.abs(s.netProfit).toFixed(2)}`,
+                    tone: s.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400',
+                  },
+                  {
+                    label: 'ضریب سودآوری (PF)',
+                    value: Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : '∞',
+                    sub: `Payoff ${s.payoffRatio.toFixed(2)}`,
+                    tone: 'text-sky-300',
+                  },
+                  {
+                    label: 'حداکثر افت سرمایه',
+                    value: `-${s.maxDrawdownPercent.toFixed(2)}%`,
+                    sub: `-$${s.maxDrawdownValue.toFixed(2)}`,
+                    tone: 'text-rose-400',
+                  },
+                  {
+                    label: 'موفقیت چرخه‌ها (TP)',
+                    value: `${s.cycleSuccessRate.toFixed(1)}%`,
+                    sub: `${s.cyclesEndedByTp} از ${s.totalCycles} چرخه`,
+                    tone: 'text-emerald-300',
+                  },
+                  {
+                    label: 'نرخ برد معاملات',
+                    value: `${s.winRate.toFixed(1)}%`,
+                    sub: `${s.winningTrades} برد از ${s.totalClosedTrades}`,
+                    tone: 'text-slate-100',
+                  },
+                  {
+                    label: 'روندهای شناسایی‌شده',
+                    value: `${s.totalTrends}`,
+                    sub: `${s.bullishTrends} صعودی · ${s.bearishTrends} نزولی`,
+                    tone: 'text-slate-200',
+                  },
+                ].map((kpi) => (
+                  <div key={kpi.label} className="rounded-xl border border-slate-800 bg-[#0e1420] px-3 py-2.5 space-y-1">
+                    <div className="text-[11px] text-slate-400">{kpi.label}</div>
+                    <div dir="ltr" className={`text-base font-mono-tabular font-bold ${kpi.tone} text-right`}>
+                      {kpi.value}
+                    </div>
+                    <div className="text-[11px] font-mono-tabular text-slate-400 text-right">
+                      {kpi.sub}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Embedded Interactive Strategy Chart */}
+              <div className="rounded-xl border border-slate-800 bg-[#0e1420] overflow-hidden flex flex-col">
+                <div className="px-3 py-2 border-b border-slate-800 bg-[#111827] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+                      <Layers className="w-3.5 h-3.5 text-sky-400" />
+                      <span>نمودار تعاملی استراتژی</span>
+                    </span>
+                    <div className="flex items-center gap-1 border-r border-slate-800 pr-2 mr-1">
+                      {(
+                        [
+                          { key: 'showTrends', label: 'روندها' },
+                          { key: 'showDecisionCandles', label: 'کندل A/B/C' },
+                          { key: 'showPositions', label: 'ورود/خروج P1..P3' },
+                          { key: 'showTpSl', label: 'ناحیه TP/SL' },
+                        ] as const
+                      ).map((tog) => (
+                        <button
+                          key={tog.key}
+                          type="button"
+                          onClick={() =>
+                            setOverlayVisibility((prev) => ({
+                              ...prev,
+                              [tog.key]: !prev[tog.key],
+                            }))
+                          }
+                          className={`px-2 py-0.5 rounded text-[11px] cursor-pointer ${
+                            overlayVisibility[tog.key]
+                              ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                              : 'text-slate-500 hover:text-slate-300 border border-slate-800'
+                          }`}
+                        >
+                          {tog.label}
+                        </button>
+                      ))}
+                      {highlightedCycleId && (
+                        <button
+                          type="button"
+                          onClick={() => setHighlightedCycleId(null)}
+                          className="px-2 py-0.5 rounded text-[11px] text-amber-300 bg-amber-500/15 border border-amber-500/35 cursor-pointer"
+                        >
+                          پاک کردن هایلایت
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label="بزرگ‌نمایی"
+                      onClick={() => previewChartRef.current?.zoomIn()}
+                      className="p-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="کوچک‌نمایی"
+                      onClick={() => previewChartRef.current?.zoomOut()}
+                      className="p-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer"
+                    >
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="نمایش کل بازه"
+                      onClick={() => previewChartRef.current?.fitAll()}
+                      className="p-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="relative h-[460px] w-full bg-[#0b0f17]">
+                  {activeBar && (
+                    <div
+                      dir="ltr"
+                      className="pointer-events-none absolute top-2 left-2 z-10 flex flex-wrap items-center gap-2 rounded bg-[#0e1420]/85 border border-slate-800 px-2 py-1 text-[11px] font-mono-tabular"
+                    >
+                      <span className="font-bold text-slate-100">
+                        {backtestResult.symbol} · {backtestResult.timeframe}
+                      </span>
+                      <span className="text-slate-300">O {formatPrice(activeBar.open)}</span>
+                      <span className="text-emerald-400">H {formatPrice(activeBar.high)}</span>
+                      <span className="text-rose-400">L {formatPrice(activeBar.low)}</span>
+                      <span className={activeBar.close >= activeBar.open ? 'text-emerald-400' : 'text-rose-400'}>
+                        C {formatPrice(activeBar.close)}
+                      </span>
+                      <span className="text-slate-400">{formatTimestamp(activeBar.openTime, 'UTC')}</span>
+                    </div>
+                  )}
+
+                  <TradingChartCanvas
+                    ref={previewChartRef}
+                    datasetId={`${backtestResult.datasetId}_bt`}
+                    candles={slicedCandles}
+                    gaps={activeDataset?.gaps ?? []}
+                    timeframe={backtestResult.timeframe}
+                    displayMode="candles"
+                    timezone="UTC"
+                    activeTool="cursor"
+                    snapEnabled={false}
+                    drawings={[]}
+                    selectedDrawingId={null}
+                    strategyOverlays={previewOverlays}
+                    onSelectDrawing={() => {}}
+                    onCreateDrawing={() => {}}
+                    onUpdateDrawing={() => {}}
+                    onHoverChange={setHoveredCandle}
+                    onAutoScaleChange={() => {}}
+                    onToolComplete={() => {}}
+                  />
+                </div>
+              </div>
+
+              {/* Equity & Drawdown Chart */}
+              <EquityCurveChart
+                equityCurve={backtestResult.equityCurve}
+                initialCapital={backtestResult.account.initialCapital}
+              />
+            </>
+          ) : activeTab === 'analytics' ? (
+            <StrategyAnalyticsView result={backtestResult} />
+          ) : (
+            <StrategyCyclesTable
+              result={backtestResult}
+              selectedCycleId={highlightedCycleId}
+              onFocusCycleInPreview={handleFocusCycleInPreview}
+              onOpenCycleInMainChart={handleOpenCycleInMainChart}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

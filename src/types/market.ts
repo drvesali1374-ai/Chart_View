@@ -184,12 +184,18 @@ export interface DrawingObject {
 }
 
 /**
- * Future Strategy & Trade Overlay Architecture (Phase 2 ready)
+ * Strategy & Trade Overlay Architecture
  * Decoupled completely from chart rendering so strategies run on their native
  * timeframe and emit immutable domain events rendered cleanly across all timeframes.
  */
 export type SignalDirection = 'long' | 'short';
-export type PositionStatus = 'pending' | 'open' | 'closed_tp' | 'closed_sl' | 'closed_manual';
+export type PositionStatus =
+  | 'pending'
+  | 'open'
+  | 'closed_tp'
+  | 'closed_sl'
+  | 'closed_reversed'
+  | 'closed_manual';
 
 export interface StrategySignal {
   id: string;
@@ -201,6 +207,38 @@ export interface StrategySignal {
   signalTimeMs: number;
   signalPrice: number;
   label?: string;
+  cycleId?: string;
+  positionNumber?: 1 | 2 | 3;
+}
+
+export interface StrategyTrendOverlay {
+  id: string;
+  cycleId: string;
+  trendNumber: number;
+  direction: 'bullish' | 'bearish';
+  startTimeMs: number;
+  endTimeMs: number;
+  startPrice: number;
+  endPrice: number;
+  minPrice: number;
+  maxPrice: number;
+  lengthBars: number;
+  movePercent: number;
+  priceRangeR: number;
+  endCandleClass: 'A' | 'B' | 'C';
+}
+
+export interface StrategyDecisionMarker {
+  id: string;
+  cycleId: string;
+  timeMs: number;
+  price: number;
+  high: number;
+  low: number;
+  candleClass: 'A' | 'B' | 'C';
+  purpose: 'trend_end' | 'sl_trigger';
+  evaluatedSide: 'upper' | 'lower';
+  resultingDirection?: SignalDirection;
 }
 
 export interface TradePositionEvent {
@@ -219,6 +257,18 @@ export interface TradePositionEvent {
   stopLoss?: number;
   status: PositionStatus;
   pnlPercent?: number;
+  pnlValue?: number;
+  qty?: number;
+  cycleId?: string;
+  positionNumber?: 1 | 2 | 3;
+  exitReason?: 'tp' | 'sl' | 'reversed_by_cycle' | 'open';
+}
+
+export interface StrategyOverlayVisibility {
+  showTrends: boolean;
+  showDecisionCandles: boolean;
+  showPositions: boolean;
+  showTpSl: boolean;
 }
 
 export interface StrategyOverlayDataset {
@@ -226,6 +276,11 @@ export interface StrategyOverlayDataset {
   strategyName: string;
   color: string;
   visible: boolean;
+  visibility?: StrategyOverlayVisibility;
+  highlightedCycleId?: string | null;
+  trends?: StrategyTrendOverlay[];
+  decisionCandles?: StrategyDecisionMarker[];
   signals: StrategySignal[];
   trades: TradePositionEvent[];
 }
+

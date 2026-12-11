@@ -377,6 +377,38 @@ export function fitAllCandlesViewport(
   };
 }
 
+export function focusTimeRangeViewport(
+  candles: Candle[],
+  timeframe: TimeframeId,
+  startMs: number,
+  endMs: number,
+  vp: ChartViewport
+): ChartViewport {
+  if (candles.length === 0) return vp;
+  const { plotWidth } = getPlotDimensions(vp);
+  const startBar = timeToBarIndex(Math.min(startMs, endMs), candles, timeframe);
+  const endBar = timeToBarIndex(Math.max(startMs, endMs), candles, timeframe);
+  const spanBars = Math.max(14, endBar - startBar + 1);
+  const paddedBars = spanBars * 1.45;
+  const barSpacing = Math.max(2, Math.min(36, plotWidth / paddedBars));
+  const centerBar = (startBar + endBar) / 2;
+  const visibleBars = plotWidth / barSpacing;
+  const rightOffsetBar = centerBar + visibleBars / 2;
+
+  const sIdx = Math.max(0, Math.floor(rightOffsetBar - visibleBars));
+  const eIdx = Math.min(candles.length - 1, Math.ceil(rightOffsetBar));
+  const bounds = computeAutoPriceBounds(candles, sIdx, Math.max(sIdx, eIdx));
+
+  return {
+    ...vp,
+    barSpacing,
+    rightOffsetBar,
+    autoScale: true,
+    minPrice: bounds.minPrice,
+    maxPrice: bounds.maxPrice,
+  };
+}
+
 export function jumpToLatestViewport(
   candles: Candle[],
   vp: ChartViewport,

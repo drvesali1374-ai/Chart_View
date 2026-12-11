@@ -19,14 +19,21 @@ import {
 } from './server/ingestion';
 import {
   deleteDataset,
+  deletePinnedStrategyRun,
+  deleteStrategyPreset,
   getDataset,
   getDrawings,
   getJob,
   listDatasets,
   listJobs,
+  listPinnedStrategyRuns,
+  listStrategyPresets,
   loadCandles,
   saveDrawings,
+  upsertPinnedStrategyRun,
+  upsertStrategyPreset,
 } from './server/storage';
+import type { PinnedStrategyRun, StrategyPreset } from './src/types/strategy';
 
 // In-memory LRU-like cache for aggregated timeframe series keyed by datasetId:version:timeframe
 const aggregationCache = new Map<string, Candle[]>();
@@ -338,6 +345,46 @@ async function startServer() {
       : [];
     saveDrawings(req.params.datasetId, drawings);
     res.json({ ok: true, count: drawings.length });
+  });
+
+  app.get('/api/strategies/presets', (req, res) => {
+    const strategyId = typeof req.query.strategyId === 'string' ? req.query.strategyId : undefined;
+    res.json({ presets: listStrategyPresets(strategyId) });
+  });
+
+  app.post('/api/strategies/presets', (req, res) => {
+    const preset = req.body?.preset as StrategyPreset | undefined;
+    if (!preset || !preset.id || !preset.name || !preset.strategyId) {
+      res.status(400).json({ error: 'اطلاعات تنظیمات ذخیره شده معتبر نیست' });
+      return;
+    }
+    upsertStrategyPreset(preset);
+    res.status(201).json({ preset });
+  });
+
+  app.delete('/api/strategies/presets/:id', (req, res) => {
+    deleteStrategyPreset(req.params.id);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/strategies/runs', (req, res) => {
+    const strategyId = typeof req.query.strategyId === 'string' ? req.query.strategyId : undefined;
+    res.json({ runs: listPinnedStrategyRuns(strategyId) });
+  });
+
+  app.post('/api/strategies/runs', (req, res) => {
+    const run = req.body?.run as PinnedStrategyRun | undefined;
+    if (!run || !run.id || !run.strategyId || !run.datasetId) {
+      res.status(400).json({ error: 'اطلاعات اجرای ذخیره‌شده معتبر نیست' });
+      return;
+    }
+    upsertPinnedStrategyRun(run);
+    res.status(201).json({ run });
+  });
+
+  app.delete('/api/strategies/runs/:id', (req, res) => {
+    deletePinnedStrategyRun(req.params.id);
+    res.json({ ok: true });
   });
 
   const isProd = process.env.NODE_ENV === 'production';
