@@ -6,6 +6,7 @@ import {
   CandlestickChart,
   Crosshair,
   Layers,
+  Lock,
   Magnet,
   Maximize2,
   Minus,
@@ -13,11 +14,13 @@ import {
   Redo2,
   Ruler,
   SeparatorVertical,
+  Settings,
   SkipForward,
   Square,
   Trash2,
   TrendingUp,
   Undo2,
+  Unlock,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -30,6 +33,7 @@ import type {
   TimeframeId,
 } from '../types/market';
 import { formatPrice, formatTimestamp } from '../core/coordinates';
+import { getTimeframeMs } from '../core/timeframes';
 import {
   fetchDatasetCandles,
   fetchDrawings,
@@ -41,7 +45,8 @@ import {
   type HoveredCandleInfo,
   type TradingChartHandle,
 } from './TradingChartCanvas';
-import { DrawingInspectorPanel } from './DrawingInspectorPanel';
+import { DRAWING_TOOL_NAMES, DrawingInspectorPanel } from './DrawingInspectorPanel';
+import { DrawingSettingsPanel } from './DrawingSettingsPanel';
 
 interface ChartWorkspaceProps {
   datasets: DatasetWithCompat[];
@@ -82,6 +87,12 @@ export function ChartWorkspace({
   const [candles, setCandles] = useState<Candle[]>([]);
   const [candlesLoading, setCandlesLoading] = useState(false);
   const [candlesError, setCandlesError] = useState<string | null>(null);
+  const [hasMoreBefore, setHasMoreBefore] = useState(false);
+
+  const candlesRef = useRef<Candle[]>([]);
+  candlesRef.current = candles;
+  const loadedSeriesKeyRef = useRef<string>('');
+  const loadingOlderRef = useRef(false);
 
   const [displayMode, setDisplayMode] = useState<ChartDisplayMode>('candles');
   const [timezone, setTimezone] = useState<DisplayTimezone>('UTC');
@@ -90,15 +101,16 @@ export function ChartWorkspace({
   const [autoScale, setAutoScale] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
 
+  // Persistent drawings + Undo/Redo stacks + decoupled selection vs settings target
   const [hovered, setHovered] = useState<HoveredCandleInfo>({
     candle: null,
     pointerTimeMs: null,
     pointerPrice: null,
   });
 
-  // Persistent drawings + Undo/Redo stacks
   const [drawings, setDrawings] = useState<DrawingObject[]>([]);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  const [settingsDrawingId, setSettingsDrawingId] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<DrawingObject[][]>([]);
   const [redoStack, setRedoStack] = useState<DrawingObject[][]>([]);
   const drawingsRef = useRef<DrawingObject[]>([]);
@@ -112,44 +124,148 @@ export function ChartWorkspace({
     }
   }, [selectedDataset?.id]);
 
-  // Load candles for (dataset, timeframe)
+  // Windowed initial load + incremental tail sync on dataset.version change
   useEffect(() => {
     if (!selectedDataset) {
       setCandles([]);
+      setHasMoreBefore(false);
+      loadedSeriesKeyRef.current = '';
       return;
     }
 
     const activeTf = selectedDataset.compatibleTimeframes.includes(timeframe)
       ? timeframe
       : selectedDataset.baseTimeframe;
+    const seriesKey = `${selectedDataset.id}:${activeTf}`;
+    const isSameSeries = loadedSeriesKeyRef.current === seriesKey && candlesRef.current.length > 0;
 
     let cancelled = false;
-    setCandlesLoading(true);
-    setCandlesError(null);
 
-    fetchDatasetCandles({
-      datasetId: selectedDataset.id,
-      timeframe: activeTf,
-    })
-      .then((res) => {
-        if (!cancelled) {
-          setCandles(res.candles);
-        }
+    if (!isSameSeries) {
+      setCandlesLoading(true);
+      setCandlesError(null);
+      fetchDatasetCandles({
+        datasetId: selectedDataset.id,
+        timeframe: activeTf,
+        tail: true,
+        limit: 2500,
       })
-      .catch((err) => {
-        if (!cancelled) {
+        .then((res) => {
+          if (cancelled) return;
+          loadedSeriesKeyRef.current = seriesKey;
+          setCandles(res.candles);
+          setHasMoreBefore(Boolean(res.hasMoreBefore));
+        })
+        .catch((err) => {
+          if (cancelled) return;
           setCandlesError(err instanceof Error ? err.message : 'خطا در بارگذاری کندل‌ها');
           setCandles([]);
-        }
+          setHasMoreBefore(false);
+        })
+        .finally(() => {
+          if (!cancelled) setCandlesLoading(false);
+        });
+    } else {
+      // Incremental update: only request tail bars since the last loaded bar minus 1 bar overlap
+      const lastLoaded = candlesRef.current[candlesRef.current.length - 1];
+      const since = Math.max(0, lastLoaded.openTime - getTimeframeMs(activeTf));
+      fetchDatasetCandles({
+        datasetId: selectedDataset.id,
+        timeframe: activeTf,
+        afterTime: since,
       })
-      .finally(() => {
-        if (!cancelled) setCandlesLoading(false);
-      });
+        .then((res) => {
+          if (cancelled || res.candles.length === 0) return;
+          setCandles((prev) => {
+            if (prev.length === 0) return res.candles;
+            const firstUpdateTime = res.candles[0].openTime;
+            const cutoffIdx = prev.findIndex((c) => c.openTime >= firstUpdateTime);
+            const prefix = cutoffIdx >= 0 ? prev.slice(0, cutoffIdx) : prev;
+            return [...prefix, ...res.candles];
+          });
+        })
+        .catch(() => {
+          // Ignore transient tail-poll errors without disrupting current chart
+        });
+    }
 
     return () => {
       cancelled = true;
     };
   }, [selectedDataset?.id, selectedDataset?.version, timeframe]);
+
+  // Progressive older-history loading when user pans/zooms near the left edge
+  const handleNeedOlderData = useCallback(() => {
+    if (!selectedDataset || !hasMoreBefore || loadingOlderRef.current || candlesRef.current.length === 0) {
+      return;
+    }
+    const activeTf = selectedDataset.compatibleTimeframes.includes(timeframe)
+      ? timeframe
+      : selectedDataset.baseTimeframe;
+    const oldestOpenTime = candlesRef.current[0].openTime;
+    const reqKey = `${selectedDataset.id}:${activeTf}`;
+    loadingOlderRef.current = true;
+
+    fetchDatasetCandles({
+      datasetId: selectedDataset.id,
+      timeframe: activeTf,
+      beforeTime: oldestOpenTime,
+      limit: 2500,
+    })
+      .then((res) => {
+        if (loadedSeriesKeyRef.current !== reqKey) return;
+        setHasMoreBefore(Boolean(res.hasMoreBefore));
+        if (res.candles.length > 0) {
+          setCandles((prev) => {
+            if (prev.length === 0) return res.candles;
+            const existingFirst = prev[0].openTime;
+            const olderOnly = res.candles.filter((c) => c.openTime < existingFirst);
+            return olderOnly.length > 0 ? [...olderOnly, ...prev] : prev;
+          });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        loadingOlderRef.current = false;
+      });
+  }, [selectedDataset, hasMoreBefore, timeframe]);
+
+  const handleFitAll = useCallback(() => {
+    if (!selectedDataset) return;
+    if (!hasMoreBefore || candlesRef.current.length === 0) {
+      chartRef.current?.fitAll();
+      return;
+    }
+    const activeTf = selectedDataset.compatibleTimeframes.includes(timeframe)
+      ? timeframe
+      : selectedDataset.baseTimeframe;
+    const oldestOpenTime = candlesRef.current[0].openTime;
+    const reqKey = `${selectedDataset.id}:${activeTf}`;
+    loadingOlderRef.current = true;
+    fetchDatasetCandles({
+      datasetId: selectedDataset.id,
+      timeframe: activeTf,
+      beforeTime: oldestOpenTime,
+    })
+      .then((res) => {
+        if (loadedSeriesKeyRef.current !== reqKey) return;
+        setHasMoreBefore(false);
+        if (res.candles.length > 0) {
+          setCandles((prev) => {
+            const existingFirst = prev[0]?.openTime ?? Infinity;
+            const olderOnly = res.candles.filter((c) => c.openTime < existingFirst);
+            return olderOnly.length > 0 ? [...olderOnly, ...prev] : prev;
+          });
+        }
+        requestAnimationFrame(() => chartRef.current?.fitAll());
+      })
+      .catch(() => {
+        chartRef.current?.fitAll();
+      })
+      .finally(() => {
+        loadingOlderRef.current = false;
+      });
+  }, [selectedDataset, hasMoreBefore, timeframe]);
 
   // Load saved drawings for dataset
   useEffect(() => {
@@ -158,6 +274,7 @@ export function ChartWorkspace({
       setUndoStack([]);
       setRedoStack([]);
       setSelectedDrawingId(null);
+      setSettingsDrawingId(null);
       return;
     }
     let cancelled = false;
@@ -168,6 +285,7 @@ export function ChartWorkspace({
           setUndoStack([]);
           setRedoStack([]);
           setSelectedDrawingId(null);
+          setSettingsDrawingId(null);
         }
       })
       .catch(() => {
@@ -236,8 +354,9 @@ export function ChartWorkspace({
       const next = drawingsRef.current.filter((d) => d.id !== id);
       commitDrawingsChange(next);
       if (selectedDrawingId === id) setSelectedDrawingId(null);
+      if (settingsDrawingId === id) setSettingsDrawingId(null);
     },
-    [commitDrawingsChange, selectedDrawingId]
+    [commitDrawingsChange, selectedDrawingId, settingsDrawingId]
   );
 
   const handleUndo = useCallback(() => {
@@ -274,6 +393,7 @@ export function ChartWorkspace({
       } else if (e.key === 'Escape') {
         setActiveTool('cursor');
         setSelectedDrawingId(null);
+        setSettingsDrawingId(null);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedDrawingId) {
         e.preventDefault();
         handleDeleteDrawing(selectedDrawingId);
@@ -327,7 +447,7 @@ export function ChartWorkspace({
           >
             {datasets.map((ds) => (
               <option key={ds.id} value={ds.id}>
-                {ds.symbol} ({ds.exchange} · {ds.baseTimeframe})
+                {ds.symbol} ({ds.exchange} · {(ds.marketType ?? 'spot').toUpperCase()} · {ds.baseTimeframe})
               </option>
             ))}
           </select>
@@ -426,7 +546,7 @@ export function ChartWorkspace({
             <button
               type="button"
               aria-label="نمایش کل تاریخچه"
-              onClick={() => chartRef.current?.fitAll()}
+              onClick={handleFitAll}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
@@ -645,26 +765,95 @@ export function ChartWorkspace({
             selectedDrawingId={selectedDrawingId}
             onSelectDrawing={(id) => {
               setSelectedDrawingId(id);
-              if (id) setInspectorOpen(true);
             }}
             onCreateDrawing={handleCreateDrawing}
             onUpdateDrawing={handleUpdateDrawing}
             onHoverChange={setHovered}
             onAutoScaleChange={setAutoScale}
             onToolComplete={() => setActiveTool('cursor')}
+            onNeedOlderData={handleNeedOlderData}
           />
+
+          {/* Compact Floating Contextual Action Bar for Selected Drawing (never blocks canvas or opens panels automatically) */}
+          {(() => {
+            const selectedDrawing = drawings.find((d) => d.id === selectedDrawingId) ?? null;
+            if (!selectedDrawing) return null;
+            return (
+              <div
+                aria-label="نوار ابزار شیء انتخاب‌شده"
+                className="absolute bottom-10 left-2.5 z-10 flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0e1420]/95 backdrop-blur-sm px-2.5 py-1.5 text-xs shadow-xl"
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-sm shrink-0"
+                  style={{ backgroundColor: selectedDrawing.style.color }}
+                />
+                <span className="font-medium text-slate-200 px-1">
+                  {DRAWING_TOOL_NAMES[selectedDrawing.type]}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSettingsDrawingId(selectedDrawing.id)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 cursor-pointer"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>تنظیمات</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={selectedDrawing.locked ? 'باز کردن قفل شیء انتخاب‌شده' : 'قفل کردن شیء انتخاب‌شده'}
+                  onClick={() =>
+                    handleUpdateDrawing(
+                      { ...selectedDrawing, locked: !selectedDrawing.locked, updatedAt: Date.now() },
+                      true
+                    )
+                  }
+                  className={`p-1 rounded hover:bg-slate-800 cursor-pointer ${
+                    selectedDrawing.locked ? 'text-amber-400' : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {selectedDrawing.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  aria-label="حذف شیء انتخاب‌شده"
+                  onClick={() => handleDeleteDrawing(selectedDrawing.id)}
+                  className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-slate-800 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })()}
         </div>
 
-        {/* Collapsible Drawings Inspector (overlay drawer on mobile, side panel on md+) */}
+        {/* Explicit Object Settings Panel (opened only on user command; closing preserves selection) */}
+        {(() => {
+          const settingsDrawing = drawings.find((d) => d.id === settingsDrawingId) ?? null;
+          if (!settingsDrawing) return null;
+          return (
+            <div className="absolute inset-y-0 left-0 z-30 md:static md:z-auto h-full">
+              <DrawingSettingsPanel
+                drawing={settingsDrawing}
+                activeTimeframe={timeframe}
+                compatibleTimeframes={selectedDataset.compatibleTimeframes}
+                timezone={timezone}
+                onUpdateDrawing={handleUpdateDrawing}
+                onDeleteDrawing={handleDeleteDrawing}
+                onClose={() => setSettingsDrawingId(null)}
+              />
+            </div>
+          );
+        })()}
+
+        {/* Collapsible Drawings Object Manager (opened/closed strictly by toolbar "اشیا" button) */}
         {inspectorOpen && (
           <div className="absolute inset-y-0 left-0 z-30 md:static md:z-auto h-full">
             <DrawingInspectorPanel
               drawings={drawings}
               selectedDrawingId={selectedDrawingId}
-              activeTimeframe={timeframe}
-              compatibleTimeframes={selectedDataset.compatibleTimeframes}
-              timezone={timezone}
+              settingsDrawingId={settingsDrawingId}
               onSelectDrawing={setSelectedDrawingId}
+              onOpenSettings={(id) => setSettingsDrawingId(id)}
               onUpdateDrawing={handleUpdateDrawing}
               onDeleteDrawing={handleDeleteDrawing}
               onClose={() => setInspectorOpen(false)}

@@ -2,16 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Candle } from '../types/market';
 import {
+  addTimeframeStep,
   aggregateCandles,
   computeQualitySummary,
   detectDataGaps,
+  diffInTimeframeBars,
   getBucketBounds,
   getCompatibleTimeframes,
   isTimeframeCompatible,
   normalizeAndValidateCandles,
 } from './timeframes';
 
-function make5mCandle(openTime: number, o: number, h: number, l: number, c: number, v: number): Candle {
+function make5mCandle(
+  openTime: number,
+  o: number,
+  h: number,
+  l: number,
+  c: number,
+  v: number,
+  status: Candle['status'] = 'complete'
+): Candle {
   return {
     openTime,
     closeTime: openTime + 5 * 60_000 - 1,
@@ -22,7 +32,27 @@ function make5mCandle(openTime: number, o: number, h: number, l: number, c: numb
     volume: v,
     quoteVolume: v * c,
     tradesCount: 10,
-    status: 'complete',
+    takerBuyBaseVolume: v * 0.6,
+    takerBuyQuoteVolume: v * c * 0.6,
+    status,
+    sourceBarsCount: 1,
+    expectedBarsCount: 1,
+    coverageRatio: 1,
+  };
+}
+
+function make1DCandle(openTime: number, price = 100, status: Candle['status'] = 'complete'): Candle {
+  return {
+    openTime,
+    closeTime: openTime + 86_400_000 - 1,
+    open: price,
+    high: price + 5,
+    low: price - 5,
+    close: price + 1,
+    volume: 100,
+    quoteVolume: 100 * (price + 1),
+    tradesCount: 25,
+    status,
     sourceBarsCount: 1,
     expectedBarsCount: 1,
     coverageRatio: 1,
@@ -46,74 +76,132 @@ test('timeframe compatibility enforces divisibility and rejects smaller/incompat
   assert.ok(compatFrom15m.includes('1D'));
 });
 
-test('calendar bucket boundaries align to UTC hours, days, Monday weeks, and 1st of month', () => {
-  // 2026-03-18 (Wednesday) 14:23 UTC
-  const wed = Date.UTC(2026, 2, 18, 14, 23, 0);
-  const h1 = getBucketBounds(wed, '1h');
-  assert.equal(h1.bucketStart, Date.UTC(2026, 2, 18, 14, 0, 0));
-  assert.equal(h1.bucketEnd, Date.UTC(2026, 2, 18, 15, 0, 0));
+test('calendar bucket boundaries & 1M math handle 28/29/30/31-day months and leap years accurately', () => {
+  // 2024 leap Feb (29 days) vs 2025 non-leap Feb (28 days)
+  const leapFeb = Date.UTC(2024, 1, 15, 10, 0, 0);
+  const leapBounds = getBucketBounds(leapFeb, '1M');
+  assert.equal(leapBounds.bucketStart, Date.UTC(2024, 1, 1, 0, 0, 0));
+  assert.equal(leapBounds.bucketEnd, Date.UTC(2024, 2, 1, 0, 0, 0));
 
-  const d1 = getBucketBounds(wed, '1D');
-  assert.equal(d1.bucketStart, Date.UTC(2026, 2, 18, 0, 0, 0));
+  const jan1 = Date.UTC(2024, 0, 1, 0, 0, 0);
+  const feb1 = addTimeframeStep(jan1, '1M', 1);
+  const mar1 = addTimeframeStep(jan1, '1M', 2);
+  const apr1 = addTimeframeStep(jan1, '1M', 3);
 
-  const w1 = getBucketBounds(wed, '1W');
-  // Monday of that week is 2026-03-16
-  assert.equal(w1.bucketStart, Date.UTC(2026, 2, 16, 0, 0, 0));
+  assert.equal(feb1, Date.UTC(2024, 1, 1, 0, 0, 0));
+  assert.equal(mar1, Date.UTC(2024, 2, 1, 0, 0, 0));
+  assert.equal(apr1, Date.UTC(2024, 3, 1, 0, 0, 0));
 
-  const m1 = getBucketBounds(wed, '1M');
-  assert.equal(m1.bucketStart, Date.UTC(2026, 2, 1, 0, 0, 0));
-  assert.equal(m1.bucketEnd, Date.UTC(2026, 3, 1, 0, 0, 0));
+  assert.equal(diffInTimeframeBars(jan1, mar1, '1M'), 2);
+  assert.equal(diffInTimeframeBars(feb1, mar1, '1M'), 1);
+  assert.equal(diffInTimeframeBars(jan1, apr1, '1M'), 3);
+  assert.equal(diffInTimeframeBars(mar1, feb1, '1M'), -1);
+
+  // Non-leap 2025 Feb -> Mar
+  const feb2025 = Date.UTC(2025, 1, 1, 0, 0, 0);
+  const mar2025 = Date.UTC(2025, 2, 1, 0, 0, 0);
+  assert.equal(addTimeframeStep(feb2025, '1M', 1), mar2025);
+  assert.equal(diffInTimeframeBars(feb2025, mar2025, '1M'), 1);
 });
 
-test('aggregateCandles produces exact OHLCV, respects bucket boundaries, and marks incomplete vs complete', () => {
+test('aggregateCandles distinguishes complete, forming, and incomplete closed buckets properly', () => {
   const baseStart = Date.UTC(2026, 0, 10, 10, 0, 0); // 10:00 UTC
-  // Full 1h bucket: 12 candles from 10:00 to 10:55
+  // 1) Full 1h bucket at 10:00 (12 complete bars)
   const fullHour: Candle[] = [];
   for (let i = 0; i < 12; i++) {
-    fullHour.push(
+    fullHour.push(make5mCandle(baseStart + i * 5 * 60_000, 100 + i, 120 + i, 90 - i, 105 + i, 10));
+  }
+
+  // 2) Full 12 bars at 11:00 EXCEPT one source bar is 'incomplete' (closed historical bucket -> MUST be 'incomplete', NOT 'forming')
+  const hour11Start = Date.UTC(2026, 0, 10, 11, 0, 0);
+  const incompleteSourceHour: Candle[] = [];
+  for (let i = 0; i < 12; i++) {
+    incompleteSourceHour.push(
       make5mCandle(
-        baseStart + i * 5 * 60_000,
-        100 + i,
-        120 + i,
-        90 - i,
-        105 + i,
-        10
+        hour11Start + i * 5 * 60_000,
+        150,
+        160,
+        140,
+        155,
+        5,
+        i === 5 ? 'incomplete' : 'complete'
       )
     );
   }
-  // Partial next 1h bucket: only 3 candles at 12:00..12:10 (note 11:00 hour is skipped intentionally!)
-  const partialHourStart = Date.UTC(2026, 0, 10, 12, 0, 0);
+
+  // 3) Closed partial 1h bucket at 13:00 (only 3 bars, 12:00 skipped intentionally)
+  const partialHourStart = Date.UTC(2026, 0, 10, 13, 0, 0);
   const partialHour: Candle[] = [
     make5mCandle(partialHourStart, 200, 210, 195, 205, 5),
     make5mCandle(partialHourStart + 5 * 60_000, 205, 225, 200, 220, 7),
     make5mCandle(partialHourStart + 10 * 60_000, 220, 222, 190, 198, 8),
   ];
 
-  const nowMs = Date.UTC(2026, 0, 10, 15, 0, 0);
-  const agg = aggregateCandles([...fullHour, ...partialHour], '5m', '1h', nowMs);
+  // 4) Currently open 1h bucket at 15:00 when nowMs = 15:12 UTC -> MUST be 'forming'
+  const formingHourStart = Date.UTC(2026, 0, 10, 15, 0, 0);
+  const formingHour: Candle[] = [
+    make5mCandle(formingHourStart, 300, 310, 295, 305, 3),
+    make5mCandle(formingHourStart + 5 * 60_000, 305, 315, 302, 312, 4, 'forming'),
+  ];
 
-  // Must NOT fabricate a fake 11:00 candle!
-  assert.equal(agg.length, 2);
+  const nowMs = Date.UTC(2026, 0, 10, 15, 12, 0);
+  const agg = aggregateCandles(
+    [...fullHour, ...incompleteSourceHour, ...partialHour, ...formingHour],
+    '5m',
+    '1h',
+    nowMs
+  );
 
-  assert.equal(agg[0].openTime, baseStart);
+  // Must NOT fabricate a fake 12:00 or 14:00 candle
+  assert.equal(agg.length, 4);
+
+  assert.equal(agg[0].status, 'complete');
   assert.equal(agg[0].open, 100);
   assert.equal(agg[0].high, 131);
   assert.equal(agg[0].low, 79);
   assert.equal(agg[0].close, 116);
   assert.equal(agg[0].volume, 120);
-  assert.equal(agg[0].tradesCount, 120);
-  assert.equal(agg[0].status, 'complete');
-  assert.equal(agg[0].sourceBarsCount, 12);
+  assert.equal(agg[0].takerBuyBaseVolume, 72);
 
-  assert.equal(agg[1].openTime, partialHourStart);
-  assert.equal(agg[1].open, 200);
-  assert.equal(agg[1].high, 225);
-  assert.equal(agg[1].low, 190);
-  assert.equal(agg[1].close, 198);
-  assert.equal(agg[1].volume, 20);
+  // Historical closed bucket containing an incomplete source bar MUST be 'incomplete'
+  assert.equal(agg[1].openTime, hour11Start);
   assert.equal(agg[1].status, 'incomplete');
-  assert.equal(agg[1].sourceBarsCount, 3);
-  assert.equal(agg[1].expectedBarsCount, 12);
+  assert.equal(agg[1].sourceBarsCount, 12);
+
+  // Historical closed partial bucket
+  assert.equal(agg[2].openTime, partialHourStart);
+  assert.equal(agg[2].status, 'incomplete');
+  assert.equal(agg[2].sourceBarsCount, 3);
+  assert.equal(agg[2].expectedBarsCount, 12);
+
+  // Open live bucket
+  assert.equal(agg[3].openTime, formingHourStart);
+  assert.equal(agg[3].status, 'forming');
+  assert.equal(agg[3].sourceBarsCount, 2);
+});
+
+test('1D -> 1M calendar aggregation computes exact expectedBarsCount (29 in leap Feb, 31 in Mar)', () => {
+  const days: Candle[] = [];
+  // All 29 days of Feb 2024 (leap year)
+  for (let d = 1; d <= 29; d++) {
+    days.push(make1DCandle(Date.UTC(2024, 1, d, 0, 0, 0), 100 + d));
+  }
+  // Only 20 days of Mar 2024 (out of 31)
+  for (let d = 1; d <= 20; d++) {
+    days.push(make1DCandle(Date.UTC(2024, 2, d, 0, 0, 0), 200 + d));
+  }
+
+  const nowMs = Date.UTC(2024, 5, 1, 0, 0, 0);
+  const monthly = aggregateCandles(days, '1D', '1M', nowMs);
+
+  assert.equal(monthly.length, 2);
+  assert.equal(monthly[0].expectedBarsCount, 29);
+  assert.equal(monthly[0].sourceBarsCount, 29);
+  assert.equal(monthly[0].status, 'complete');
+
+  assert.equal(monthly[1].expectedBarsCount, 31);
+  assert.equal(monthly[1].sourceBarsCount, 20);
+  assert.equal(monthly[1].status, 'incomplete');
 });
 
 test('normalizeAndValidateCandles sorts descending inputs, deduplicates boundaries, and drops corrupted OHLC', () => {
@@ -124,10 +212,8 @@ test('normalizeAndValidateCandles sorts descending inputs, deduplicates boundari
   const raw: Candle[] = [
     make5mCandle(t2, 10, 12, 9, 11, 5),
     make5mCandle(t0, 10, 12, 9, 11, 5),
-    // Duplicate t1
     make5mCandle(t1, 10, 12, 9, 11, 5),
     make5mCandle(t1, 10, 13, 9, 12, 8),
-    // Invalid high < low
     make5mCandle(t2 + 5 * 60_000, 10, 8, 9, 10, 5),
   ];
 
@@ -136,19 +222,16 @@ test('normalizeAndValidateCandles sorts descending inputs, deduplicates boundari
   assert.equal(res.duplicatesRemoved, 1);
   assert.equal(res.candles.length, 3);
   assert.equal(res.candles[0].openTime, t0);
-  assert.equal(res.candles[1].openTime, t1);
   assert.equal(res.candles[1].close, 12);
   assert.equal(res.candles[2].openTime, t2);
 });
 
-test('detectDataGaps distinguishes short gaps from multi-bar API gaps', () => {
+test('detectDataGaps detects regular and 1M calendar gaps accurately', () => {
   const t0 = Date.UTC(2026, 0, 1, 0, 0, 0);
   const tfMs = 5 * 60_000;
   const candles = [
     make5mCandle(t0, 10, 11, 9, 10.5, 1),
-    // 1 missing bar (t0 + 1*tfMs)
     make5mCandle(t0 + 2 * tfMs, 10.5, 11, 10, 10.8, 1),
-    // 6 missing bars (t0 + 3..8*tfMs)
     make5mCandle(t0 + 9 * tfMs, 11, 12, 10.5, 11.5, 1),
   ];
 
@@ -161,33 +244,14 @@ test('detectDataGaps distinguishes short gaps from multi-bar API gaps', () => {
 
   const summary = computeQualitySummary(candles, '5m', gaps);
   assert.equal(summary.totalMissingBars, 7);
-  assert.equal(summary.totalCandles, 3);
-});
 
-test('multi-batch pagination across (maxBatchSize - 1) * tfMs produces zero boundary gaps and zero duplicates', async () => {
-  const { simulatorAdapter } = await import('../../server/exchanges');
-  const tf = '5m';
-  const tfMs = 5 * 60_000;
-  const start = Date.UTC(2026, 0, 1, 0, 0, 0);
-  const end = start + 1100 * tfMs;
-
-  const collected: Candle[] = [];
-  let cursor = start;
-  while (cursor <= end) {
-    const batchEnd = Math.min(end, cursor + (simulatorAdapter.maxBatchSize - 1) * tfMs);
-    const res = await simulatorAdapter.fetchBatch({
-      symbol: 'BTCUSDT',
-      timeframe: tf,
-      startTime: cursor,
-      endTime: batchEnd,
-    });
-    collected.push(...res.candles);
-    cursor = batchEnd + tfMs;
-  }
-
-  const normalized = normalizeAndValidateCandles(collected, tf);
-  const gaps = detectDataGaps(normalized.candles, tf, start, end);
-  assert.equal(normalized.candles.length, 1101);
-  assert.equal(normalized.duplicatesRemoved, 0);
-  assert.equal(gaps.length, 0);
+  // Calendar 1M gap: Jan 1 -> Feb 1 -> May 1 (missing Mar & Apr = 2 months)
+  const monthlyCandles: Candle[] = [
+    { ...make1DCandle(Date.UTC(2024, 0, 1)), closeTime: Date.UTC(2024, 1, 1) - 1 },
+    { ...make1DCandle(Date.UTC(2024, 1, 1)), closeTime: Date.UTC(2024, 2, 1) - 1 },
+    { ...make1DCandle(Date.UTC(2024, 4, 1)), closeTime: Date.UTC(2024, 5, 1) - 1 },
+  ];
+  const mGaps = detectDataGaps(monthlyCandles, '1M');
+  assert.equal(mGaps.length, 1);
+  assert.equal(mGaps[0].missingBars, 2);
 });

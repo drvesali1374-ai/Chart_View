@@ -15,9 +15,16 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import type { Candle, DisplayTimezone, ExchangeId, IngestionJob, TimeframeId } from '../types/market';
+import type {
+  Candle,
+  DisplayTimezone,
+  ExchangeId,
+  IngestionJob,
+  MarketType,
+  TimeframeId,
+} from '../types/market';
 import { formatPrice, formatTimestamp } from '../core/coordinates';
-import { getTimeframeMs } from '../core/timeframes';
+import { diffInTimeframeBars, getTimeframeMs } from '../core/timeframes';
 import {
   cancelJob,
   deleteDatasetById,
@@ -68,6 +75,7 @@ export function DataManagerView({
 }: DataManagerViewProps) {
   // Ingestion form state
   const [exchange, setExchange] = useState<ExchangeId>('binance');
+  const [marketType, setMarketType] = useState<MarketType>('spot');
   const [symbol, setSymbol] = useState('BTCUSDT');
   const [timeframe, setTimeframe] = useState<TimeframeId>('5m');
   const [rangePreset, setRangePreset] = useState<(typeof PRESET_RANGES)[number]['id']>('3d');
@@ -117,19 +125,24 @@ export function DataManagerView({
     }
   }, [selectedDataset?.id]);
 
-  // Keep symbol style consistent when switching exchange
+  // Keep symbol & marketType consistent when switching exchange
   const handleExchangeChange = (nextId: ExchangeId) => {
     setExchange(nextId);
     const info = exchanges.find((e) => e.id === nextId);
-    if (info && info.popularSymbols.length > 0) {
-      setSymbol(info.popularSymbols[0]);
+    if (info) {
+      if (info.popularSymbols.length > 0) {
+        setSymbol(info.popularSymbols[0]);
+      }
       if (!info.supportedTimeframes.includes(timeframe)) {
         setTimeframe(info.supportedTimeframes[0]);
+      }
+      if (info.supportedMarketTypes?.length && !info.supportedMarketTypes.includes(marketType)) {
+        setMarketType(info.supportedMarketTypes[0]);
       }
     }
   };
 
-  // Compute time window & estimation
+  // Compute time window & estimation (calendar-accurate for 1M)
   const { startMs, endMs, estimatedBars, estimatedBatches } = useMemo(() => {
     const now = Date.now();
     let s = now - 72 * 3_600_000;
@@ -146,8 +159,10 @@ export function DataManagerView({
         e = now;
       }
     }
-    const tfMs = getTimeframeMs(timeframe);
-    const bars = Math.max(0, Math.ceil((e - s) / tfMs));
+    const bars =
+      e > s
+        ? Math.max(0, Math.ceil(diffInTimeframeBars(s, e, timeframe)))
+        : Math.max(0, Math.ceil((e - s) / getTimeframeMs(timeframe)));
     const limit = currentExchange?.maxBatchSize ?? 1000;
     const batches = Math.max(1, Math.ceil(bars / limit));
     return { startMs: s, endMs: e, estimatedBars: bars, estimatedBatches: batches };
@@ -219,6 +234,7 @@ export function DataManagerView({
     try {
       const res = await startIngestionJob({
         exchange,
+        marketType,
         symbol: cleanSym,
         timeframe,
         startTime: startMs,
@@ -226,7 +242,7 @@ export function DataManagerView({
       });
       onSelectDataset(res.dataset.id);
       await onRefreshAll();
-      setActionMsg(`دریافت تاریخچه ${res.dataset.symbol} در تایم‌فریم ${timeframe} آغاز شد.`);
+      setActionMsg(`دریافت تاریخچه ${res.dataset.symbol} (${marketType}) در تایم‌فریم ${timeframe} آغاز شد.`);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'خطا در شروع دریافت');
     } finally {
@@ -308,7 +324,7 @@ export function DataManagerView({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label htmlFor="symbol-input" className="block text-xs font-medium text-slate-300 mb-1.5">
                     نماد معاملاتی
@@ -325,8 +341,27 @@ export function DataManagerView({
                 </div>
 
                 <div>
+                  <label htmlFor="market-type-select" className="block text-xs font-medium text-slate-300 mb-1.5">
+                    نوع بازار
+                  </label>
+                  <select
+                    id="market-type-select"
+                    dir="ltr"
+                    value={marketType}
+                    onChange={(e) => setMarketType(e.target.value as MarketType)}
+                    className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-3 py-2 text-sm font-mono-tabular text-slate-100 focus:outline-none focus:border-sky-500"
+                  >
+                    {(currentExchange?.supportedMarketTypes ?? ['spot']).map((mt) => (
+                      <option key={mt} value={mt}>
+                        {mt.toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
                   <label htmlFor="base-tf-select" className="block text-xs font-medium text-slate-300 mb-1.5">
-                    تایم‌فریم پایه ذخیره
+                    تایم‌فریم پایه
                   </label>
                   <select
                     id="base-tf-select"
@@ -498,6 +533,10 @@ export function DataManagerView({
                             {job.symbol}
                           </span>
                           <span className="text-slate-500">·</span>
+                          <span dir="ltr" className="font-mono-tabular text-sky-300 uppercase">
+                            {job.marketType ?? 'spot'}
+                          </span>
+                          <span className="text-slate-500">·</span>
                           <span dir="ltr" className="font-mono-tabular text-slate-300">
                             {job.timeframe}
                           </span>
@@ -636,6 +675,9 @@ export function DataManagerView({
                               <span dir="ltr" className="font-mono-tabular font-semibold text-slate-100">
                                 {ds.symbol}
                               </span>
+                              <span dir="ltr" className="text-[10px] font-mono-tabular uppercase px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
+                                {ds.marketType ?? 'spot'}
+                              </span>
                               <span className="text-slate-500">·</span>
                               <span className="text-slate-400">{ds.exchange}</span>
                             </div>
@@ -723,6 +765,9 @@ export function DataManagerView({
                     <h3 dir="ltr" className="text-lg font-bold font-mono-tabular text-slate-100">
                       {selectedDataset.symbol}
                     </h3>
+                    <span dir="ltr" className="text-xs font-mono-tabular uppercase px-2 py-0.5 rounded bg-slate-800 text-sky-300">
+                      {selectedDataset.marketType ?? 'spot'}
+                    </span>
                     <span className="text-slate-500">·</span>
                     <span className="text-sm text-slate-300">{selectedDataset.exchange}</span>
                     <span className="text-slate-500">·</span>

@@ -14,6 +14,7 @@ import {
   barIndexToX,
   calculateRulerMetrics,
   computeAutoPriceBounds,
+  computeCrosshairPosition,
   findCandleIndexAtOrBefore,
   fitAllCandlesViewport,
   formatDurationMs,
@@ -23,6 +24,7 @@ import {
   getVisibleCandleRange,
   hitTestDrawing,
   jumpToLatestViewport,
+  normalizeDrawingStyle,
   priceToY,
   scalePriceBounds,
   timeToX,
@@ -66,6 +68,7 @@ interface TradingChartCanvasProps {
   onHoverChange: (info: HoveredCandleInfo) => void;
   onAutoScaleChange: (auto: boolean) => void;
   onToolComplete: () => void;
+  onNeedOlderData?: () => void;
 }
 
 function niceStep(range: number, maxTicks: number): number {
@@ -107,6 +110,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
       onHoverChange,
       onAutoScaleChange,
       onToolComplete,
+      onNeedOlderData,
     },
     ref
   ) {
@@ -188,6 +192,10 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
     const rafIdRef = useRef<number | null>(null);
     const lastDatasetRef = useRef<string>('');
     const lastTimeframeRef = useRef<TimeframeId>(timeframe);
+    const prevFirstOpenTimeRef = useRef<number | null>(null);
+    const prevLastOpenTimeRef = useRef<number | null>(null);
+    const onNeedOlderDataRef = useRef(onNeedOlderData);
+    onNeedOlderDataRef.current = onNeedOlderData;
 
     const scheduleRender = () => {
       if (rafIdRef.current !== null) return;
@@ -197,15 +205,28 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
       });
     };
 
-    // Reset/preserve viewport cleanly when dataset or timeframe changes
+    const maybeRequestOlderData = () => {
+      const cs = propsRef.current.candles;
+      if (cs.length === 0 || !onNeedOlderDataRef.current) return;
+      const { startIdx } = getVisibleCandleRange(cs, vpRef.current);
+      if (startIdx <= 12) {
+        onNeedOlderDataRef.current();
+      }
+    };
+
+    // Reset/preserve viewport cleanly when dataset, timeframe, or progressive candle chunks change
     useEffect(() => {
       if (candles.length === 0) {
+        prevFirstOpenTimeRef.current = null;
+        prevLastOpenTimeRef.current = null;
         scheduleRender();
         return;
       }
 
       const datasetChanged = lastDatasetRef.current !== datasetId;
       const timeframeChanged = lastTimeframeRef.current !== timeframe;
+      const newFirst = candles[0].openTime;
+      const newLast = candles[candles.length - 1].openTime;
 
       if (datasetChanged) {
         lastDatasetRef.current = datasetId;
@@ -237,13 +258,40 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
           vpRef.current.minPrice = bounds.minPrice;
           vpRef.current.maxPrice = bounds.maxPrice;
         }
-      } else if (vpRef.current.autoScale) {
-        const { startIdx, endIdx } = getVisibleCandleRange(candles, vpRef.current);
-        const bounds = computeAutoPriceBounds(candles, startIdx, endIdx);
-        vpRef.current.minPrice = bounds.minPrice;
-        vpRef.current.maxPrice = bounds.maxPrice;
+      } else {
+        // Same dataset & timeframe: check if older history was prepended at index 0
+        if (
+          prevFirstOpenTimeRef.current !== null &&
+          newFirst < prevFirstOpenTimeRef.current
+        ) {
+          const oldFirstIdx = findCandleIndexAtOrBefore(candles, prevFirstOpenTimeRef.current);
+          if (oldFirstIdx > 0) {
+            vpRef.current.rightOffsetBar += oldFirstIdx;
+          }
+        }
+        // If viewport was following the live right edge when new tail candles appended, keep tracking right edge
+        if (
+          prevLastOpenTimeRef.current !== null &&
+          newLast > prevLastOpenTimeRef.current
+        ) {
+          const addedTailIdx = findCandleIndexAtOrBefore(candles, prevLastOpenTimeRef.current);
+          const oldLenEstimate = addedTailIdx >= 0 ? addedTailIdx + 1 : candles.length;
+          const tailDelta = candles.length - oldLenEstimate;
+          if (tailDelta > 0 && vpRef.current.rightOffsetBar >= oldLenEstimate - 2) {
+            vpRef.current.rightOffsetBar += tailDelta;
+          }
+        }
+
+        if (vpRef.current.autoScale) {
+          const { startIdx, endIdx } = getVisibleCandleRange(candles, vpRef.current);
+          const bounds = computeAutoPriceBounds(candles, startIdx, endIdx);
+          vpRef.current.minPrice = bounds.minPrice;
+          vpRef.current.maxPrice = bounds.maxPrice;
+        }
       }
 
+      prevFirstOpenTimeRef.current = newFirst;
+      prevLastOpenTimeRef.current = newLast;
       scheduleRender();
     }, [datasetId, timeframe, candles]);
 
@@ -598,64 +646,88 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
         }));
         if (pts.length === 0) return;
 
+        const style = normalizeDrawingStyle(d.style);
+
         ctx.save();
-        ctx.strokeStyle = d.style.color;
-        ctx.lineWidth = d.style.lineWidth;
-        applyDash(ctx, d.style.lineStyle);
+
+        const strokePath = (drawFn: () => void) => {
+          if (style.strokeOpacity <= 0) return;
+          ctx.save();
+          ctx.globalAlpha = style.strokeOpacity;
+          ctx.strokeStyle = style.color;
+          ctx.lineWidth = style.lineWidth;
+          applyDash(ctx, style.lineStyle);
+          drawFn();
+          ctx.restore();
+        };
 
         if (d.type === 'hline') {
           const y = pts[0].y;
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(plotWidth, y);
-          ctx.stroke();
+          strokePath(() => {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(plotWidth, y);
+            ctx.stroke();
+          });
           if (d.label) {
-            ctx.fillStyle = d.style.color;
+            ctx.fillStyle = style.color;
             ctx.font = '500 11px "Vazirmatn", sans-serif';
             ctx.fillText(d.label, 10, y - 6);
           }
         } else if (d.type === 'vline') {
           const x = pts[0].x;
-          ctx.beginPath();
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, plotHeight);
-          ctx.stroke();
+          strokePath(() => {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, plotHeight);
+            ctx.stroke();
+          });
         } else if (d.type === 'price_segment' && pts.length >= 2) {
-          ctx.beginPath();
-          ctx.moveTo(pts[0].x, pts[0].y);
-          ctx.lineTo(pts[1].x, pts[0].y);
-          ctx.stroke();
+          strokePath(() => {
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            ctx.lineTo(pts[1].x, pts[0].y);
+            ctx.stroke();
+          });
         } else if (d.type === 'trendline' && pts.length >= 2) {
-          ctx.beginPath();
-          ctx.moveTo(pts[0].x, pts[0].y);
-          ctx.lineTo(pts[1].x, pts[1].y);
-          ctx.stroke();
+          strokePath(() => {
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            ctx.lineTo(pts[1].x, pts[1].y);
+            ctx.stroke();
+          });
         } else if (d.type === 'ray' && pts.length >= 2) {
           const dx = pts[1].x - pts[0].x;
           const dy = pts[1].y - pts[0].y;
           const len = Math.hypot(dx, dy);
-          ctx.beginPath();
-          ctx.moveTo(pts[0].x, pts[0].y);
-          if (len > 1e-3) {
-            const ext = Math.max(plotWidth, plotHeight) * 4;
-            ctx.lineTo(pts[0].x + (dx / len) * ext, pts[0].y + (dy / len) * ext);
-          } else {
-            ctx.lineTo(pts[1].x, pts[1].y);
-          }
-          ctx.stroke();
+          strokePath(() => {
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            if (len > 1e-3) {
+              const ext = Math.max(plotWidth, plotHeight) * 4;
+              ctx.lineTo(pts[0].x + (dx / len) * ext, pts[0].y + (dy / len) * ext);
+            } else {
+              ctx.lineTo(pts[1].x, pts[1].y);
+            }
+            ctx.stroke();
+          });
         } else if (d.type === 'rectangle' && pts.length >= 2) {
           const rx = Math.min(pts[0].x, pts[1].x);
           const ry = Math.min(pts[0].y, pts[1].y);
           const rw = Math.abs(pts[1].x - pts[0].x);
           const rh = Math.abs(pts[1].y - pts[0].y);
-          ctx.save();
-          ctx.globalAlpha = d.style.fillOpacity;
-          ctx.fillStyle = d.style.fillColor || d.style.color;
-          ctx.fillRect(rx, ry, rw, rh);
-          ctx.restore();
-          ctx.strokeRect(rx, ry, rw, rh);
+          if (style.fillOpacity > 0) {
+            ctx.save();
+            ctx.globalAlpha = style.fillOpacity;
+            ctx.fillStyle = style.fillColor || style.color;
+            ctx.fillRect(rx, ry, rw, rh);
+            ctx.restore();
+          }
+          strokePath(() => {
+            ctx.strokeRect(rx, ry, rw, rh);
+          });
           if (d.label) {
-            ctx.fillStyle = d.style.color;
+            ctx.fillStyle = style.color;
             ctx.font = '500 11px "Vazirmatn", sans-serif';
             ctx.fillText(d.label, rx + 6, ry + 15);
           }
@@ -667,19 +739,23 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
           const metrics = calculateRulerMetrics(d.anchors[0], d.anchors[1], tf);
           const positive = metrics.priceDiff >= 0;
 
-          ctx.fillStyle = positive ? 'rgba(16, 185, 129, 0.14)' : 'rgba(244, 63, 94, 0.14)';
-          ctx.fillRect(rx, ry, rw, rh);
-          ctx.strokeStyle = positive ? '#10b981' : '#f43f5e';
-          ctx.lineWidth = 1.25;
-          ctx.strokeRect(rx, ry, rw, rh);
+          if (style.fillOpacity > 0) {
+            ctx.save();
+            ctx.globalAlpha = style.fillOpacity;
+            ctx.fillStyle = style.fillColor || style.color || (positive ? '#10b981' : '#f43f5e');
+            ctx.fillRect(rx, ry, rw, rh);
+            ctx.restore();
+          }
 
-          // Center arrows
-          ctx.beginPath();
-          ctx.moveTo(pts[0].x, pts[0].y);
-          ctx.lineTo(pts[1].x, pts[1].y);
-          ctx.stroke();
+          strokePath(() => {
+            ctx.strokeRect(rx, ry, rw, rh);
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            ctx.lineTo(pts[1].x, pts[1].y);
+            ctx.stroke();
+          });
 
-          // Info pill box inside or below ruler
+          // Info pill box inside or below ruler (always full opacity for crisp readability)
           const text1 = `${positive ? '+' : ''}${formatPrice(metrics.priceDiff)} (${
             positive ? '+' : ''
           }${metrics.percentDiff.toFixed(2)}%)`;
@@ -692,7 +768,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
 
           ctx.fillStyle = '#0f172a';
           ctx.fillRect(boxX, boxY, boxW, boxH);
-          ctx.strokeStyle = positive ? '#10b981' : '#f43f5e';
+          ctx.strokeStyle = style.color || (positive ? '#10b981' : '#f43f5e');
           ctx.setLineDash([]);
           ctx.lineWidth = 1;
           ctx.strokeRect(boxX, boxY, boxW, boxH);
@@ -704,7 +780,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
           ctx.fillText(text2, boxX + boxW / 2, boxY + 30);
         }
 
-        // Selection handles
+        // Selection handles (always crisp at full opacity)
         if (!isDraft && d.id === selId) {
           ctx.setLineDash([]);
           for (const p of pts) {
@@ -734,9 +810,10 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
             type: draftRef.current.tool,
             anchors: draftRef.current.anchors,
             style: {
-              color: '#38bdf8',
-              lineWidth: 1.75,
+              color: draftRef.current.tool === 'ruler' ? '#10b981' : '#38bdf8',
+              lineWidth: 1.5,
               lineStyle: 'solid',
+              strokeOpacity: 1,
               fillOpacity: 0.16,
             },
             locked: false,
@@ -750,17 +827,27 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
       }
 
       // 8. Crosshair Lines inside plot
+      // Vertical line snaps strictly to the nearest candle center; horizontal line tracks pointer Y freely.
       const ptr = pointerRef.current;
-      if (ptr.inside && ptr.x >= 0 && ptr.x <= plotWidth && ptr.y >= 0 && ptr.y <= plotHeight) {
+      const crosshairSnap =
+        ptr.inside && ptr.x >= 0 && ptr.x <= plotWidth && ptr.y >= 0 && ptr.y <= plotHeight
+          ? computeCrosshairPosition(ptr.x, ptr.y, cs, tf, vp)
+          : null;
+
+      if (crosshairSnap) {
         ctx.save();
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
         ctx.setLineDash([4, 4]);
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(Math.round(ptr.x) + 0.5, 0);
-        ctx.lineTo(Math.round(ptr.x) + 0.5, plotHeight);
-        ctx.moveTo(0, Math.round(ptr.y) + 0.5);
-        ctx.lineTo(plotWidth, Math.round(ptr.y) + 0.5);
+        if (crosshairSnap.snappedX >= 0 && crosshairSnap.snappedX <= plotWidth) {
+          const vx = Math.round(crosshairSnap.snappedX) + 0.5;
+          ctx.moveTo(vx, 0);
+          ctx.lineTo(vx, plotHeight);
+        }
+        const hy = Math.round(crosshairSnap.y) + 0.5;
+        ctx.moveTo(0, hy);
+        ctx.lineTo(plotWidth, hy);
         ctx.stroke();
         ctx.restore();
       }
@@ -843,12 +930,12 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
         ctx.fillText(label, tick.x, plotHeight + 19);
       }
 
-      // Crosshair time badge
-      if (ptr.inside && ptr.x >= 0 && ptr.x <= plotWidth && cs.length > 0) {
-        const hoverTime = xToTime(ptr.x, cs, tf, vp);
-        const label = formatTimestamp(hoverTime, tz);
+      // Crosshair time badge (strictly synchronized with snapped candle)
+      if (crosshairSnap && cs.length > 0) {
+        const label = formatTimestamp(crosshairSnap.timeMs, tz);
         const w = ctx.measureText(label).width + 16;
-        const bx = Math.max(2, Math.min(plotWidth - w - 2, ptr.x - w / 2));
+        const clampedX = Math.max(0, Math.min(plotWidth, crosshairSnap.snappedX));
+        const bx = Math.max(2, Math.min(plotWidth - w - 2, clampedX - w / 2));
         ctx.fillStyle = '#334155';
         ctx.fillRect(bx, plotHeight + 4, w, 22);
         ctx.fillStyle = '#f8fafc';
@@ -910,7 +997,13 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
             symbol: '',
             type: tool,
             anchors: [anchor],
-            style: { color: '#38bdf8', lineWidth: 1.5, lineStyle: 'solid', fillOpacity: 0.15 },
+            style: {
+              color: '#38bdf8',
+              lineWidth: 1.5,
+              lineStyle: 'solid',
+              strokeOpacity: 1,
+              fillOpacity: 0.15,
+            },
             locked: false,
             visible: true,
             visibleTimeframes: 'all',
@@ -940,8 +1033,9 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
             anchors: finalAnchors,
             style: {
               color: tool === 'ruler' ? '#10b981' : '#38bdf8',
-              lineWidth: 1.75,
+              lineWidth: 1.5,
               lineStyle: 'solid',
+              strokeOpacity: 1,
               fillOpacity: 0.16,
             },
             locked: false,
@@ -1041,6 +1135,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
           vp.minPrice = bounds.minPrice;
           vp.maxPrice = bounds.maxPrice;
         }
+        maybeRequestOlderData();
         scheduleRender();
       } else if (drag.kind === 'price_axis') {
         const dy = y - drag.startY;
@@ -1066,6 +1161,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
           vp.minPrice = bounds.minPrice;
           vp.maxPrice = bounds.maxPrice;
         }
+        maybeRequestOlderData();
         scheduleRender();
       } else if (drag.kind === 'drawing_anchor') {
         const anchor = snapAnchor(x, y);
@@ -1093,14 +1189,13 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
         drag.drawing = updated;
         onUpdateDrawing(updated, false);
       } else {
-        // Hover OHLCV update
+        // Hover OHLCV update strictly synchronized with snapped candle
         if (x >= 0 && x <= plotWidth && y >= 0 && y <= plotHeight && cs.length > 0) {
-          const barIdx = Math.round(xToBarIndex(x, vp));
-          const hovered = barIdx >= 0 && barIdx < cs.length ? cs[barIdx] : null;
+          const snap = computeCrosshairPosition(x, y, cs, tf, vp);
           onHoverChange({
-            candle: hovered,
-            pointerTimeMs: xToTime(x, cs, tf, vp),
-            pointerPrice: yToPrice(y, vp),
+            candle: snap.candle,
+            pointerTimeMs: snap.timeMs,
+            pointerPrice: snap.price,
           });
         }
         scheduleRender();
@@ -1137,8 +1232,9 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
             anchors: finalAnchors,
             style: {
               color: draftRef.current.tool === 'ruler' ? '#10b981' : '#38bdf8',
-              lineWidth: 1.75,
+              lineWidth: 1.5,
               lineStyle: 'solid',
+              strokeOpacity: 1,
               fillOpacity: 0.16,
             },
             locked: false,
@@ -1182,6 +1278,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
           vpRef.current.minPrice = bounds.minPrice;
           vpRef.current.maxPrice = bounds.maxPrice;
         }
+        maybeRequestOlderData();
       }
       scheduleRender();
     };

@@ -3,16 +3,23 @@ import type {
   DatasetMetadata,
   ExchangeId,
   IngestionJob,
+  MarketType,
   TimeframeId,
 } from '../src/types/market';
 import {
+  addTimeframeStep,
   computeQualitySummary,
   detectDataGaps,
+  diffInTimeframeBars,
   getBucketBounds,
   getTimeframeMs,
   normalizeAndValidateCandles,
 } from '../src/core/timeframes';
-import { fetchBatchWithRetry, getExchangeAdapter } from './exchanges';
+import {
+  fetchBatchWithRetry,
+  getExchangeAdapter,
+  type ExchangeAdapter,
+} from './exchanges';
 import {
   getDataset,
   getJob,
@@ -22,13 +29,42 @@ import {
   saveCandles,
   upsertDataset,
   upsertJob,
+  withStorageLock,
 } from './storage';
 
 const activeRunners = new Map<string, { pauseRequested: boolean; cancelRequested: boolean }>();
+const activeDatasetJobs = new Map<string, string>();
 
-function makeDatasetId(exchange: ExchangeId, symbol: string, timeframe: TimeframeId): string {
+let customAdapterResolver: ((id: ExchangeId) => ExchangeAdapter) | null = null;
+
+export function setExchangeAdapterResolverForTests(
+  resolver: ((id: ExchangeId) => ExchangeAdapter) | null
+) {
+  customAdapterResolver = resolver;
+}
+
+function resolveAdapter(id: ExchangeId): ExchangeAdapter {
+  return customAdapterResolver ? customAdapterResolver(id) : getExchangeAdapter(id);
+}
+
+export function isDatasetIngestionActive(datasetId: string): boolean {
+  return activeDatasetJobs.has(datasetId);
+}
+
+export function makeDatasetId(
+  exchange: ExchangeId,
+  symbol: string,
+  timeframe: TimeframeId,
+  marketType: MarketType = 'spot'
+): string {
   const clean = symbol.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-  return `${exchange}_${clean}_${timeframe}`;
+  if (marketType === 'spot') {
+    const legacyId = `${exchange}_${clean}_${timeframe}`;
+    if (getDataset(legacyId)) {
+      return legacyId;
+    }
+  }
+  return `${exchange}_${marketType}_${clean}_${timeframe}`;
 }
 
 function appendJobLog(
@@ -78,18 +114,25 @@ function updateDatasetFromCandles(
 
 export interface StartIngestionParams {
   exchange: ExchangeId;
+  marketType?: MarketType;
   symbol: string;
   timeframe: TimeframeId;
   startTime: number;
   endTime: number;
+  autoStart?: boolean;
 }
 
 export function startOrAppendIngestionJob(params: StartIngestionParams): {
   job: IngestionJob;
   dataset: DatasetMetadata;
 } {
-  const adapter = getExchangeAdapter(params.exchange);
-  const normalizedSymbol = adapter.normalizeSymbol(params.symbol);
+  const adapter = resolveAdapter(params.exchange);
+  const marketType: MarketType = params.marketType ?? 'spot';
+  if (!adapter.supportedMarketTypes.includes(marketType)) {
+    throw new Error(`صرافی ${adapter.name} از نوع بازار ${marketType} پشتیبانی نمی‌کند`);
+  }
+
+  const normalizedSymbol = adapter.normalizeSymbol(params.symbol, marketType);
   if (!normalizedSymbol) {
     throw new Error('نماد معاملاتی نامعتبر است');
   }
@@ -97,7 +140,6 @@ export function startOrAppendIngestionJob(params: StartIngestionParams): {
     throw new Error(`صرافی ${adapter.name} از تایم‌فریم ${params.timeframe} پشتیبانی نمی‌کند`);
   }
 
-  const tfMs = getTimeframeMs(params.timeframe);
   const startAligned = getBucketBounds(params.startTime, params.timeframe).bucketStart;
   const endAligned = Math.min(Date.now(), params.endTime);
 
@@ -105,13 +147,19 @@ export function startOrAppendIngestionJob(params: StartIngestionParams): {
     throw new Error('زمان پایان باید بزرگ‌تر از زمان شروع باشد');
   }
 
-  const datasetId = makeDatasetId(params.exchange, normalizedSymbol, params.timeframe);
+  const datasetId = makeDatasetId(params.exchange, normalizedSymbol, params.timeframe, marketType);
+
+  if (activeDatasetJobs.has(datasetId)) {
+    throw new Error('یک عملیات دریافت فعال برای این مجموعه داده هم‌اکنون در حال اجراست');
+  }
+
   let dataset = getDataset(datasetId);
 
   if (!dataset) {
     dataset = {
       id: datasetId,
       exchange: params.exchange,
+      marketType,
       symbol: normalizedSymbol,
       baseTimeframe: params.timeframe,
       requestedStartTime: startAligned,
@@ -140,6 +188,7 @@ export function startOrAppendIngestionJob(params: StartIngestionParams): {
   } else {
     dataset = {
       ...dataset,
+      marketType,
       requestedStartTime: Math.min(dataset.requestedStartTime, startAligned),
       requestedEndTime: Math.max(dataset.requestedEndTime, endAligned),
       status: 'fetching',
@@ -149,13 +198,17 @@ export function startOrAppendIngestionJob(params: StartIngestionParams): {
     upsertDataset(dataset);
   }
 
-  const totalEstimatedBars = Math.max(1, Math.ceil((endAligned - startAligned) / tfMs));
+  const totalEstimatedBars = Math.max(
+    1,
+    Math.ceil(diffInTimeframeBars(startAligned, endAligned, params.timeframe))
+  );
   const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
   const job: IngestionJob = {
     id: jobId,
     datasetId,
     exchange: params.exchange,
+    marketType,
     symbol: normalizedSymbol,
     timeframe: params.timeframe,
     requestedStartTime: startAligned,
@@ -178,11 +231,13 @@ export function startOrAppendIngestionJob(params: StartIngestionParams): {
   appendJobLog(
     job,
     'info',
-    `شروع دریافت ${normalizedSymbol} (${params.timeframe}) از ${adapter.name} | تخمین: ${totalEstimatedBars.toLocaleString()} کندل`
+    `شروع دریافت ${normalizedSymbol} (${marketType} · ${params.timeframe}) از ${adapter.name} | تخمین: ${totalEstimatedBars.toLocaleString()} کندل`
   );
   upsertJob(job);
 
-  void runJobLoop(job.id);
+  if (params.autoStart !== false) {
+    void runJobLoop(job.id);
+  }
   return { job, dataset };
 }
 
@@ -203,12 +258,15 @@ export function pauseIngestionJob(jobId: string): IngestionJob {
   return getJob(jobId)!;
 }
 
-export function resumeIngestionJob(jobId: string): IngestionJob {
+export function resumeIngestionJob(jobId: string, autoStart = true): IngestionJob {
   const job = getJob(jobId);
   if (!job) throw new Error('عملیات یافت نشد');
   if (job.status === 'running') return job;
   if (job.status === 'completed' || job.status === 'cancelled') {
     throw new Error('این عملیات قبلاً پایان یافته است');
+  }
+  if (activeDatasetJobs.has(job.datasetId)) {
+    throw new Error('یک عملیات دریافت دیگر برای این مجموعه داده در حال اجراست');
   }
 
   job.status = 'running';
@@ -220,7 +278,9 @@ export function resumeIngestionJob(jobId: string): IngestionJob {
   const ds = getDataset(job.datasetId);
   if (ds) upsertDataset({ ...ds, status: 'fetching', lastError: undefined, updatedAt: Date.now() });
 
-  void runJobLoop(jobId);
+  if (autoStart) {
+    void runJobLoop(jobId);
+  }
   return job;
 }
 
@@ -240,16 +300,43 @@ export function cancelIngestionJob(jobId: string): IngestionJob {
   return getJob(jobId)!;
 }
 
-async function runJobLoop(jobId: string) {
+export interface RunJobOptions {
+  maxConsecutiveEmpty?: number;
+  maxRetries?: number;
+  rateLimitOverrideMs?: number;
+}
+
+export async function runJobLoop(jobId: string, options: RunJobOptions = {}): Promise<void> {
   if (activeRunners.has(jobId)) return;
+
+  const initialJob = getJob(jobId);
+  if (!initialJob) return;
+
+  if (activeDatasetJobs.has(initialJob.datasetId)) {
+    const busyJob = {
+      ...initialJob,
+      status: 'failed' as const,
+      lastError: 'تداخل همزمانی: عملیات دیگری روی این مجموعه داده در حال اجراست',
+      updatedAt: Date.now(),
+    };
+    appendJobLog(busyJob, 'error', busyJob.lastError);
+    upsertJob(busyJob);
+    return;
+  }
+
   const control = { pauseRequested: false, cancelRequested: false };
   activeRunners.set(jobId, control);
+  activeDatasetJobs.set(initialJob.datasetId, jobId);
+
+  const maxConsecutiveEmpty = options.maxConsecutiveEmpty ?? 120;
+  const maxRetries = options.maxRetries ?? 3;
 
   try {
-    let job = getJob(jobId);
+    const job = getJob(jobId);
     if (!job) return;
-    const adapter = getExchangeAdapter(job.exchange);
+    const adapter = resolveAdapter(job.exchange);
     const tfMs = getTimeframeMs(job.timeframe);
+    const rateDelayMs = options.rateLimitOverrideMs ?? adapter.rateLimitMs;
 
     let existingCandles = loadCandles(job.datasetId);
     let dataset = getDataset(job.datasetId);
@@ -258,6 +345,7 @@ async function runJobLoop(jobId: string) {
     let currentStart = job.cursorTime;
     const finalEnd = job.requestedEndTime;
     let consecutiveEmpty = 0;
+    let stoppedDueToEmptyBatches = false;
 
     while (currentStart <= finalEnd) {
       if (control.cancelRequested) {
@@ -265,8 +353,10 @@ async function runJobLoop(jobId: string) {
         job.finishedAt = Date.now();
         appendJobLog(job, 'warn', 'عملیات توسط کاربر لغو شد؛ کندل‌های ذخیره‌شده دست‌نخورده باقی ماندند.');
         upsertJob(job);
-        dataset = updateDatasetFromCandles(dataset, existingCandles);
-        upsertDataset({ ...dataset, status: dataset.gaps.length > 0 ? 'partial' : 'complete' });
+        await withStorageLock(`dataset:${dataset.id}`, () => {
+          dataset = updateDatasetFromCandles(dataset!, existingCandles);
+          upsertDataset({ ...dataset, status: dataset.gaps.length > 0 ? 'partial' : 'complete' });
+        });
         return;
       }
 
@@ -274,58 +364,84 @@ async function runJobLoop(jobId: string) {
         job.status = 'paused';
         appendJobLog(job, 'warn', `توقف موقت در زمان ${new Date(currentStart).toISOString()}`);
         upsertJob(job);
-        dataset = updateDatasetFromCandles(dataset, existingCandles);
-        upsertDataset({ ...dataset, status: 'paused' });
+        await withStorageLock(`dataset:${dataset.id}`, () => {
+          dataset = updateDatasetFromCandles(dataset!, existingCandles);
+          upsertDataset({ ...dataset, status: 'paused' });
+        });
         return;
       }
 
-      const batchEnd = Math.min(finalEnd, currentStart + (adapter.maxBatchSize - 1) * tfMs);
+      const nominalBatchEnd = addTimeframeStep(
+        currentStart,
+        job.timeframe,
+        Math.max(0, adapter.maxBatchSize - 1)
+      );
+      const batchEnd = Math.min(finalEnd, nominalBatchEnd);
 
       try {
-        const { result, retriesUsed } = await fetchBatchWithRetry(adapter, {
-          symbol: job.symbol,
-          timeframe: job.timeframe,
-          startTime: currentStart,
-          endTime: batchEnd,
-        });
+        const { result, retriesUsed } = await fetchBatchWithRetry(
+          adapter,
+          {
+            symbol: job.symbol,
+            marketType: job.marketType ?? dataset.marketType ?? 'spot',
+            timeframe: job.timeframe,
+            startTime: currentStart,
+            endTime: batchEnd,
+          },
+          maxRetries
+        );
 
         job.requestsSucceeded += 1;
         job.retriesCount += retriesUsed;
 
-        if (result.candles.length === 0) {
+        // Validate and filter returned candles against requested bounds & ascending order
+        const minAcceptTime = currentStart - tfMs;
+        const maxAcceptTime = addTimeframeStep(finalEnd, job.timeframe, 1);
+        const boundedRaw = result.candles
+          .filter((c) => Number.isFinite(c.openTime) && c.openTime >= minAcceptTime && c.openTime <= maxAcceptTime)
+          .sort((a, b) => a.openTime - b.openTime);
+
+        if (boundedRaw.length === 0) {
           consecutiveEmpty++;
-          // Advance window cleanly so empty market windows don't infinite loop
-          const nextStart = batchEnd + tfMs;
+          const nextStart = addTimeframeStep(batchEnd, job.timeframe, 1);
           appendJobLog(
             job,
-            'info',
-            `بازه ${new Date(currentStart).toISOString()} بدون کندل جدید بود؛ حرکت به بازه بعدی`
+            'warn',
+            `بازه ${new Date(currentStart).toISOString()} بدون کندل معتبر بود (توالی خالی: ${consecutiveEmpty}/${maxConsecutiveEmpty})`
           );
-          currentStart = nextStart;
+          currentStart = Math.max(currentStart + 1, nextStart);
           job.cursorTime = currentStart;
         } else {
           consecutiveEmpty = 0;
-          const merged = normalizeAndValidateCandles(
-            [...existingCandles, ...result.candles],
-            job.timeframe
-          );
-          existingCandles = merged.candles;
-          saveCandles(job.datasetId, existingCandles);
+          await withStorageLock(`dataset:${dataset.id}`, () => {
+            const latestDiskCandles = loadCandles(job.datasetId);
+            const merged = normalizeAndValidateCandles(
+              [...latestDiskCandles, ...boundedRaw],
+              job.timeframe
+            );
+            existingCandles = merged.candles;
+            saveCandles(job.datasetId, existingCandles);
 
-          const lastBatchOpen = result.candles[result.candles.length - 1].openTime;
-          const nextStart = Math.max(batchEnd + tfMs, lastBatchOpen + tfMs);
+            dataset = updateDatasetFromCandles(
+              getDataset(job.datasetId) ?? dataset!,
+              existingCandles,
+              merged.invalidDropped,
+              merged.duplicatesRemoved
+            );
+          });
 
-          job.fetchedBars += result.candles.length;
+          const lastBatchOpen = boundedRaw[boundedRaw.length - 1].openTime;
+          const stepAfterBatch = addTimeframeStep(batchEnd, job.timeframe, 1);
+          const stepAfterLast = addTimeframeStep(lastBatchOpen, job.timeframe, 1);
+          const nextStart =
+            boundedRaw.length >= adapter.maxBatchSize && lastBatchOpen < batchEnd
+              ? stepAfterLast
+              : Math.max(stepAfterBatch, stepAfterLast);
+
+          job.fetchedBars += boundedRaw.length;
           job.savedBars = existingCandles.length;
-          currentStart = nextStart;
+          currentStart = Math.max(currentStart + 1, nextStart);
           job.cursorTime = currentStart;
-
-          dataset = updateDatasetFromCandles(
-            dataset,
-            existingCandles,
-            merged.invalidDropped,
-            merged.duplicatesRemoved
-          );
         }
 
         const totalSpan = Math.max(1, finalEnd - job.requestedStartTime);
@@ -334,12 +450,13 @@ async function runJobLoop(jobId: string) {
         job.updatedAt = Date.now();
         upsertJob(job);
 
-        if (consecutiveEmpty >= 120) {
+        if (consecutiveEmpty >= maxConsecutiveEmpty) {
+          stoppedDueToEmptyBatches = true;
           break;
         }
 
-        if (currentStart <= finalEnd) {
-          await new Promise((r) => setTimeout(r, adapter.rateLimitMs));
+        if (currentStart <= finalEnd && rateDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, rateDelayMs));
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -347,13 +464,45 @@ async function runJobLoop(jobId: string) {
         job.status = 'failed';
         job.lastError = msg;
         job.updatedAt = Date.now();
-        appendJobLog(job, 'error', `خطا در درخواست API: ${msg} — داده‌های قبلی ذخیره شده‌اند و قابل ادامه است.`);
+        appendJobLog(
+          job,
+          'error',
+          `خطا در درخواست API: ${msg} — داده‌های قبلی ذخیره شده‌اند و قابل ادامه است.`
+        );
         upsertJob(job);
 
-        dataset = updateDatasetFromCandles(dataset, existingCandles);
-        upsertDataset({ ...dataset, status: 'error', lastError: msg });
+        await withStorageLock(`dataset:${dataset.id}`, () => {
+          dataset = updateDatasetFromCandles(getDataset(job.datasetId) ?? dataset!, existingCandles);
+          upsertDataset({
+            ...dataset,
+            status: existingCandles.length > 0 ? 'partial' : 'error',
+            lastError: msg,
+          });
+        });
         return;
       }
+    }
+
+    // Check if loop stopped prematurely due to consecutive empty pages without covering the requested range
+    if (stoppedDueToEmptyBatches && currentStart <= finalEnd) {
+      const msg = `توقف زودهنگام پس از ${consecutiveEmpty} صفحه پیاپی بدون داده (تا ${new Date(
+        currentStart
+      ).toISOString()} پیشروی شد و به انتهای بازه نرسید).`;
+      job.status = 'failed';
+      job.lastError = msg;
+      job.updatedAt = Date.now();
+      appendJobLog(job, 'error', msg);
+      upsertJob(job);
+
+      await withStorageLock(`dataset:${dataset.id}`, () => {
+        dataset = updateDatasetFromCandles(getDataset(job.datasetId) ?? dataset!, existingCandles);
+        upsertDataset({
+          ...dataset,
+          status: existingCandles.length > 0 ? 'partial' : 'error',
+          lastError: msg,
+        });
+      });
+      return;
     }
 
     job.status = 'completed';
@@ -367,24 +516,29 @@ async function runJobLoop(jobId: string) {
     );
     upsertJob(job);
 
-    dataset = updateDatasetFromCandles(dataset, existingCandles);
-    const hasSignificantGaps = dataset.gaps.some((g) => g.classification !== 'market_closed_or_illiquid');
-    upsertDataset({
-      ...dataset,
-      status: hasSignificantGaps ? 'partial' : 'complete',
-      lastError: undefined,
+    await withStorageLock(`dataset:${dataset.id}`, () => {
+      dataset = updateDatasetFromCandles(getDataset(job.datasetId) ?? dataset!, existingCandles);
+      const hasSignificantGaps =
+        existingCandles.length === 0 ||
+        dataset.gaps.some((g) => g.classification !== 'market_closed_or_illiquid');
+      upsertDataset({
+        ...dataset,
+        status: existingCandles.length === 0 ? 'error' : hasSignificantGaps ? 'partial' : 'complete',
+        lastError:
+          existingCandles.length === 0 ? 'هیچ کندلی در کل بازه زمانی یافت نشد' : undefined,
+      });
     });
   } finally {
     activeRunners.delete(jobId);
+    activeDatasetJobs.delete(initialJob.datasetId);
   }
 }
 
 /**
- * Re-checks and repairs incomplete/paused datasets on server boot, and seeds a
- * realistic 7-day 5m BTCUSDT dataset on first startup so the workspace is immediately operational.
+ * Re-checks stale jobs on server boot, and seeds a deterministic 7-day 5m BTCUSDT
+ * spot dataset on first startup so the workspace is immediately operational.
  */
 export async function initializeIngestionStore() {
-  // Mark any stale "running" jobs from an interrupted process as "paused" so user can resume cleanly
   const jobs = listJobs();
   for (const job of jobs) {
     if (job.status === 'running' || job.status === 'queued') {
@@ -400,8 +554,8 @@ export async function initializeIngestionStore() {
     const tfMs = getTimeframeMs(tf);
     const nowAligned = getBucketBounds(Date.now(), tf).bucketStart - tfMs;
     const sevenDaysAgo = nowAligned - 7 * 86_400_000;
-    const adapter = getExchangeAdapter('simulator');
-    const datasetId = makeDatasetId('simulator', 'BTCUSDT', tf);
+    const adapter = resolveAdapter('simulator');
+    const datasetId = makeDatasetId('simulator', 'BTCUSDT', tf, 'spot');
 
     const collected: Candle[] = [];
     let cursor = sevenDaysAgo;
@@ -409,6 +563,7 @@ export async function initializeIngestionStore() {
       const batchEnd = Math.min(nowAligned, cursor + (adapter.maxBatchSize - 1) * tfMs);
       const { candles } = await adapter.fetchBatch({
         symbol: 'BTCUSDT',
+        marketType: 'spot',
         timeframe: tf,
         startTime: cursor,
         endTime: batchEnd,
@@ -432,6 +587,7 @@ export async function initializeIngestionStore() {
     upsertDataset({
       id: datasetId,
       exchange: 'simulator',
+      marketType: 'spot',
       symbol: 'BTCUSDT',
       baseTimeframe: tf,
       requestedStartTime: sevenDaysAgo,

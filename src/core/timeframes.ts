@@ -135,6 +135,67 @@ export function getBucketBounds(timestampMs: number, tf: TimeframeId): { bucketS
 }
 
 /**
+ * Adds an integer number of UTC calendar months while preserving day/time (clamped to month length).
+ */
+export function addMonthsUTC(timestampMs: number, months: number): number {
+  const d = new Date(timestampMs);
+  const targetMonthIndex = d.getUTCMonth() + months;
+  const targetYear = d.getUTCFullYear() + Math.floor(targetMonthIndex / 12);
+  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const daysInMonth = new Date(Date.UTC(targetYear, normalizedMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(d.getUTCDate(), daysInMonth);
+  return Date.UTC(
+    targetYear,
+    normalizedMonth,
+    clampedDay,
+    d.getUTCHours(),
+    d.getUTCMinutes(),
+    d.getUTCSeconds(),
+    d.getUTCMilliseconds()
+  );
+}
+
+/**
+ * Steps a timestamp by `steps` bars of `tf` (supports fractional steps and true UTC calendar months for 1M).
+ */
+export function addTimeframeStep(timestampMs: number, tf: TimeframeId, steps = 1): number {
+  const spec = getTimeframeSpec(tf);
+  if (spec.kind !== 'monthly') {
+    return Math.round(timestampMs + steps * spec.ms);
+  }
+  const whole = Math.floor(steps);
+  const frac = steps - whole;
+  const mStart = addMonthsUTC(timestampMs, whole);
+  if (frac === 0) return mStart;
+  const mNext = addMonthsUTC(timestampMs, whole + 1);
+  return Math.round(mStart + frac * (mNext - mStart));
+}
+
+/**
+ * Computes signed bar difference from `fromMs` to `toMs` in timeframe `tf`,
+ * using exact UTC calendar month interpolation for `1M` instead of fixed 30-day chunks.
+ */
+export function diffInTimeframeBars(fromMs: number, toMs: number, tf: TimeframeId): number {
+  const spec = getTimeframeSpec(tf);
+  if (spec.kind !== 'monthly') {
+    return (toMs - fromMs) / spec.ms;
+  }
+  if (toMs === fromMs) return 0;
+
+  let k = Math.round((toMs - fromMs) / (30.4375 * 86_400_000));
+  while (addMonthsUTC(fromMs, k + 1) <= toMs) {
+    k++;
+  }
+  while (addMonthsUTC(fromMs, k) > toMs) {
+    k--;
+  }
+  const mStart = addMonthsUTC(fromMs, k);
+  const mNext = addMonthsUTC(fromMs, k + 1);
+  const span = Math.max(1, mNext - mStart);
+  return k + (toMs - mStart) / span;
+}
+
+/**
  * Validates and normalizes an array of raw/ingested candles:
  * - Drops malformed OHLCV records
  * - Sorts ascending by openTime
@@ -175,6 +236,8 @@ export function normalizeAndValidateCandles(
     const normalizedCloseTime =
       Number.isFinite(c.closeTime) && c.closeTime > c.openTime
         ? c.closeTime
+        : baseTimeframe === '1M'
+        ? getBucketBounds(c.openTime, '1M').bucketEnd - 1
         : c.openTime + tfMs - 1;
 
     valid.push({
@@ -218,12 +281,14 @@ export function detectDataGaps(
   requestedStartTime?: number,
   requestedEndTime?: number
 ): DataGap[] {
-  const tfMs = getTimeframeMs(timeframe);
+  const spec = getTimeframeSpec(timeframe);
+  const tfMs = spec.ms;
+  const isMonthly = spec.kind === 'monthly';
   const gaps: DataGap[] = [];
 
   if (candles.length === 0) {
     if (requestedStartTime !== undefined && requestedEndTime !== undefined && requestedEndTime > requestedStartTime) {
-      const missingBars = Math.max(1, Math.floor((requestedEndTime - requestedStartTime) / tfMs));
+      const missingBars = Math.max(1, Math.floor(diffInTimeframeBars(requestedStartTime, requestedEndTime, timeframe)));
       gaps.push({
         id: `gap-empty-${requestedStartTime}`,
         startTime: requestedStartTime,
@@ -241,12 +306,14 @@ export function detectDataGaps(
   if (requestedStartTime !== undefined) {
     const first = candles[0].openTime;
     const alignedReqStart = getBucketBounds(requestedStartTime, timeframe).bucketStart;
-    if (first - alignedReqStart >= tfMs * 2) {
-      const missingBars = Math.floor((first - alignedReqStart) / tfMs);
+    const leadDiffBars = diffInTimeframeBars(alignedReqStart, first, timeframe);
+    if (leadDiffBars >= 2) {
+      const missingBars = Math.floor(leadDiffBars);
+      const leadEnd = isMonthly ? addTimeframeStep(first, timeframe, -1) : first - tfMs;
       gaps.push({
         id: `gap-lead-${alignedReqStart}`,
         startTime: alignedReqStart,
-        endTime: first - tfMs,
+        endTime: leadEnd,
         missingBars,
         durationMs: first - alignedReqStart,
         classification: 'incomplete_boundary',
@@ -259,6 +326,34 @@ export function detectDataGaps(
   for (let i = 1; i < candles.length; i++) {
     const prev = candles[i - 1];
     const curr = candles[i];
+
+    if (isMonthly) {
+      const expectedNext = addTimeframeStep(prev.openTime, '1M', 1);
+      if (curr.openTime > expectedNext + 12 * 3_600_000) {
+        const missingBars = Math.max(
+          1,
+          Math.round(diffInTimeframeBars(prev.openTime, curr.openTime, '1M')) - 1
+        );
+        const startTime = expectedNext;
+        const endTime = addTimeframeStep(curr.openTime, '1M', -1);
+        const classification =
+          missingBars <= 2 ? 'market_closed_or_illiquid' : 'api_gap';
+        gaps.push({
+          id: `gap-${startTime}-${endTime}`,
+          startTime,
+          endTime,
+          missingBars,
+          durationMs: curr.openTime - expectedNext,
+          classification,
+          note:
+            classification === 'market_closed_or_illiquid'
+              ? `${missingBars} کندل بدون داده (احتمال توقف موقت معاملات یا نبود معامله در بازار)`
+              : `شکاف زمانی به طول ${missingBars} کندل (نیاز به بررسی یا ادامه دریافت از API)`,
+        });
+      }
+      continue;
+    }
+
     const diff = curr.openTime - prev.openTime;
     if (diff > tfMs * 1.5) {
       const missingBars = Math.round(diff / tfMs) - 1;
@@ -287,15 +382,17 @@ export function detectDataGaps(
   // Trailing boundary gap (only flag if requestedEndTime is significantly past last candle and in the past)
   if (requestedEndTime !== undefined) {
     const last = candles[candles.length - 1].openTime;
-    const cappedEnd = Math.min(requestedEndTime, Date.now() - tfMs);
-    if (cappedEnd - last >= tfMs * 2) {
-      const missingBars = Math.floor((cappedEnd - last) / tfMs);
+    const lastBarEnd = isMonthly ? addTimeframeStep(last, timeframe, 1) : last + tfMs;
+    const latestClosedTarget = Math.min(requestedEndTime, Date.now() - (isMonthly ? 0 : tfMs));
+    const trailDiffBars = diffInTimeframeBars(lastBarEnd, latestClosedTarget, timeframe);
+    if (trailDiffBars >= 1) {
+      const missingBars = Math.floor(trailDiffBars);
       gaps.push({
-        id: `gap-trail-${last + tfMs}`,
-        startTime: last + tfMs,
-        endTime: cappedEnd,
+        id: `gap-trail-${lastBarEnd}`,
+        startTime: lastBarEnd,
+        endTime: latestClosedTarget,
         missingBars,
-        durationMs: cappedEnd - last,
+        durationMs: Math.max(0, latestClosedTarget - last),
         classification: 'incomplete_boundary',
         note: 'فاصله زمانی در انتهای بازه درخواست‌شده (ادامه دریافت توصیه می‌شود)',
       });
@@ -392,9 +489,9 @@ export function aggregateCandles(
     const coverageRatio = Math.min(1, Number((sourceBarsCount / expectedBarsCount).toFixed(4)));
 
     let status: CandleStatus = 'complete';
-    if (currentBucketEnd > nowMs || hasNonCompleteSource) {
+    if (currentBucketEnd > nowMs) {
       status = 'forming';
-    } else if (sourceBarsCount < expectedBarsCount) {
+    } else if (sourceBarsCount < expectedBarsCount || hasNonCompleteSource) {
       status = 'incomplete';
     }
 

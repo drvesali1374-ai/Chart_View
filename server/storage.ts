@@ -13,6 +13,29 @@ const DATASETS_FILE = path.join(DATA_DIR, 'datasets.json');
 const JOBS_FILE = path.join(DATA_DIR, 'jobs.json');
 const DRAWINGS_FILE = path.join(DATA_DIR, 'drawings.json');
 
+let tempCounter = 0;
+
+// In-memory cache of loaded candle series to avoid repeated JSON.parse on 100k+ datasets
+const candlesCache = new Map<string, Candle[]>();
+
+// Per-key async serialization locks to prevent overlapping read-modify-write races
+const keyLocks = new Map<string, Promise<unknown>>();
+
+export async function withStorageLock<T>(key: string, fn: () => Promise<T> | T): Promise<T> {
+  const prev = keyLocks.get(key) ?? Promise.resolve();
+  const next = prev
+    .catch(() => undefined)
+    .then(() => fn());
+  keyLocks.set(key, next);
+  try {
+    return await next;
+  } finally {
+    if (keyLocks.get(key) === next) {
+      keyLocks.delete(key);
+    }
+  }
+}
+
 function ensureStorageDirs() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(CANDLES_DIR)) fs.mkdirSync(CANDLES_DIR, { recursive: true });
@@ -31,14 +54,29 @@ function readJsonFile<T>(filePath: string, fallback: T): T {
 
 function writeJsonAtomic(filePath: string, data: unknown) {
   ensureStorageDirs();
-  const tmp = `${filePath}.${process.pid}.tmp`;
+  tempCounter = (tempCounter + 1) % 1_000_000;
+  const tmp = `${filePath}.${process.pid}.${tempCounter}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data), 'utf-8');
   fs.renameSync(tmp, filePath);
 }
 
+function normalizeDatasetRecord(d: DatasetMetadata): DatasetMetadata {
+  return {
+    ...d,
+    marketType: d.marketType ?? 'spot',
+  };
+}
+
+function normalizeJobRecord(j: IngestionJob): IngestionJob {
+  return {
+    ...j,
+    marketType: j.marketType ?? 'spot',
+  };
+}
+
 export function listDatasets(): DatasetMetadata[] {
   ensureStorageDirs();
-  return readJsonFile<DatasetMetadata[]>(DATASETS_FILE, []);
+  return readJsonFile<DatasetMetadata[]>(DATASETS_FILE, []).map(normalizeDatasetRecord);
 }
 
 export function getDataset(id: string): DatasetMetadata | undefined {
@@ -46,12 +84,13 @@ export function getDataset(id: string): DatasetMetadata | undefined {
 }
 
 export function upsertDataset(dataset: DatasetMetadata): void {
+  const normalized = normalizeDatasetRecord(dataset);
   const all = listDatasets();
-  const idx = all.findIndex((d) => d.id === dataset.id);
+  const idx = all.findIndex((d) => d.id === normalized.id);
   if (idx >= 0) {
-    all[idx] = dataset;
+    all[idx] = normalized;
   } else {
-    all.unshift(dataset);
+    all.unshift(normalized);
   }
   writeJsonAtomic(DATASETS_FILE, all);
 }
@@ -60,6 +99,7 @@ export function deleteDataset(id: string): void {
   const remaining = listDatasets().filter((d) => d.id !== id);
   writeJsonAtomic(DATASETS_FILE, remaining);
 
+  candlesCache.delete(id);
   const candlePath = path.join(CANDLES_DIR, `${id}.json`);
   if (fs.existsSync(candlePath)) {
     fs.unlinkSync(candlePath);
@@ -77,19 +117,29 @@ export function deleteDataset(id: string): void {
 
 export function loadCandles(datasetId: string): Candle[] {
   ensureStorageDirs();
+  const cached = candlesCache.get(datasetId);
+  if (cached) return cached;
+
   const candlePath = path.join(CANDLES_DIR, `${datasetId}.json`);
-  return readJsonFile<Candle[]>(candlePath, []);
+  const parsed = readJsonFile<Candle[]>(candlePath, []);
+  if (candlesCache.size > 16) {
+    const firstKey = candlesCache.keys().next().value;
+    if (firstKey) candlesCache.delete(firstKey);
+  }
+  candlesCache.set(datasetId, parsed);
+  return parsed;
 }
 
 export function saveCandles(datasetId: string, candles: Candle[]): void {
   ensureStorageDirs();
+  candlesCache.set(datasetId, candles);
   const candlePath = path.join(CANDLES_DIR, `${datasetId}.json`);
   writeJsonAtomic(candlePath, candles);
 }
 
 export function listJobs(): IngestionJob[] {
   ensureStorageDirs();
-  return readJsonFile<IngestionJob[]>(JOBS_FILE, []);
+  return readJsonFile<IngestionJob[]>(JOBS_FILE, []).map(normalizeJobRecord);
 }
 
 export function getJob(jobId: string): IngestionJob | undefined {
@@ -97,12 +147,13 @@ export function getJob(jobId: string): IngestionJob | undefined {
 }
 
 export function upsertJob(job: IngestionJob): void {
+  const normalized = normalizeJobRecord(job);
   const jobs = listJobs();
-  const idx = jobs.findIndex((j) => j.id === job.id);
+  const idx = jobs.findIndex((j) => j.id === normalized.id);
   if (idx >= 0) {
-    jobs[idx] = job;
+    jobs[idx] = normalized;
   } else {
-    jobs.unshift(job);
+    jobs.unshift(normalized);
   }
   writeJsonAtomic(JOBS_FILE, jobs);
 }
@@ -118,4 +169,8 @@ export function saveDrawings(datasetId: string, drawings: DrawingObject[]): void
   const map = readJsonFile<Record<string, DrawingObject[]>>(DRAWINGS_FILE, {});
   map[datasetId] = drawings;
   writeJsonAtomic(DRAWINGS_FILE, map);
+}
+
+export function clearStorageCacheForTests(): void {
+  candlesCache.clear();
 }

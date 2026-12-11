@@ -1,5 +1,11 @@
-import type { Candle, DisplayTimezone, DrawingObject, TimeframeId } from '../types/market';
-import { getTimeframeMs } from './timeframes';
+import type {
+  Candle,
+  DisplayTimezone,
+  DrawingObject,
+  DrawingStyle,
+  TimeframeId,
+} from '../types/market';
+import { addTimeframeStep, diffInTimeframeBars, getTimeframeMs } from './timeframes';
 
 export interface ChartViewport {
   width: number;
@@ -63,15 +69,14 @@ export function findCandleIndexAtOrBefore(candles: Candle[], timeMs: number): nu
 
 /**
  * Unified domain-to-screen time mapping shared by candles, drawings, crosshair, and strategy overlays.
- * Maps any UTC timestamp (ms) to a fractional logical bar index so objects stay anchored across
- * pan, zoom, gaps, and timeframe switches (e.g. a 15m signal inside a 1h bar!).
+ * Canonical contract: `candles[i].openTime` ALWAYS maps to exact bar center `i`,
+ * while sub-bar timestamps (e.g. 10:15 inside a 1h candle) interpolate monotonically across `[i, i + 1)`.
  */
 export function timeToBarIndex(
   timeMs: number,
   candles: Candle[],
   timeframe: TimeframeId
 ): number {
-  const tfMs = getTimeframeMs(timeframe);
   if (candles.length === 0) {
     return 0;
   }
@@ -80,31 +85,43 @@ export function timeToBarIndex(
   const last = candles[candles.length - 1];
 
   if (timeMs < first.openTime) {
-    return (timeMs - first.openTime) / tfMs;
+    return diffInTimeframeBars(first.openTime, timeMs, timeframe);
   }
 
   if (timeMs > last.closeTime) {
-    const extraMs = timeMs - last.openTime;
-    return candles.length - 1 + extraMs / tfMs;
+    return candles.length - 1 + diffInTimeframeBars(last.openTime, timeMs, timeframe);
   }
 
   const idx = findCandleIndexAtOrBefore(candles, timeMs);
   if (idx < 0) return 0;
 
   const c = candles[idx];
-  const barDuration = Math.max(1, c.closeTime - c.openTime + 1);
-
-  if (timeMs <= c.closeTime) {
-    // Inside candle idx: offset smoothly from center (-0.45..+0.45 around idx, or 0 at openTime)
-    const frac = (timeMs - c.openTime) / barDuration;
-    return idx + (frac - 0.5) * 0.85;
+  if (timeMs === c.openTime) {
+    return idx;
   }
 
-  // Inside a time gap between candle[idx] and candle[idx + 1]
+  const barDuration = Math.max(1, c.closeTime - c.openTime + 1);
   const next = candles[idx + 1];
-  if (!next) return idx;
-  const gapSpan = Math.max(1, next.openTime - c.openTime);
-  return idx + (timeMs - c.openTime) / gapSpan;
+
+  if (!next) {
+    // Inside the last candle
+    return idx + Math.min(0.999999, (timeMs - c.openTime) / barDuration);
+  }
+
+  // Contiguous bar (no gap): linear interpolation directly between openTime[idx] and openTime[idx+1]
+  const isContiguous = next.openTime <= c.closeTime + 2;
+  if (isContiguous) {
+    const span = Math.max(1, next.openTime - c.openTime);
+    return idx + (timeMs - c.openTime) / span;
+  }
+
+  // Gap between candle[idx] and candle[idx + 1]
+  if (timeMs <= c.closeTime) {
+    const frac = (timeMs - c.openTime) / barDuration;
+    return idx + frac * 0.45;
+  }
+  const gapSpan = Math.max(1, next.openTime - c.closeTime);
+  return idx + 0.45 + ((timeMs - c.closeTime) / gapSpan) * 0.55;
 }
 
 export function barIndexToTime(
@@ -112,23 +129,23 @@ export function barIndexToTime(
   candles: Candle[],
   timeframe: TimeframeId
 ): number {
-  const tfMs = getTimeframeMs(timeframe);
   if (candles.length === 0) {
-    return Date.now() + Math.round(barIndex) * tfMs;
+    return addTimeframeStep(Date.now(), timeframe, barIndex);
   }
 
   if (barIndex < 0) {
-    return candles[0].openTime + Math.round(barIndex * tfMs);
+    return addTimeframeStep(candles[0].openTime, timeframe, barIndex);
   }
 
   if (barIndex >= candles.length - 1) {
     const extra = barIndex - (candles.length - 1);
-    return candles[candles.length - 1].openTime + Math.round(extra * tfMs);
+    return addTimeframeStep(candles[candles.length - 1].openTime, timeframe, extra);
   }
 
   const lo = Math.floor(barIndex);
   const hi = Math.min(candles.length - 1, lo + 1);
   const frac = barIndex - lo;
+  if (frac === 0) return candles[lo].openTime;
   const cLo = candles[lo];
   const cHi = candles[hi];
   return Math.round(cLo.openTime + frac * (cHi.openTime - cLo.openTime));
@@ -152,6 +169,88 @@ export function xToTime(
 ): number {
   const barIdx = xToBarIndex(x, vp);
   return barIndexToTime(barIdx, candles, timeframe);
+}
+
+export interface CrosshairSnapResult {
+  snappedX: number;
+  y: number;
+  barIndex: number;
+  candle: Candle | null;
+  timeMs: number;
+  price: number;
+}
+
+/**
+ * Computes TradingView-style crosshair target:
+ * - Vertical line snaps strictly to the horizontal center of the nearest candle (clamped at bounds).
+ * - Horizontal line follows pointer Y freely along the price axis.
+ * - Snapped candle, bottom time badge, and OHLCV legend share this exact result.
+ */
+export function computeCrosshairPosition(
+  pointerX: number,
+  pointerY: number,
+  candles: Candle[],
+  timeframe: TimeframeId,
+  vp: ChartViewport
+): CrosshairSnapResult {
+  const { plotWidth, plotHeight } = getPlotDimensions(vp);
+  const y = Math.max(0, Math.min(plotHeight, pointerY));
+  const price = yToPrice(y, vp);
+
+  if (candles.length === 0) {
+    const clampedX = Math.max(0, Math.min(plotWidth, pointerX));
+    return {
+      snappedX: clampedX,
+      y,
+      barIndex: -1,
+      candle: null,
+      timeMs: xToTime(clampedX, candles, timeframe, vp),
+      price,
+    };
+  }
+
+  const rawIdx = xToBarIndex(pointerX, vp);
+  const barIndex = Math.max(0, Math.min(candles.length - 1, Math.round(rawIdx)));
+  const candle = candles[barIndex];
+  const snappedX = barIndexToX(barIndex, vp);
+
+  return {
+    snappedX,
+    y,
+    barIndex,
+    candle,
+    timeMs: candle.openTime,
+    price,
+  };
+}
+
+export function normalizeDrawingStyle(
+  style?: Partial<DrawingStyle>
+): DrawingStyle & { strokeOpacity: number } {
+  const strokeOpacityRaw = style?.strokeOpacity;
+  const strokeOpacity =
+    typeof strokeOpacityRaw === 'number' && Number.isFinite(strokeOpacityRaw)
+      ? Math.max(0, Math.min(1, strokeOpacityRaw))
+      : 1;
+  const fillOpacityRaw = style?.fillOpacity;
+  const fillOpacity =
+    typeof fillOpacityRaw === 'number' && Number.isFinite(fillOpacityRaw)
+      ? Math.max(0, Math.min(1, fillOpacityRaw))
+      : 0.16;
+  const lineWidthRaw = style?.lineWidth;
+  const lineWidth =
+    typeof lineWidthRaw === 'number' && Number.isFinite(lineWidthRaw)
+      ? Math.max(0.5, Math.min(12, lineWidthRaw))
+      : 1.5;
+
+  return {
+    color: style?.color || '#38bdf8',
+    lineWidth,
+    lineStyle: style?.lineStyle || 'solid',
+    strokeOpacity,
+    fillColor: style?.fillColor,
+    fillOpacity,
+  };
 }
 
 export function priceToY(price: number, vp: ChartViewport): number {
@@ -301,18 +400,20 @@ export function jumpToLatestViewport(
 }
 
 /**
- * Computes Ruler measurement metrics cleanly in domain space across any timeframe.
+ * Computes Ruler measurement metrics cleanly in domain space across any timeframe
+ * (including exact UTC calendar months for `1M`).
  */
 export function calculateRulerMetrics(
   p1: { timeMs: number; price: number },
   p2: { timeMs: number; price: number },
   timeframe: TimeframeId
 ) {
-  const tfMs = getTimeframeMs(timeframe);
   const priceDiff = p2.price - p1.price;
   const percentDiff = p1.price !== 0 ? (priceDiff / p1.price) * 100 : 0;
-  const timeDiffMs = Math.abs(p2.timeMs - p1.timeMs);
-  const barCount = Math.round(timeDiffMs / tfMs);
+  const tMin = Math.min(p1.timeMs, p2.timeMs);
+  const tMax = Math.max(p1.timeMs, p2.timeMs);
+  const timeDiffMs = tMax - tMin;
+  const barCount = Math.round(diffInTimeframeBars(tMin, tMax, timeframe));
 
   return {
     priceDiff,

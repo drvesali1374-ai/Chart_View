@@ -4,6 +4,7 @@ import type {
   DrawingObject,
   ExchangeId,
   IngestionJob,
+  MarketType,
   TimeframeId,
 } from '../types/market';
 
@@ -14,6 +15,7 @@ export interface ExchangeInfo {
   maxBatchSize: number;
   paginationOrder: 'asc' | 'desc';
   popularSymbols: string[];
+  supportedMarketTypes: MarketType[];
   supportedTimeframes: TimeframeId[];
 }
 
@@ -49,11 +51,17 @@ export async function fetchDatasetCandles(params: {
   order?: 'asc' | 'desc';
   startTime?: number;
   endTime?: number;
+  beforeTime?: number;
+  afterTime?: number;
+  tail?: boolean;
 }): Promise<{
   datasetId: string;
   baseTimeframe: TimeframeId;
   timeframe: TimeframeId;
   total: number;
+  hasMoreBefore?: boolean;
+  firstAvailableTime?: number | null;
+  lastAvailableTime?: number | null;
   candles: Candle[];
 }> {
   const qs = new URLSearchParams();
@@ -63,6 +71,9 @@ export async function fetchDatasetCandles(params: {
   if (params.order) qs.set('order', params.order);
   if (params.startTime !== undefined) qs.set('startTime', String(params.startTime));
   if (params.endTime !== undefined) qs.set('endTime', String(params.endTime));
+  if (params.beforeTime !== undefined) qs.set('beforeTime', String(params.beforeTime));
+  if (params.afterTime !== undefined) qs.set('afterTime', String(params.afterTime));
+  if (params.tail) qs.set('tail', '1');
 
   const res = await fetch(`/api/datasets/${encodeURIComponent(params.datasetId)}/candles?${qs.toString()}`);
   return handleJson(res);
@@ -88,6 +99,7 @@ export async function fetchJobs(): Promise<IngestionJob[]> {
 
 export async function startIngestionJob(payload: {
   exchange: ExchangeId;
+  marketType?: MarketType;
   symbol: string;
   timeframe: TimeframeId;
   startTime: number;

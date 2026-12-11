@@ -1,5 +1,7 @@
 export type ExchangeId = 'binance' | 'bybit' | 'kucoin' | 'okx' | 'simulator';
 
+export type MarketType = 'spot' | 'futures' | 'perpetual' | 'swap' | 'forex';
+
 export type TimeframeId =
   | '1m'
   | '3m'
@@ -77,6 +79,7 @@ export interface DatasetQualitySummary {
 export interface DatasetMetadata {
   id: string;
   exchange: ExchangeId;
+  marketType?: MarketType;
   symbol: string;
   baseTimeframe: TimeframeId;
   requestedStartTime: number;
@@ -105,6 +108,7 @@ export interface IngestionJob {
   id: string;
   datasetId: string;
   exchange: ExchangeId;
+  marketType?: MarketType;
   symbol: string;
   timeframe: TimeframeId;
   requestedStartTime: number;
@@ -157,6 +161,8 @@ export interface DrawingStyle {
   color: string;
   lineWidth: number;
   lineStyle: LineStyleType;
+  /** Independent border/line opacity in [0, 1]; defaults to 1 if omitted */
+  strokeOpacity?: number;
   fillColor?: string;
   fillOpacity: number;
 }

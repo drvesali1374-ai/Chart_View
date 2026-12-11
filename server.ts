@@ -2,12 +2,13 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
-import type { Candle, DrawingObject, ExchangeId, TimeframeId } from './src/types/market';
+import type { Candle, DrawingObject, ExchangeId, MarketType, TimeframeId } from './src/types/market';
 import {
   aggregateCandles,
   getCompatibleTimeframes,
   isTimeframeCompatible,
 } from './src/core/timeframes';
+import { findCandleIndexAtOrBefore } from './src/core/coordinates';
 import { EXCHANGE_ADAPTERS } from './server/exchanges';
 import {
   cancelIngestionJob,
@@ -72,6 +73,7 @@ async function startServer() {
       maxBatchSize: a.maxBatchSize,
       paginationOrder: a.paginationOrder,
       popularSymbols: a.popularSymbols,
+      supportedMarketTypes: a.supportedMarketTypes,
       supportedTimeframes: a.supportedTimeframes,
     }));
     res.json({ exchanges: list });
@@ -80,6 +82,7 @@ async function startServer() {
   app.get('/api/datasets', (_req, res) => {
     const datasets = listDatasets().map((d) => ({
       ...d,
+      marketType: d.marketType ?? 'spot',
       compatibleTimeframes: getCompatibleTimeframes(d.baseTimeframe),
     }));
     res.json({ datasets });
@@ -123,9 +126,67 @@ async function startServer() {
 
     const startTime = req.query.startTime ? Number(req.query.startTime) : undefined;
     const endTime = req.query.endTime ? Number(req.query.endTime) : undefined;
+    const beforeTime = req.query.beforeTime ? Number(req.query.beforeTime) : undefined;
+    const afterTime = req.query.afterTime ? Number(req.query.afterTime) : undefined;
+    const tail = req.query.tail === '1' || req.query.tail === 'true';
     const order = req.query.order === 'desc' ? 'desc' : 'asc';
     const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
     const limit = req.query.limit ? Math.max(1, Math.min(200_000, Number(req.query.limit))) : undefined;
+
+    const firstAvailableTime = series.length > 0 ? series[0].openTime : null;
+    const lastAvailableTime = series.length > 0 ? series[series.length - 1].openTime : null;
+
+    // Fast O(log N) windowed modes for progressive chart pan & incremental updates
+    if (afterTime !== undefined && Number.isFinite(afterTime)) {
+      const idx = findCandleIndexAtOrBefore(series, afterTime);
+      const sliceFrom = idx >= 0 && series[idx].openTime >= afterTime ? idx : Math.max(0, idx + 1);
+      const chunk = series.slice(sliceFrom);
+      res.json({
+        datasetId: dataset.id,
+        baseTimeframe: dataset.baseTimeframe,
+        timeframe: targetTf,
+        total: series.length,
+        hasMoreBefore: sliceFrom > 0,
+        firstAvailableTime,
+        lastAvailableTime,
+        candles: chunk,
+      });
+      return;
+    }
+
+    if (beforeTime !== undefined && Number.isFinite(beforeTime)) {
+      const idx = findCandleIndexAtOrBefore(series, beforeTime - 1);
+      const endSlice = idx >= 0 ? idx + 1 : 0;
+      const startSlice = limit !== undefined ? Math.max(0, endSlice - limit) : 0;
+      const chunk = series.slice(startSlice, endSlice);
+      res.json({
+        datasetId: dataset.id,
+        baseTimeframe: dataset.baseTimeframe,
+        timeframe: targetTf,
+        total: series.length,
+        hasMoreBefore: startSlice > 0,
+        firstAvailableTime,
+        lastAvailableTime,
+        candles: chunk,
+      });
+      return;
+    }
+
+    if (tail && limit !== undefined) {
+      const startSlice = Math.max(0, series.length - limit);
+      const chunk = series.slice(startSlice);
+      res.json({
+        datasetId: dataset.id,
+        baseTimeframe: dataset.baseTimeframe,
+        timeframe: targetTf,
+        total: series.length,
+        hasMoreBefore: startSlice > 0,
+        firstAvailableTime,
+        lastAvailableTime,
+        candles: chunk,
+      });
+      return;
+    }
 
     let filtered = series;
     if (startTime !== undefined && Number.isFinite(startTime)) {
@@ -151,6 +212,9 @@ async function startServer() {
       baseTimeframe: dataset.baseTimeframe,
       timeframe: targetTf,
       total,
+      hasMoreBefore: false,
+      firstAvailableTime,
+      lastAvailableTime,
       candles: filtered,
     });
   });
@@ -162,28 +226,40 @@ async function startServer() {
       return;
     }
     deleteDataset(req.params.id);
+    for (const key of aggregationCache.keys()) {
+      if (key.startsWith(`${req.params.id}:`)) {
+        aggregationCache.delete(key);
+      }
+    }
     res.json({ ok: true });
   });
 
   app.post('/api/datasets/:id/fill-gaps', (req, res) => {
-    const dataset = getDataset(req.params.id);
-    if (!dataset) {
-      res.status(404).json({ error: 'مجموعه داده یافت نشد' });
-      return;
+    try {
+      const dataset = getDataset(req.params.id);
+      if (!dataset) {
+        res.status(404).json({ error: 'مجموعه داده یافت نشد' });
+        return;
+      }
+
+      const start = dataset.gaps[0]?.startTime ?? dataset.requestedStartTime;
+      const end = dataset.gaps[dataset.gaps.length - 1]?.endTime ?? dataset.requestedEndTime;
+
+      const result = startOrAppendIngestionJob({
+        exchange: dataset.exchange,
+        marketType: dataset.marketType ?? 'spot',
+        symbol: dataset.symbol,
+        timeframe: dataset.baseTimeframe,
+        startTime: start,
+        endTime: end,
+      });
+
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(409).json({
+        error: err instanceof Error ? err.message : 'خطا در شروع تکمیل شکاف',
+      });
     }
-
-    const start = dataset.gaps[0]?.startTime ?? dataset.requestedStartTime;
-    const end = dataset.gaps[dataset.gaps.length - 1]?.endTime ?? dataset.requestedEndTime;
-
-    const result = startOrAppendIngestionJob({
-      exchange: dataset.exchange,
-      symbol: dataset.symbol,
-      timeframe: dataset.baseTimeframe,
-      startTime: start,
-      endTime: end,
-    });
-
-    res.status(201).json(result);
   });
 
   app.get('/api/jobs', (_req, res) => {
@@ -201,8 +277,9 @@ async function startServer() {
 
   app.post('/api/jobs', (req, res) => {
     try {
-      const { exchange, symbol, timeframe, startTime, endTime } = req.body as {
+      const { exchange, marketType, symbol, timeframe, startTime, endTime } = req.body as {
         exchange: ExchangeId;
+        marketType?: MarketType;
         symbol: string;
         timeframe: TimeframeId;
         startTime: number;
@@ -210,6 +287,7 @@ async function startServer() {
       };
       const result = startOrAppendIngestionJob({
         exchange,
+        marketType: marketType ?? 'spot',
         symbol,
         timeframe,
         startTime: Number(startTime),

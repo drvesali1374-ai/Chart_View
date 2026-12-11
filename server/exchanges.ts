@@ -1,8 +1,9 @@
-import type { Candle, ExchangeId, TimeframeId } from '../src/types/market';
-import { getBucketBounds, getTimeframeMs } from '../src/core/timeframes';
+import type { Candle, ExchangeId, MarketType, TimeframeId } from '../src/types/market';
+import { addTimeframeStep, getBucketBounds, getTimeframeMs } from '../src/core/timeframes';
 
 export interface ExchangeFetchParams {
   symbol: string;
+  marketType?: MarketType;
   timeframe: TimeframeId;
   startTime: number;
   endTime: number;
@@ -21,8 +22,9 @@ export interface ExchangeAdapter {
   paginationOrder: 'asc' | 'desc';
   rateLimitMs: number;
   popularSymbols: string[];
+  supportedMarketTypes: MarketType[];
   supportedTimeframes: TimeframeId[];
-  normalizeSymbol(symbol: string): string;
+  normalizeSymbol(symbol: string, marketType?: MarketType): string;
   fetchBatch(params: ExchangeFetchParams): Promise<ExchangeFetchResult>;
 }
 
@@ -90,6 +92,13 @@ const OKX_TF_MAP: Partial<Record<TimeframeId, string>> = {
   '1M': '1Mutc',
 };
 
+function computeCloseTime(openTime: number, tf: TimeframeId): number {
+  if (tf === '1M') {
+    return getBucketBounds(openTime, '1M').bucketEnd - 1;
+  }
+  return openTime + getTimeframeMs(tf) - 1;
+}
+
 function toDashPair(symbol: string): string {
   const clean = symbol.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
   if (clean.includes('-')) return clean;
@@ -124,21 +133,26 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 15_000): Promise<un
 
 export const binanceAdapter: ExchangeAdapter = {
   id: 'binance',
-  name: 'Binance Spot',
-  description: 'دریافت مستقیم کندل‌های اسپات از Binance Market Data API (ترتیب صعودی، سقف ۱۰۰۰ کندل)',
+  name: 'Binance',
+  description: 'دریافت مستقیم کندل‌های Spot / Futures از Binance Market Data API (ترتیب صعودی، سقف ۱۰۰۰ کندل)',
   maxBatchSize: 1000,
   paginationOrder: 'asc',
   rateLimitMs: 140,
   popularSymbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'ADAUSDT'],
+  supportedMarketTypes: ['spot', 'futures'],
   supportedTimeframes: ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1D', '3D', '1W', '1M'],
   normalizeSymbol(symbol: string) {
     return symbol.trim().toUpperCase().replace(/[-/_\s]/g, '');
   },
-  async fetchBatch({ symbol, timeframe, startTime, endTime }) {
+  async fetchBatch({ symbol, marketType = 'spot', timeframe, startTime, endTime }) {
     const interval = BINANCE_TF_MAP[timeframe];
     if (!interval) throw new Error(`Binance does not support timeframe ${timeframe}`);
-    const cleanSymbol = this.normalizeSymbol(symbol);
-    const url = `https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(
+    const cleanSymbol = this.normalizeSymbol(symbol, marketType);
+    const baseUrl =
+      marketType === 'futures' || marketType === 'perpetual'
+        ? 'https://fapi.binance.com/fapi/v1/klines'
+        : 'https://data-api.binance.vision/api/v3/klines';
+    const url = `${baseUrl}?symbol=${encodeURIComponent(
       cleanSymbol
     )}&interval=${encodeURIComponent(interval)}&startTime=${Math.floor(startTime)}&endTime=${Math.floor(
       endTime
@@ -150,27 +164,29 @@ export const binanceAdapter: ExchangeAdapter = {
     }
 
     const now = Date.now();
-    const candles: Candle[] = rows.map((r) => {
-      const openTime = Number(r[0]);
-      const closeTime = Number(r[6]);
-      return {
-        openTime,
-        closeTime,
-        open: Number(r[1]),
-        high: Number(r[2]),
-        low: Number(r[3]),
-        close: Number(r[4]),
-        volume: Number(r[5]),
-        quoteVolume: Number(r[7]),
-        tradesCount: Number(r[8]),
-        takerBuyBaseVolume: Number(r[9]),
-        takerBuyQuoteVolume: Number(r[10]),
-        status: closeTime > now ? 'forming' : 'complete',
-        sourceBarsCount: 1,
-        expectedBarsCount: 1,
-        coverageRatio: 1,
-      };
-    });
+    const candles: Candle[] = rows
+      .map((r) => {
+        const openTime = Number(r[0]);
+        const closeTime = Number(r[6]) || computeCloseTime(openTime, timeframe);
+        return {
+          openTime,
+          closeTime,
+          open: Number(r[1]),
+          high: Number(r[2]),
+          low: Number(r[3]),
+          close: Number(r[4]),
+          volume: Number(r[5]),
+          quoteVolume: Number(r[7]),
+          tradesCount: Number(r[8]),
+          takerBuyBaseVolume: Number(r[9]),
+          takerBuyQuoteVolume: Number(r[10]),
+          status: (closeTime > now ? 'forming' : 'complete') as Candle['status'],
+          sourceBarsCount: 1,
+          expectedBarsCount: 1,
+          coverageRatio: 1,
+        };
+      })
+      .sort((a, b) => a.openTime - b.openTime);
 
     return { candles, rawCount: rows.length };
   },
@@ -178,22 +194,23 @@ export const binanceAdapter: ExchangeAdapter = {
 
 export const bybitAdapter: ExchangeAdapter = {
   id: 'bybit',
-  name: 'Bybit Spot',
-  description: 'دریافت تاریخچه از Bybit v5 API (ترتیب نزولی و نرمال‌سازی معکوس، سقف ۱۰۰۰ کندل)',
+  name: 'Bybit',
+  description: 'دریافت تاریخچه Spot / Futures از Bybit v5 API (ترتیب نزولی و نرمال‌سازی صعودی، سقف ۱۰۰۰ کندل)',
   maxBatchSize: 1000,
   paginationOrder: 'desc',
   rateLimitMs: 160,
   popularSymbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'],
+  supportedMarketTypes: ['spot', 'futures'],
   supportedTimeframes: ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1D', '1W', '1M'],
   normalizeSymbol(symbol: string) {
     return symbol.trim().toUpperCase().replace(/[-/_\s]/g, '');
   },
-  async fetchBatch({ symbol, timeframe, startTime, endTime }) {
+  async fetchBatch({ symbol, marketType = 'spot', timeframe, startTime, endTime }) {
     const interval = BYBIT_TF_MAP[timeframe];
     if (!interval) throw new Error(`Bybit does not support timeframe ${timeframe}`);
-    const cleanSymbol = this.normalizeSymbol(symbol);
-    const tfMs = getTimeframeMs(timeframe);
-    const url = `https://api.bybit.com/v5/market/kline?category=spot&symbol=${encodeURIComponent(
+    const cleanSymbol = this.normalizeSymbol(symbol, marketType);
+    const category = marketType === 'futures' || marketType === 'perpetual' ? 'linear' : 'spot';
+    const url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${encodeURIComponent(
       cleanSymbol
     )}&interval=${encodeURIComponent(interval)}&start=${Math.floor(startTime)}&end=${Math.floor(
       endTime
@@ -213,7 +230,7 @@ export const bybitAdapter: ExchangeAdapter = {
     const candles: Candle[] = list
       .map((r) => {
         const openTime = Number(r[0]);
-        const closeTime = openTime + tfMs - 1;
+        const closeTime = computeCloseTime(openTime, timeframe);
         return {
           openTime,
           closeTime,
@@ -229,7 +246,7 @@ export const bybitAdapter: ExchangeAdapter = {
           coverageRatio: 1,
         };
       })
-      .reverse();
+      .sort((a, b) => a.openTime - b.openTime);
 
     return { candles, rawCount: list.length };
   },
@@ -237,12 +254,13 @@ export const bybitAdapter: ExchangeAdapter = {
 
 export const kucoinAdapter: ExchangeAdapter = {
   id: 'kucoin',
-  name: 'KuCoin Spot',
-  description: 'دریافت کندل‌های KuCoin (مرتب‌سازی نزولی با زمان ثانیه‌ای، سقف ۱۵۰۰ کندل)',
+  name: 'KuCoin',
+  description: 'دریافت کندل‌های KuCoin Spot (مرتب‌سازی نزولی با زمان ثانیه‌ای، سقف ۱۵۰۰ کندل)',
   maxBatchSize: 1500,
   paginationOrder: 'desc',
   rateLimitMs: 180,
   popularSymbols: ['BTC-USDT', 'ETH-USDT', 'SOL-USDT', 'KCS-USDT', 'AVAX-USDT'],
+  supportedMarketTypes: ['spot'],
   supportedTimeframes: ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1D', '1W'],
   normalizeSymbol(symbol: string) {
     return toDashPair(symbol);
@@ -251,7 +269,6 @@ export const kucoinAdapter: ExchangeAdapter = {
     const type = KUCOIN_TF_MAP[timeframe];
     if (!type) throw new Error(`KuCoin does not support timeframe ${timeframe}`);
     const cleanSymbol = this.normalizeSymbol(symbol);
-    const tfMs = getTimeframeMs(timeframe);
     const startSec = Math.floor(startTime / 1000);
     const endSec = Math.floor(endTime / 1000);
 
@@ -273,7 +290,7 @@ export const kucoinAdapter: ExchangeAdapter = {
     const candles: Candle[] = list
       .map((r) => {
         const openTime = Number(r[0]) * 1000;
-        const closeTime = openTime + tfMs - 1;
+        const closeTime = computeCloseTime(openTime, timeframe);
         return {
           openTime,
           closeTime,
@@ -289,7 +306,7 @@ export const kucoinAdapter: ExchangeAdapter = {
           coverageRatio: 1,
         };
       })
-      .reverse();
+      .sort((a, b) => a.openTime - b.openTime);
 
     return { candles, rawCount: list.length };
   },
@@ -297,20 +314,28 @@ export const kucoinAdapter: ExchangeAdapter = {
 
 export const okxAdapter: ExchangeAdapter = {
   id: 'okx',
-  name: 'OKX Spot',
-  description: 'دریافت از OKX v5 History API (سقف ۱۰۰ کندل در هر درخواست — مناسب تست صفحه‌بندی پیاپی)',
+  name: 'OKX',
+  description: 'دریافت از OKX v5 History API برای Spot و Swap (سقف ۱۰۰ کندل در هر درخواست)',
   maxBatchSize: 100,
   paginationOrder: 'desc',
   rateLimitMs: 160,
   popularSymbols: ['BTC-USDT', 'ETH-USDT', 'SOL-USDT', 'OKB-USDT'],
+  supportedMarketTypes: ['spot', 'swap'],
   supportedTimeframes: ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1D', '1W', '1M'],
-  normalizeSymbol(symbol: string) {
-    return toDashPair(symbol);
+  normalizeSymbol(symbol: string, marketType: MarketType = 'spot') {
+    const base = toDashPair(symbol.replace(/-SWAP$/i, ''));
+    return marketType === 'swap' || marketType === 'futures' || marketType === 'perpetual'
+      ? base
+      : base;
   },
-  async fetchBatch({ symbol, timeframe, startTime, endTime }) {
+  async fetchBatch({ symbol, marketType = 'spot', timeframe, startTime, endTime }) {
     const bar = OKX_TF_MAP[timeframe];
     if (!bar) throw new Error(`OKX does not support timeframe ${timeframe}`);
-    const instId = this.normalizeSymbol(symbol);
+    const basePair = this.normalizeSymbol(symbol, marketType);
+    const instId =
+      marketType === 'swap' || marketType === 'futures' || marketType === 'perpetual'
+        ? `${basePair}-SWAP`
+        : basePair;
     const tfMs = getTimeframeMs(timeframe);
     // OKX history-candles returns records strictly older than `after` (ms) and newer than `before`
     const afterParam = Math.floor(endTime + tfMs);
@@ -333,7 +358,7 @@ export const okxAdapter: ExchangeAdapter = {
     const candles: Candle[] = list
       .map((r) => {
         const openTime = Number(r[0]);
-        const closeTime = openTime + tfMs - 1;
+        const closeTime = computeCloseTime(openTime, timeframe);
         const confirmed = String(r[8]) === '1';
         return {
           openTime,
@@ -350,7 +375,7 @@ export const okxAdapter: ExchangeAdapter = {
           coverageRatio: 1,
         };
       })
-      .reverse();
+      .sort((a, b) => a.openTime - b.openTime);
 
     return { candles, rawCount: list.length };
   },
@@ -359,45 +384,61 @@ export const okxAdapter: ExchangeAdapter = {
 /**
  * Deterministic Synthetic Market Feed Adapter:
  * Enables offline / rate-limit-free verification of multi-thousand-candle paginated ingestion,
- * boundary continuity, and gap detection (append `_GAP` to symbol to test real gap handling).
+ * calendar-aligned 1M pagination, marketType separation, and gap handling (`_GAP` suffix).
  */
 export const simulatorAdapter: ExchangeAdapter = {
   id: 'simulator',
   name: 'Simulated Market Feed',
-  description: 'منبع شبیه‌ساز قطعی (بدون وابستگی به اینترنت، سقف ۲۵۰ کندل در هر صفحه برای تست صفحه‌بندی)',
+  description: 'منبع شبیه‌ساز قطعی (پشتیبانی از Spot/Futures/Forex و تایم‌فریم ماهانه، سقف ۲۵۰ کندل در هر صفحه)',
   maxBatchSize: 250,
   paginationOrder: 'asc',
-  rateLimitMs: 35,
+  rateLimitMs: 25,
   popularSymbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XAUUSD_GAP'],
-  supportedTimeframes: ['1m', '3m', '5m', '15m', '30m', '1h', '4h', '1D'],
+  supportedMarketTypes: ['spot', 'futures', 'forex'],
+  supportedTimeframes: ['1m', '3m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1M'],
   normalizeSymbol(symbol: string) {
     return symbol.trim().toUpperCase().replace(/\s+/g, '');
   },
-  async fetchBatch({ symbol, timeframe, startTime, endTime }) {
+  async fetchBatch({ symbol, marketType = 'spot', timeframe, startTime, endTime }) {
     const cleanSymbol = this.normalizeSymbol(symbol);
     const tfMs = getTimeframeMs(timeframe);
     const firstBucket = getBucketBounds(startTime, timeframe).bucketStart;
-    const alignedStart = firstBucket < startTime ? firstBucket + tfMs : firstBucket;
+    const alignedStart =
+      firstBucket < startTime ? addTimeframeStep(firstBucket, timeframe, 1) : firstBucket;
 
-    const basePrice = cleanSymbol.includes('ETH')
+    const rawBasePrice = cleanSymbol.includes('ETH')
       ? 2850
       : cleanSymbol.includes('SOL')
       ? 148
       : cleanSymbol.includes('XAU')
       ? 2640
+      : cleanSymbol.includes('EUR')
+      ? 1.085
       : 68400;
+
+    // Slight basis distinction between spot & futures/forex so different market types produce distinct datasets
+    const basePrice =
+      marketType === 'futures' || marketType === 'perpetual'
+        ? rawBasePrice * 1.0025
+        : rawBasePrice;
 
     const includeGaps = cleanSymbol.includes('_GAP');
     const candles: Candle[] = [];
     const now = Date.now();
     let t = alignedStart;
+    let stepIndex = 0;
 
     while (t <= endTime && candles.length < this.maxBatchSize) {
-      const idx = Math.floor(t / tfMs);
+      const idx =
+        timeframe === '1M'
+          ? new Date(t).getUTCFullYear() * 12 + new Date(t).getUTCMonth()
+          : Math.floor(t / tfMs);
 
       // Deterministic simulated market closure / maintenance gap every 420 bars if _GAP symbol
       if (includeGaps && idx % 420 >= 412 && idx % 420 <= 416) {
-        t += tfMs;
+        t = addTimeframeStep(t, timeframe, 1);
+        stepIndex++;
+        if (stepIndex > this.maxBatchSize * 3) break;
         continue;
       }
 
@@ -406,22 +447,25 @@ export const simulatorAdapter: ExchangeAdapter = {
       const wave3 = Math.sin(idx * 0.37) * 0.0035;
       const trend = ((idx % 1200) - 600) * 0.00004;
 
-      const open = Number((basePrice * (1 + wave1 + wave2 + trend)).toFixed(2));
+      const precision = basePrice < 10 ? 5 : 2;
+      const open = Number((basePrice * (1 + wave1 + wave2 + trend)).toFixed(precision));
       const nextWave =
         Math.sin((idx + 1) * 0.045) * 0.018 +
         Math.cos((idx + 1) * 0.13) * 0.007 +
         Math.sin((idx + 1) * 0.37) * 0.0035 +
         (((idx + 1) % 1200) - 600) * 0.00004;
-      const close = Number((basePrice * (1 + nextWave)).toFixed(2));
+      const close = Number((basePrice * (1 + nextWave)).toFixed(precision));
 
       const spread = Math.abs(close - open) + basePrice * (0.0012 + Math.abs(wave3));
-      const wickUp = spread * (0.35 + (Math.abs(Math.sin(idx * 1.7)) * 0.65));
-      const wickDown = spread * (0.35 + (Math.abs(Math.cos(idx * 2.3)) * 0.65));
+      const wickUp = spread * (0.35 + Math.abs(Math.sin(idx * 1.7)) * 0.65);
+      const wickDown = spread * (0.35 + Math.abs(Math.cos(idx * 2.3)) * 0.65);
 
-      const high = Number((Math.max(open, close) + wickUp).toFixed(2));
-      const low = Number(Math.max(0.01, Math.min(open, close) - wickDown).toFixed(2));
-      const volume = Number((12 + Math.abs(Math.sin(idx * 0.71)) * 145 + (Math.abs(close - open) / basePrice) * 18000).toFixed(4));
-      const closeTime = t + tfMs - 1;
+      const high = Number((Math.max(open, close) + wickUp).toFixed(precision));
+      const low = Number(Math.max(0.0001, Math.min(open, close) - wickDown).toFixed(precision));
+      const volume = Number(
+        (12 + Math.abs(Math.sin(idx * 0.71)) * 145 + (Math.abs(close - open) / basePrice) * 18000).toFixed(4)
+      );
+      const closeTime = computeCloseTime(t, timeframe);
 
       candles.push({
         openTime: t,
@@ -439,7 +483,8 @@ export const simulatorAdapter: ExchangeAdapter = {
         coverageRatio: 1,
       });
 
-      t += tfMs;
+      t = addTimeframeStep(t, timeframe, 1);
+      stepIndex++;
     }
 
     return { candles, rawCount: candles.length };
