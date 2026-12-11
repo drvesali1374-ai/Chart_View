@@ -1,0 +1,70 @@
+import { CandlestickChart, Database } from 'lucide-react';
+
+export type ActiveSection = 'data' | 'chart';
+
+interface TopNavProps {
+  activeSection: ActiveSection;
+  onSelectSection: (section: ActiveSection) => void;
+  onPrimaryAction: () => void;
+}
+
+export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopNavProps) {
+  return (
+    <header className="h-14 shrink-0 border-b border-slate-800/90 bg-[#0e1420] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-8 overflow-hidden">
+      {/* Zone 1: Brand wordmark */}
+      <div className="flex items-center shrink-0">
+        <span className="text-sm sm:text-lg font-bold tracking-tight text-slate-50 whitespace-nowrap shrink-0">
+          Chart View
+        </span>
+      </div>
+
+      {/* Zone 2: Concise single-line navigation links */}
+      <nav aria-label="بخش‌های اصلی" className="flex items-center gap-3 sm:gap-6 min-w-0">
+        <button
+          type="button"
+          onClick={() => onSelectSection('data')}
+          className={`relative flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            activeSection === 'data'
+              ? 'text-sky-400'
+              : 'text-slate-400 hover:text-slate-100'
+          }`}
+        >
+          <Database className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="sm:hidden">داده‌ها</span>
+          <span className="hidden sm:inline">دریافت و مدیریت داده‌ها</span>
+          {activeSection === 'data' && (
+            <span className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-sky-400" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectSection('chart')}
+          className={`relative flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            activeSection === 'chart'
+              ? 'text-sky-400'
+              : 'text-slate-400 hover:text-slate-100'
+          }`}
+        >
+          <CandlestickChart className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="sm:hidden">نمودار</span>
+          <span className="hidden sm:inline">نمودار قیمت</span>
+          {activeSection === 'chart' && (
+            <span className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-sky-400" />
+          )}
+        </button>
+      </nav>
+
+      {/* Zone 3: Single primary action */}
+      <div className="flex items-center shrink-0">
+        <button
+          type="button"
+          onClick={onPrimaryAction}
+          className="px-2.5 sm:px-4 py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {activeSection === 'data' ? 'نمودار' : 'داده جدید'}
+        </button>
+      </div>
+    </header>
+  );
+}

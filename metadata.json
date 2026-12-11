@@ -1,0 +1,6 @@
+{
+  "name": "Chart View — Market Data & Charting Platform",
+  "description": "Extensible market history ingestion, multi-timeframe OHLCV aggregation, and interactive TradingView-style charting workspace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

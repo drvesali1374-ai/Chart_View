@@ -1,0 +1,225 @@
+export type ExchangeId = 'binance' | 'bybit' | 'kucoin' | 'okx' | 'simulator';
+
+export type TimeframeId =
+  | '1m'
+  | '3m'
+  | '5m'
+  | '15m'
+  | '30m'
+  | '45m'
+  | '1h'
+  | '2h'
+  | '4h'
+  | '6h'
+  | '12h'
+  | '1D'
+  | '3D'
+  | '1W'
+  | '1M';
+
+export type CandleStatus = 'complete' | 'forming' | 'incomplete';
+
+export interface Candle {
+  /** Canonical UTC open timestamp in epoch milliseconds */
+  openTime: number;
+  /** Canonical UTC close timestamp in epoch milliseconds */
+  closeTime: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  /** Quote asset volume (optional supplementary exchange field) */
+  quoteVolume?: number;
+  /** Number of trades inside candle (optional) */
+  tradesCount?: number;
+  /** Taker buy base asset volume (optional) */
+  takerBuyBaseVolume?: number;
+  /** Taker buy quote asset volume (optional) */
+  takerBuyQuoteVolume?: number;
+  /** Completeness state of this candle */
+  status: CandleStatus;
+  /** Number of constituent base bars when aggregated (1 for base candles) */
+  sourceBarsCount?: number;
+  /** Expected constituent base bars for full bucket */
+  expectedBarsCount?: number;
+  /** Coverage ratio between 0 and 1 */
+  coverageRatio?: number;
+}
+
+export type GapClassification =
+  | 'api_gap'
+  | 'market_closed_or_illiquid'
+  | 'incomplete_boundary';
+
+export interface DataGap {
+  id: string;
+  startTime: number;
+  endTime: number;
+  missingBars: number;
+  durationMs: number;
+  classification: GapClassification;
+  note: string;
+}
+
+export interface DatasetQualitySummary {
+  totalCandles: number;
+  completeCandles: number;
+  incompleteCandles: number;
+  formingCandles: number;
+  invalidCandlesDropped: number;
+  duplicateCandlesRemoved: number;
+  gapCount: number;
+  totalMissingBars: number;
+  coveragePercent: number;
+}
+
+export interface DatasetMetadata {
+  id: string;
+  exchange: ExchangeId;
+  symbol: string;
+  baseTimeframe: TimeframeId;
+  requestedStartTime: number;
+  requestedEndTime: number;
+  firstCandleTime: number | null;
+  lastCandleTime: number | null;
+  candleCount: number;
+  createdAt: number;
+  updatedAt: number;
+  version: number;
+  status: 'complete' | 'partial' | 'fetching' | 'paused' | 'error';
+  quality: DatasetQualitySummary;
+  gaps: DataGap[];
+  lastError?: string;
+}
+
+export type IngestionJobStatus =
+  | 'queued'
+  | 'running'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface IngestionJob {
+  id: string;
+  datasetId: string;
+  exchange: ExchangeId;
+  symbol: string;
+  timeframe: TimeframeId;
+  requestedStartTime: number;
+  requestedEndTime: number;
+  /** Next UTC timestamp cursor to fetch from */
+  cursorTime: number;
+  status: IngestionJobStatus;
+  totalEstimatedBars: number;
+  fetchedBars: number;
+  savedBars: number;
+  requestsSucceeded: number;
+  requestsFailed: number;
+  retriesCount: number;
+  batchLimit: number;
+  progressPercent: number;
+  startedAt: number;
+  updatedAt: number;
+  finishedAt?: number;
+  lastError?: string;
+  logs: Array<{
+    time: number;
+    level: 'info' | 'warn' | 'error';
+    message: string;
+  }>;
+}
+
+export type ChartDisplayMode = 'candles' | 'line' | 'area';
+export type DisplayTimezone = 'UTC' | 'Asia/Tehran' | 'Local';
+
+export type DrawingToolType =
+  | 'cursor'
+  | 'trendline'
+  | 'ray'
+  | 'hline'
+  | 'vline'
+  | 'price_segment'
+  | 'rectangle'
+  | 'ruler';
+
+export type LineStyleType = 'solid' | 'dashed' | 'dotted';
+
+export interface DomainAnchor {
+  /** Canonical UTC timestamp in ms */
+  timeMs: number;
+  /** Price level */
+  price: number;
+}
+
+export interface DrawingStyle {
+  color: string;
+  lineWidth: number;
+  lineStyle: LineStyleType;
+  fillColor?: string;
+  fillOpacity: number;
+}
+
+export interface DrawingObject {
+  id: string;
+  datasetId: string;
+  symbol: string;
+  type: Exclude<DrawingToolType, 'cursor'>;
+  anchors: DomainAnchor[];
+  style: DrawingStyle;
+  label?: string;
+  locked: boolean;
+  visible: boolean;
+  /** 'all' shows on every timeframe; string[] restricts to specific timeframes */
+  visibleTimeframes: 'all' | TimeframeId[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/**
+ * Future Strategy & Trade Overlay Architecture (Phase 2 ready)
+ * Decoupled completely from chart rendering so strategies run on their native
+ * timeframe and emit immutable domain events rendered cleanly across all timeframes.
+ */
+export type SignalDirection = 'long' | 'short';
+export type PositionStatus = 'pending' | 'open' | 'closed_tp' | 'closed_sl' | 'closed_manual';
+
+export interface StrategySignal {
+  id: string;
+  strategyId: string;
+  strategyName: string;
+  symbol: string;
+  sourceTimeframe: TimeframeId;
+  direction: SignalDirection;
+  signalTimeMs: number;
+  signalPrice: number;
+  label?: string;
+}
+
+export interface TradePositionEvent {
+  id: string;
+  strategyId: string;
+  strategyName: string;
+  symbol: string;
+  sourceTimeframe: TimeframeId;
+  direction: SignalDirection;
+  signalTimeMs: number;
+  entryTimeMs: number;
+  entryPrice: number;
+  exitTimeMs?: number;
+  exitPrice?: number;
+  takeProfit?: number;
+  stopLoss?: number;
+  status: PositionStatus;
+  pnlPercent?: number;
+}
+
+export interface StrategyOverlayDataset {
+  strategyId: string;
+  strategyName: string;
+  color: string;
+  visible: boolean;
+  signals: StrategySignal[];
+  trades: TradePositionEvent[];
+}
