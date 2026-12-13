@@ -99,10 +99,12 @@ export async function runParameterSweepAsync(input: {
       params[input.param2Key] = v2;
     }
 
-    // Ensure maxBars >= minBars sanity
-    const minB = Number(params.minBars ?? 12);
-    const maxB = Number(params.maxBars ?? 50);
-    if (maxB < minB) continue;
+    // Ensure maxBars >= minBars sanity when strategy uses trend length bounds
+    if (params.minBars !== undefined && params.maxBars !== undefined) {
+      const minB = Number(params.minBars);
+      const maxB = Number(params.maxBars);
+      if (Number.isFinite(minB) && Number.isFinite(maxB) && maxB < minB) continue;
+    }
 
     const bt = executeRegisteredStrategy({
       strategyId: input.strategyId,

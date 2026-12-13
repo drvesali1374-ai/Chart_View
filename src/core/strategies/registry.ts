@@ -5,10 +5,12 @@ import type {
   StrategyDefinition,
 } from '../../types/strategy';
 import { trendStagedStrategyDefinition } from './trendStagedStrategy';
+import { fakeBreakoutStrategyDefinition } from './fakeBreakoutStrategy';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const STRATEGY_REGISTRY: Array<StrategyDefinition<any>> = [
   trendStagedStrategyDefinition,
+  fakeBreakoutStrategyDefinition,
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -48,12 +50,16 @@ export function backtestResultToOverlayDataset(
     showDecisionCandles?: boolean;
     showPositions?: boolean;
     showTpSl?: boolean;
+    showDailyLevels?: boolean;
+    showBreaks?: boolean;
+    showRecoveriesAndFilters?: boolean;
   }
 ): StrategyOverlayDataset {
+  const isFakeBreakout = result.strategyId === 'fake_breakout_v1';
   return {
     strategyId: result.strategyId,
     strategyName: result.strategyName,
-    color: '#38bdf8',
+    color: isFakeBreakout ? '#f59e0b' : '#38bdf8',
     visible: options?.visible ?? true,
     highlightedCycleId: options?.highlightedCycleId ?? null,
     visibility: {
@@ -61,9 +67,14 @@ export function backtestResultToOverlayDataset(
       showDecisionCandles: options?.showDecisionCandles ?? true,
       showPositions: options?.showPositions ?? true,
       showTpSl: options?.showTpSl ?? true,
+      showDailyLevels: options?.showDailyLevels ?? true,
+      showBreaks: options?.showBreaks ?? true,
+      showRecoveriesAndFilters: options?.showRecoveriesAndFilters ?? true,
     },
     trends: result.trends,
     decisionCandles: result.decisionMarkers,
+    dailyLevels: result.dailyLevels,
+    breakEvents: result.breakEvents,
     signals: result.trades.map((t) => ({
       id: `sig_${t.id}`,
       strategyId: result.strategyId,
@@ -72,8 +83,11 @@ export function backtestResultToOverlayDataset(
       sourceTimeframe: result.timeframe,
       direction: t.direction,
       signalTimeMs: t.signalTimeMs,
-      signalPrice: t.entryPrice,
-      label: `P${t.positionNumber}`,
+      signalPrice: t.signalPrice ?? t.entryPrice,
+      executionFillPrice: t.entryPrice,
+      tpPrice: t.tpPrice,
+      slPrice: t.slPrice,
+      label: isFakeBreakout ? (t.direction === 'long' ? 'FB-L' : 'FB-S') : `P${t.positionNumber}`,
       cycleId: t.cycleId,
       positionNumber: t.positionNumber,
     })),

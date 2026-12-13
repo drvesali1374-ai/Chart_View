@@ -2,10 +2,9 @@ import type { Candle, StrategyOverlayDataset, TimeframeId } from '../types/marke
 import { getPlotDimensions, priceToY, timeToX, type ChartViewport } from './coordinates';
 
 /**
- * Decoupled Strategy, Trend, Decision Candle, Signal, and Trade Overlay Renderer.
+ * Decoupled Strategy, Daily Levels, Break/Recovery, Decision Candle, Signal, and Trade Overlay Renderer.
  * Renders strategy outputs in canonical (timeMs, price) domain coordinates
- * so trends, A/B/C candle tags, P1/P2/P3 entries, TP/SL bands, and exit reasons
- * stay aligned across every timeframe.
+ * across every timeframe without leaking lookahead or distorting main candles.
  */
 export function renderStrategyOverlays(
   ctx: CanvasRenderingContext2D,
@@ -27,16 +26,242 @@ export function renderStrategyOverlays(
   for (const overlay of overlays) {
     if (!overlay.visible) continue;
 
+    const isFakeBreakout = overlay.strategyId === 'fake_breakout_v1';
     const vis = overlay.visibility ?? {
       showTrends: true,
       showDecisionCandles: true,
       showPositions: true,
       showTpSl: true,
+      showDailyLevels: true,
+      showBreaks: true,
+      showRecoveriesAndFilters: true,
     };
     const highlightCycleId = overlay.highlightedCycleId ?? null;
 
-    // 1. Render Identified Trend Zones
-    if (vis.showTrends && overlay.trends && overlay.trends.length > 0) {
+    // 1A. Fake Breakout: Previous Daily High / Low / Close (Tehran UTC+3:30) Step Lines
+    if (
+      isFakeBreakout &&
+      vis.showDailyLevels !== false &&
+      overlay.dailyLevels &&
+      overlay.dailyLevels.length > 0
+    ) {
+      let prevXEnd: number | null = null;
+      let prevYHigh: number | null = null;
+      let prevYLow: number | null = null;
+
+      for (const seg of overlay.dailyLevels) {
+        const x1 = timeToX(seg.startTimeMs, candles, timeframe, vp);
+        const x2 = timeToX(seg.endTimeMs, candles, timeframe, vp);
+        if (Math.max(x1, x2) < -60 || Math.min(x1, x2) > plotWidth + 60) {
+          prevXEnd = x2;
+          prevYHigh = priceToY(seg.prevDailyHigh, vp);
+          prevYLow = priceToY(seg.prevDailyLow, vp);
+          continue;
+        }
+
+        const yHigh = priceToY(seg.prevDailyHigh, vp);
+        const yLow = priceToY(seg.prevDailyLow, vp);
+        const spanW = x2 - x1;
+
+        // Subtle day-band fill between PDH and PDL
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.025)';
+        ctx.fillRect(x1, Math.min(yHigh, yLow), Math.max(2, spanW), Math.abs(yLow - yHigh));
+
+        // Previous Daily High (Resistance / Short Fake Breakout Zone)
+        ctx.strokeStyle = 'rgba(251, 113, 133, 0.72)';
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        if (prevXEnd !== null && prevYHigh !== null && Math.abs(x1 - prevXEnd) < vp.barSpacing * 4) {
+          ctx.moveTo(prevXEnd, prevYHigh);
+          ctx.lineTo(x1, prevYHigh);
+          ctx.lineTo(x1, yHigh);
+        } else {
+          ctx.moveTo(x1, yHigh);
+        }
+        ctx.lineTo(x2, yHigh);
+        ctx.stroke();
+
+        // Previous Daily Low (Support / Long Fake Breakout Zone)
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.72)';
+        ctx.beginPath();
+        if (prevXEnd !== null && prevYLow !== null && Math.abs(x1 - prevXEnd) < vp.barSpacing * 4) {
+          ctx.moveTo(prevXEnd, prevYLow);
+          ctx.lineTo(x1, prevYLow);
+          ctx.lineTo(x1, yLow);
+        } else {
+          ctx.moveTo(x1, yLow);
+        }
+        ctx.lineTo(x2, yLow);
+        ctx.stroke();
+
+        // Previous Day Close (muted dotted reference)
+        if (seg.prevDayClose !== null) {
+          const yClose = priceToY(seg.prevDayClose, vp);
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 4]);
+          ctx.beginPath();
+          ctx.moveTo(x1, yClose);
+          ctx.lineTo(x2, yClose);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        if (spanW >= 72) {
+          ctx.font = '600 9.5px "JetBrains Mono", monospace';
+          ctx.textAlign = 'left';
+          const tagX = Math.max(4, x1 + 4);
+          if (yHigh >= 14 && yHigh <= plotHeight - 6) {
+            ctx.fillStyle = 'rgba(251, 113, 133, 0.85)';
+            ctx.fillText('PDH', tagX, yHigh - 4);
+          }
+          if (yLow >= 14 && yLow <= plotHeight - 6) {
+            ctx.fillStyle = 'rgba(52, 211, 153, 0.85)';
+            ctx.fillText('PDL', tagX, yLow + 11);
+          }
+        }
+
+        prevXEnd = x2;
+        prevYHigh = yHigh;
+        prevYLow = yLow;
+      }
+    }
+
+    // 1B. Fake Breakout: Meaningful Breaks, Lifecycles, Recoveries & Filter Rejections
+    if (
+      isFakeBreakout &&
+      vis.showBreaks !== false &&
+      overlay.breakEvents &&
+      overlay.breakEvents.length > 0
+    ) {
+      for (const br of overlay.breakEvents) {
+        const isHighlighted =
+          highlightCycleId !== null && (highlightCycleId === br.cycleId || highlightCycleId === br.id);
+        const xBreak = timeToX(br.breakTimeMs, candles, timeframe, vp);
+        const xEnd = timeToX(br.recoveryTimeMs ?? br.endTimeMs, candles, timeframe, vp);
+        if (Math.max(xBreak, xEnd) < -60 || Math.min(xBreak, xEnd) > plotWidth + 60) continue;
+
+        const yBreak = priceToY(br.breakPrice, vp);
+        const yLevel = priceToY(br.brokenLevel, vp);
+        const isLong = br.direction === 'long';
+        const dirColor = isLong ? '#34d399' : '#fb7185';
+
+        // Highlight halo if selected from table
+        if (isHighlighted) {
+          const left = Math.min(xBreak, xEnd) - vp.barSpacing * 0.6;
+          const right = Math.max(xBreak, xEnd) + vp.barSpacing * 0.6;
+          const top = Math.min(yBreak, yLevel) - 18;
+          const bot = Math.max(yBreak, yLevel) + 18;
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(left, top, Math.max(12, right - left), Math.max(24, bot - top));
+          ctx.strokeRect(left, top, Math.max(12, right - left), Math.max(24, bot - top));
+        }
+
+        // Connector from broken PDH/PDL level to break extremity
+        ctx.strokeStyle = isHighlighted ? '#38bdf8' : isLong ? 'rgba(52, 211, 153, 0.5)' : 'rgba(251, 113, 133, 0.5)';
+        ctx.lineWidth = isHighlighted ? 1.8 : 1;
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath();
+        ctx.moveTo(xBreak, yLevel);
+        ctx.lineTo(xBreak, yBreak);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Break Diamond Marker
+        ctx.fillStyle = dirColor;
+        ctx.strokeStyle = '#0b0f17';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        const r = isHighlighted ? 5.5 : 4;
+        ctx.moveTo(xBreak, yBreak - r);
+        ctx.lineTo(xBreak + r, yBreak);
+        ctx.lineTo(xBreak, yBreak + r);
+        ctx.lineTo(xBreak - r, yBreak);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        if (vp.barSpacing >= 6 || isHighlighted) {
+          ctx.font = '600 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = dirColor;
+          ctx.fillText(
+            `B#${br.breakNumber}`,
+            xBreak,
+            isLong ? yBreak + 13 : yBreak - 8
+          );
+        }
+
+        // Recovery / Filter Verdict / Expiry Span
+        if (vis.showRecoveriesAndFilters !== false) {
+          if (br.recoveryTimeMs !== undefined && br.recoveryPrice !== undefined) {
+            const xRec = timeToX(br.recoveryTimeMs, candles, timeframe, vp);
+            const yRec = priceToY(br.recoveryPrice, vp);
+            const passed = br.status === 'signal_generated';
+
+            if (Math.abs(xRec - xBreak) >= 2) {
+              ctx.strokeStyle = passed
+                ? 'rgba(56, 189, 248, 0.7)'
+                : 'rgba(245, 158, 11, 0.55)';
+              ctx.lineWidth = isHighlighted ? 1.8 : 1.1;
+              ctx.setLineDash([3, 3]);
+              ctx.beginPath();
+              ctx.moveTo(xBreak, yLevel);
+              ctx.lineTo(xRec, yRec);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
+
+            // Recovery / Filter Verdict Circle
+            ctx.fillStyle = passed ? '#38bdf8' : '#f59e0b';
+            ctx.strokeStyle = '#0b0f17';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(xRec, yRec, isHighlighted ? 5 : 3.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            if (vp.barSpacing >= 5 || isHighlighted) {
+              ctx.font = '700 9px "JetBrains Mono", monospace';
+              ctx.textAlign = 'center';
+              ctx.fillStyle = passed ? '#38bdf8' : '#fbbf24';
+              const tag = passed
+                ? 'OK'
+                : [
+                    br.volumePassed === false ? 'V' : '',
+                    br.rsiPassed === false ? 'R' : '',
+                    br.htfPassed === false ? 'H' : '',
+                  ]
+                    .filter(Boolean)
+                    .join('/');
+              ctx.fillText(passed ? 'SIG' : `REJ:${tag || '?'}`, xRec, isLong ? yRec - 9 : yRec + 14);
+            }
+          } else if (br.status === 'waiting_expired' || br.status === 'replaced_opposite') {
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([2, 4]);
+            ctx.beginPath();
+            ctx.moveTo(xBreak, yLevel);
+            ctx.lineTo(xEnd, yLevel);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            if (vp.barSpacing >= 6 || isHighlighted) {
+              ctx.font = '600 9px "JetBrains Mono", monospace';
+              ctx.textAlign = 'left';
+              ctx.fillStyle = br.status === 'replaced_opposite' ? '#c084fc' : '#94a3b8';
+              ctx.fillText(br.status === 'replaced_opposite' ? 'RPL' : 'EXP', xEnd + 3, yLevel + 3);
+            }
+          }
+        }
+      }
+    }
+
+    // 1C. Trend-Staged: Render Identified Trend Zones (skip for Fake Breakout)
+    if (!isFakeBreakout && vis.showTrends && overlay.trends && overlay.trends.length > 0) {
       for (const tr of overlay.trends) {
         const x1 = timeToX(tr.startTimeMs, candles, timeframe, vp);
         const x2 = timeToX(tr.endTimeMs, candles, timeframe, vp);
@@ -100,7 +325,7 @@ export function renderStrategyOverlays(
       }
     }
 
-    // 2. Render Trade Positions & TP/SL Zones
+    // 2. Render Trade Positions & TP/SL Zones (Shared for both strategies)
     for (const trade of overlay.trades) {
       const xEntry = timeToX(trade.entryTimeMs, candles, timeframe, vp);
       const xEnd = timeToX(trade.exitTimeMs ?? lastTime, candles, timeframe, vp);
@@ -115,37 +340,51 @@ export function renderStrategyOverlays(
 
       // TP / SL zones & horizontal dashed lines
       if (vis.showTpSl) {
+        const tpSlSpanW =
+          isFakeBreakout && !isHighlighted
+            ? Math.min(spanW, Math.max(24, vp.barSpacing * 16))
+            : spanW;
+        const drawZoneFill = !isFakeBreakout || isHighlighted;
+
         if (trade.takeProfit !== undefined) {
           const yTp = priceToY(trade.takeProfit, vp);
-          ctx.fillStyle = isHighlighted
-            ? 'rgba(16, 185, 129, 0.18)'
-            : 'rgba(16, 185, 129, 0.08)';
-          ctx.fillRect(xEntry, Math.min(yEntry, yTp), spanW, Math.abs(yTp - yEntry));
+          if (drawZoneFill) {
+            ctx.fillStyle = isHighlighted
+              ? 'rgba(16, 185, 129, 0.18)'
+              : 'rgba(16, 185, 129, 0.08)';
+            ctx.fillRect(xEntry, Math.min(yEntry, yTp), tpSlSpanW, Math.abs(yTp - yEntry));
+          }
           ctx.strokeStyle = isHighlighted
             ? 'rgba(16, 185, 129, 0.95)'
-            : 'rgba(16, 185, 129, 0.55)';
+            : isFakeBreakout
+              ? 'rgba(16, 185, 129, 0.45)'
+              : 'rgba(16, 185, 129, 0.55)';
           ctx.setLineDash([4, 3]);
           ctx.lineWidth = isHighlighted ? 1.5 : 1;
           ctx.beginPath();
           ctx.moveTo(xEntry, yTp);
-          ctx.lineTo(xEntry + spanW, yTp);
+          ctx.lineTo(xEntry + tpSlSpanW, yTp);
           ctx.stroke();
         }
 
         if (trade.stopLoss !== undefined) {
           const ySl = priceToY(trade.stopLoss, vp);
-          ctx.fillStyle = isHighlighted
-            ? 'rgba(244, 63, 94, 0.18)'
-            : 'rgba(244, 63, 94, 0.08)';
-          ctx.fillRect(xEntry, Math.min(yEntry, ySl), spanW, Math.abs(ySl - yEntry));
+          if (drawZoneFill) {
+            ctx.fillStyle = isHighlighted
+              ? 'rgba(244, 63, 94, 0.18)'
+              : 'rgba(244, 63, 94, 0.08)';
+            ctx.fillRect(xEntry, Math.min(yEntry, ySl), tpSlSpanW, Math.abs(ySl - yEntry));
+          }
           ctx.strokeStyle = isHighlighted
             ? 'rgba(244, 63, 94, 0.95)'
-            : 'rgba(244, 63, 94, 0.55)';
+            : isFakeBreakout
+              ? 'rgba(244, 63, 94, 0.45)'
+              : 'rgba(244, 63, 94, 0.55)';
           ctx.setLineDash([4, 3]);
           ctx.lineWidth = isHighlighted ? 1.5 : 1;
           ctx.beginPath();
           ctx.moveTo(xEntry, ySl);
-          ctx.lineTo(xEntry + spanW, ySl);
+          ctx.lineTo(xEntry + tpSlSpanW, ySl);
           ctx.stroke();
         }
         ctx.setLineDash([]);
@@ -154,8 +393,12 @@ export function renderStrategyOverlays(
       if (vis.showPositions) {
         // Entry -> Exit connector line
         const isWin = (trade.pnlValue ?? trade.pnlPercent ?? 0) >= 0;
+        ctx.save();
+        if (isFakeBreakout && !isHighlighted) {
+          ctx.globalAlpha = 0.28;
+        }
         ctx.setLineDash([5, 4]);
-        ctx.lineWidth = isHighlighted ? 2.2 : 1.4;
+        ctx.lineWidth = isHighlighted ? 2.2 : isFakeBreakout ? 1.05 : 1.4;
         ctx.strokeStyle =
           trade.exitReason === 'open'
             ? '#38bdf8'
@@ -169,8 +412,9 @@ export function renderStrategyOverlays(
         ctx.lineTo(xEnd, yExit);
         ctx.stroke();
         ctx.setLineDash([]);
+        ctx.restore();
 
-        // Entry directional marker (Triangle) + P1/P2/P3 label
+        // Entry directional marker (Triangle) + Label
         const isLong = trade.direction === 'long';
         const markerColor = isLong ? '#10b981' : '#f43f5e';
         ctx.fillStyle = markerColor;
@@ -194,7 +438,11 @@ export function renderStrategyOverlays(
         }
 
         if (vp.barSpacing >= 3.5 || isHighlighted) {
-          const pTag = `P${trade.positionNumber ?? 1}`;
+          const pTag = isFakeBreakout
+            ? isLong
+              ? 'LONG'
+              : 'SHORT'
+            : `P${trade.positionNumber ?? 1}`;
           ctx.font = '700 10px "JetBrains Mono", monospace';
           ctx.textAlign = 'center';
           ctx.fillStyle = isLong ? '#34d399' : '#fb7185';
@@ -233,8 +481,8 @@ export function renderStrategyOverlays(
       }
     }
 
-    // 3. Render Decision Candle Badges (A / B / C)
-    if (vis.showDecisionCandles && overlay.decisionCandles && overlay.decisionCandles.length > 0) {
+    // 3. Trend-Staged: Render Decision Candle Badges (A / B / C)
+    if (!isFakeBreakout && vis.showDecisionCandles && overlay.decisionCandles && overlay.decisionCandles.length > 0) {
       for (const dm of overlay.decisionCandles) {
         const isHighlighted = highlightCycleId === dm.cycleId;
         if (vp.barSpacing < 4 && !isHighlighted) continue;

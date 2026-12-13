@@ -206,6 +206,9 @@ export interface StrategySignal {
   direction: SignalDirection;
   signalTimeMs: number;
   signalPrice: number;
+  executionFillPrice?: number;
+  tpPrice?: number;
+  slPrice?: number;
   label?: string;
   cycleId?: string;
   positionNumber?: 1 | 2 | 3;
@@ -241,6 +244,46 @@ export interface StrategyDecisionMarker {
   resultingDirection?: SignalDirection;
 }
 
+export interface StrategyDailyLevelSegment {
+  dayKey: number;
+  startTimeMs: number;
+  endTimeMs: number;
+  prevDailyHigh: number;
+  prevDailyLow: number;
+  prevDayClose: number | null;
+}
+
+export type BreakLifecycleStatus =
+  | 'waiting_expired'
+  | 'replaced_opposite'
+  | 'rejected_filters'
+  | 'signal_generated'
+  | 'legacy_cross'
+  | 'open_waiting';
+
+export interface StrategyBreakEventOverlay {
+  id: string;
+  cycleId: string;
+  breakNumber: number;
+  direction: SignalDirection;
+  detectionMethod: 'Wick' | 'Close';
+  breakTimeMs: number;
+  breakPrice: number;
+  brokenLevel: number;
+  breakDistanceAtr: number;
+  breakDistancePct: number;
+  status: BreakLifecycleStatus;
+  recoveryTimeMs?: number;
+  recoveryPrice?: number;
+  endTimeMs: number;
+  recoveryBars?: number;
+  volumePassed?: boolean;
+  rsiPassed?: boolean;
+  htfPassed?: boolean;
+  rsiValue?: number | null;
+  volumeRatio?: number | null;
+}
+
 export interface TradePositionEvent {
   id: string;
   strategyId: string;
@@ -269,6 +312,9 @@ export interface StrategyOverlayVisibility {
   showDecisionCandles: boolean;
   showPositions: boolean;
   showTpSl: boolean;
+  showDailyLevels?: boolean;
+  showBreaks?: boolean;
+  showRecoveriesAndFilters?: boolean;
 }
 
 export interface StrategyOverlayDataset {
@@ -280,6 +326,8 @@ export interface StrategyOverlayDataset {
   highlightedCycleId?: string | null;
   trends?: StrategyTrendOverlay[];
   decisionCandles?: StrategyDecisionMarker[];
+  dailyLevels?: StrategyDailyLevelSegment[];
+  breakEvents?: StrategyBreakEventOverlay[];
   signals: StrategySignal[];
   trades: TradePositionEvent[];
 }

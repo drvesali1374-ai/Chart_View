@@ -111,6 +111,9 @@ export function ChartWorkspace({
     showDecisionCandles: true,
     showPositions: true,
     showTpSl: true,
+    showDailyLevels: true,
+    showBreaks: true,
+    showRecoveriesAndFilters: true,
   });
 
   const [timeframe, setTimeframe] = useState<TimeframeId>('5m');
@@ -737,56 +740,113 @@ export function ChartWorkspace({
                 >
                   لایه استراتژی
                 </button>
-                {strategyLayerEnabled && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setStrategyVisibility((v) => ({ ...v, showTrends: !v.showTrends }))
-                      }
-                      className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
-                        strategyVisibility.showTrends
-                          ? 'bg-slate-800 text-slate-100'
-                          : 'text-slate-500 hover:text-slate-300'
-                      }`}
-                    >
-                      روندها
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setStrategyVisibility((v) => ({
-                          ...v,
-                          showDecisionCandles: !v.showDecisionCandles,
-                        }))
-                      }
-                      className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
-                        strategyVisibility.showDecisionCandles
-                          ? 'bg-slate-800 text-slate-100'
-                          : 'text-slate-500 hover:text-slate-300'
-                      }`}
-                    >
-                      A/B/C
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setStrategyVisibility((v) => ({
-                          ...v,
-                          showPositions: !v.showPositions,
-                          showTpSl: !v.showPositions,
-                        }))
-                      }
-                      className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
-                        strategyVisibility.showPositions
-                          ? 'bg-slate-800 text-slate-100'
-                          : 'text-slate-500 hover:text-slate-300'
-                      }`}
-                    >
-                      معاملات
-                    </button>
-                  </>
-                )}
+                {strategyLayerEnabled &&
+                  (strategyOverlay.overlay.strategyId === 'fake_breakout_v1' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStrategyVisibility((v) => ({
+                            ...v,
+                            showDailyLevels: !(v.showDailyLevels !== false),
+                          }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          strategyVisibility.showDailyLevels !== false
+                            ? 'bg-slate-800 text-slate-100'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        سطوح روزانه
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStrategyVisibility((v) => {
+                            const next = !(v.showBreaks !== false);
+                            return {
+                              ...v,
+                              showBreaks: next,
+                              showRecoveriesAndFilters: next,
+                            };
+                          })
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          strategyVisibility.showBreaks !== false
+                            ? 'bg-slate-800 text-slate-100'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        شکست و بازیابی
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStrategyVisibility((v) => ({
+                            ...v,
+                            showPositions: !v.showPositions,
+                            showTpSl: !v.showPositions,
+                          }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          strategyVisibility.showPositions
+                            ? 'bg-slate-800 text-slate-100'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        معاملات
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStrategyVisibility((v) => ({ ...v, showTrends: !v.showTrends }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          strategyVisibility.showTrends
+                            ? 'bg-slate-800 text-slate-100'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        روندها
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStrategyVisibility((v) => ({
+                            ...v,
+                            showDecisionCandles: !v.showDecisionCandles,
+                          }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          strategyVisibility.showDecisionCandles
+                            ? 'bg-slate-800 text-slate-100'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        A/B/C
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStrategyVisibility((v) => ({
+                            ...v,
+                            showPositions: !v.showPositions,
+                            showTpSl: !v.showPositions,
+                          }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          strategyVisibility.showPositions
+                            ? 'bg-slate-800 text-slate-100'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        معاملات
+                      </button>
+                    </>
+                  ))}
                 {onGoToStrategy && (
                   <button
                     type="button"

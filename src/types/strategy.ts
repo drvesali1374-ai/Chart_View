@@ -1,6 +1,9 @@
 import type {
+  BreakLifecycleStatus,
   MarketType,
   SignalDirection,
+  StrategyBreakEventOverlay,
+  StrategyDailyLevelSegment,
   StrategyDecisionMarker,
   StrategyOverlayDataset,
   StrategyTrendOverlay,
@@ -11,6 +14,8 @@ export type TrendSearchMethod = 'no_overlap' | 'gap_overlap';
 export type ExecutionMode = 'net_tv' | 'isolated_hedge';
 export type AmbiguousBarPolicy = 'tv_ohlc' | 'conservative_sl' | 'optimistic_tp';
 export type CandleClass = 'A' | 'B' | 'C';
+export type BreakDetectionMethod = 'Wick' | 'Close';
+export type HtfConfirmationSource = 'signalCandleClose' | 'previousDayClose';
 
 export type TrendStagedParams = {
   minBars: number;
@@ -25,6 +30,33 @@ export type TrendStagedParams = {
   pos3SizePct: number;
 };
 
+export type FakeBreakoutParams = {
+  atrPeriod: number;
+  rsiPeriod: number;
+  avgVolPeriod: number;
+  lookback: number;
+  rsiLongThreshold: number;
+  rsiShortThreshold: number;
+  volMultLong: number;
+  volMultShort: number;
+  breakAtrMultiplierLong: number;
+  breakAtrMultiplierShort: number;
+  breakDetectionMethod: BreakDetectionMethod;
+  enableBreakLifecycleManagement: boolean;
+  breakSequenceLifetime: number;
+  enableMeaningfulBreakFilter: boolean;
+  htfConfirmationSource: HtfConfirmationSource;
+  tpLongMult: number;
+  slLongMult: number;
+  tpShortMult: number;
+  slShortMult: number;
+  longFixedTp: number | null;
+  longFixedSl: number | null;
+  shortFixedTp: number | null;
+  shortFixedSl: number | null;
+  positionSizePct: number;
+};
+
 export interface BacktestAccountConfig {
   initialCapital: number;
   commissionPct: number;
@@ -34,15 +66,24 @@ export interface BacktestAccountConfig {
   ambiguousBarPolicy: AmbiguousBarPolicy;
 }
 
+export type StrategyParamGroup =
+  | 'trend'
+  | 'risk'
+  | 'sizing'
+  | 'indicators'
+  | 'breakout'
+  | 'filters';
+
 export interface StrategyParamField {
   key: string;
   label: string;
-  group: 'trend' | 'risk' | 'sizing';
-  type: 'number' | 'select';
+  group: StrategyParamGroup;
+  type: 'number' | 'select' | 'boolean' | 'nullable_number';
   min?: number;
   max?: number;
   step?: number;
   suffix?: string;
+  nullablePlaceholder?: string;
   description?: string;
   options?: Array<{ value: string; label: string }>;
   visibleWhen?: (params: Record<string, unknown>) => boolean;
@@ -64,6 +105,7 @@ export interface StrategyTrade {
   direction: SignalDirection;
   signalBarIdx: number;
   signalTimeMs: number;
+  signalPrice?: number;
   signalCandleClass: CandleClass;
   entryBarIdx: number;
   entryTimeMs: number;
@@ -86,6 +128,74 @@ export interface StrategyTrade {
   holdingBars: number;
   bothTargetsTouchedOnBar?: boolean;
   reversingCycleId?: string;
+}
+
+export interface BreakLifecycleRecord {
+  id: string;
+  breakNumber: number;
+  direction: SignalDirection;
+  detectionMethod: BreakDetectionMethod;
+  mode: 'lifecycle' | 'legacy';
+  breakBarIdx: number;
+  breakTimeMs: number;
+  breakPrice: number;
+  brokenLevel: number;
+  breakDistanceAbs: number;
+  breakDistanceAtr: number;
+  breakDistancePct: number;
+  atrAtBreak: number;
+  status: BreakLifecycleStatus;
+  endBarIdx: number;
+  endTimeMs: number;
+  recoveryBarIdx?: number;
+  recoveryTimeMs?: number;
+  recoveryPrice?: number;
+  recoveryBars?: number;
+  volumePassed?: boolean;
+  rsiPassed?: boolean;
+  htfPassed?: boolean;
+  volumeRatio?: number | null;
+  rsiValue?: number | null;
+  htfLevel?: number | null;
+  signalPrice?: number;
+  entryPrice?: number;
+  tpPrice?: number;
+  slPrice?: number;
+  tpSource?: 'fixed_pct' | 'atr_mult';
+  slSource?: 'fixed_pct' | 'atr_mult';
+  tradeId?: string;
+  tradeExitReason?: StrategyTrade['exitReason'];
+  tradeNetPnl?: number;
+  rejectionReasons: string[];
+}
+
+export interface FakeBreakoutAnalytics {
+  totalMeaningfulBreaks: number;
+  longBreaks: number;
+  shortBreaks: number;
+  recoveredCount: number;
+  expiredBeforeRecovery: number;
+  replacedByOpposite: number;
+  rejectedByFilters: number;
+  rejectedByVolume: number;
+  rejectedByRsi: number;
+  rejectedByHtf: number;
+  signalsGenerated: number;
+  longSignals: number;
+  shortSignals: number;
+  unfilledNoNextBar: number;
+  avgBreakDistanceAtr: number;
+  avgBreakDistancePct: number;
+  avgBarsToRecovery: number;
+  signalConversionRate: number;
+  recoveryRate: number;
+  tpCount: number;
+  slCount: number;
+  reversedCount: number;
+  openCount: number;
+  detectionMethod: BreakDetectionMethod;
+  htfSource: HtfConfirmationSource;
+  lifecycleEnabled: boolean;
 }
 
 export interface StrategyCycle {
@@ -218,6 +328,7 @@ export interface StrategyAnalyticsSummary {
     C: BucketPerformanceStats;
   };
   byPeriod: PeriodPerformanceStats[];
+  fakeBreakoutStats?: FakeBreakoutAnalytics;
 }
 
 export interface StrategyBacktestResult {
@@ -242,6 +353,9 @@ export interface StrategyBacktestResult {
   summary: StrategyAnalyticsSummary;
   executionMs: number;
   warnings: string[];
+  dailyLevels?: StrategyDailyLevelSegment[];
+  breakEvents?: StrategyBreakEventOverlay[];
+  breakLifecycles?: BreakLifecycleRecord[];
 }
 
 export interface StrategyDefinition<TParams extends Record<string, unknown> = Record<string, unknown>> {

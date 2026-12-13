@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Play, Square, Trash2 } from 'lucide-react';
 import {
   buildNumericSweepRange,
@@ -36,6 +36,7 @@ interface StrategyOptimizerViewProps {
 }
 
 const DEFAULT_RANGES: Record<string, { min: number; max: number; step: number }> = {
+  // Trend-Staged
   minBars: { min: 6, max: 24, step: 3 },
   maxBars: { min: 25, max: 70, step: 15 },
   minMovePercent: { min: 1.0, max: 4.5, step: 0.5 },
@@ -45,6 +46,27 @@ const DEFAULT_RANGES: Record<string, { min: number; max: number; step: number }>
   pos1SizePct: { min: 10, max: 30, step: 5 },
   pos2SizePct: { min: 15, max: 45, step: 10 },
   pos3SizePct: { min: 20, max: 60, step: 10 },
+  // Fake Breakout
+  atrPeriod: { min: 7, max: 28, step: 7 },
+  rsiPeriod: { min: 7, max: 21, step: 7 },
+  avgVolPeriod: { min: 20, max: 80, step: 20 },
+  lookback: { min: 20, max: 80, step: 15 },
+  rsiLongThreshold: { min: 20, max: 45, step: 5 },
+  rsiShortThreshold: { min: 55, max: 80, step: 5 },
+  volMultLong: { min: 0.1, max: 1.5, step: 0.2 },
+  volMultShort: { min: 0.1, max: 1.5, step: 0.2 },
+  breakAtrMultiplierLong: { min: 0.1, max: 0.8, step: 0.1 },
+  breakAtrMultiplierShort: { min: 0.1, max: 0.8, step: 0.1 },
+  breakSequenceLifetime: { min: 10, max: 60, step: 10 },
+  tpLongMult: { min: 10, max: 35, step: 5 },
+  slLongMult: { min: 3, max: 12, step: 3 },
+  tpShortMult: { min: 12, max: 40, step: 6 },
+  slShortMult: { min: 2, max: 10, step: 2 },
+  longFixedTp: { min: 2, max: 12, step: 2 },
+  longFixedSl: { min: 2, max: 10, step: 2 },
+  shortFixedTp: { min: 2, max: 12, step: 2 },
+  shortFixedSl: { min: 2, max: 10, step: 2 },
+  positionSizePct: { min: 10, max: 50, step: 10 },
 };
 
 const OBJECTIVE_LABELS: Record<OptimizationMetricKey, string> = {
@@ -73,20 +95,28 @@ export function StrategyOptimizerView({
   onDeletePinnedRun,
 }: StrategyOptimizerViewProps) {
   const numericFields = useMemo(
-    () => strategyDef.parameterSchema.filter((f) => f.type === 'number'),
+    () =>
+      strategyDef.parameterSchema.filter(
+        (f) => f.type === 'number' || f.type === 'nullable_number'
+      ),
     [strategyDef]
   );
 
-  const [param1Key, setParam1Key] = useState<string>('tpPercentM');
-  const [p1Min, setP1Min] = useState<number>(DEFAULT_RANGES.tpPercentM.min);
-  const [p1Max, setP1Max] = useState<number>(DEFAULT_RANGES.tpPercentM.max);
-  const [p1Step, setP1Step] = useState<number>(DEFAULT_RANGES.tpPercentM.step);
+  const defaultP1Key =
+    strategyDef.id === 'fake_breakout_v1' ? 'breakAtrMultiplierLong' : 'tpPercentM';
+  const defaultP2Key =
+    strategyDef.id === 'fake_breakout_v1' ? 'rsiLongThreshold' : 'slPercentK';
+
+  const [param1Key, setParam1Key] = useState<string>(defaultP1Key);
+  const [p1Min, setP1Min] = useState<number>(DEFAULT_RANGES[defaultP1Key].min);
+  const [p1Max, setP1Max] = useState<number>(DEFAULT_RANGES[defaultP1Key].max);
+  const [p1Step, setP1Step] = useState<number>(DEFAULT_RANGES[defaultP1Key].step);
 
   const [useParam2, setUseParam2] = useState<boolean>(true);
-  const [param2Key, setParam2Key] = useState<string>('slPercentK');
-  const [p2Min, setP2Min] = useState<number>(DEFAULT_RANGES.slPercentK.min);
-  const [p2Max, setP2Max] = useState<number>(DEFAULT_RANGES.slPercentK.max);
-  const [p2Step, setP2Step] = useState<number>(DEFAULT_RANGES.slPercentK.step);
+  const [param2Key, setParam2Key] = useState<string>(defaultP2Key);
+  const [p2Min, setP2Min] = useState<number>(DEFAULT_RANGES[defaultP2Key].min);
+  const [p2Max, setP2Max] = useState<number>(DEFAULT_RANGES[defaultP2Key].max);
+  const [p2Step, setP2Step] = useState<number>(DEFAULT_RANGES[defaultP2Key].step);
 
   const [objective, setObjective] = useState<OptimizationMetricKey>('netProfitPercent');
   const [sweeping, setSweeping] = useState(false);
@@ -99,6 +129,29 @@ export function StrategyOptimizerView({
 
   const [wfSegments, setWfSegments] = useState<number>(4);
   const [wfResults, setWfResults] = useState<WalkForwardWindowResult[]>([]);
+
+  useEffect(() => {
+    const nextP1 =
+      strategyDef.id === 'fake_breakout_v1'
+        ? 'breakAtrMultiplierLong'
+        : numericFields[0]?.key ?? 'tpPercentM';
+    const nextP2 =
+      strategyDef.id === 'fake_breakout_v1'
+        ? 'rsiLongThreshold'
+        : numericFields[1]?.key ?? 'slPercentK';
+    const r1 = DEFAULT_RANGES[nextP1] ?? { min: 1, max: 10, step: 1 };
+    const r2 = DEFAULT_RANGES[nextP2] ?? { min: 1, max: 10, step: 1 };
+    setParam1Key(nextP1);
+    setP1Min(r1.min);
+    setP1Max(r1.max);
+    setP1Step(r1.step);
+    setParam2Key(nextP2);
+    setP2Min(r2.min);
+    setP2Max(r2.max);
+    setP2Step(r2.step);
+    setSweepResults([]);
+    setWfResults([]);
+  }, [strategyDef.id, numericFields]);
 
   const handleParam1Change = (key: string) => {
     setParam1Key(key);

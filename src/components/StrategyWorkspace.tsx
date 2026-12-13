@@ -38,6 +38,7 @@ import type {
 } from '../types/market';
 import type {
   BacktestAccountConfig,
+  BreakLifecycleRecord,
   PinnedStrategyRun,
   StrategyBacktestResult,
   StrategyCycle,
@@ -164,6 +165,9 @@ export function StrategyWorkspace({
     showDecisionCandles: true,
     showPositions: true,
     showTpSl: true,
+    showDailyLevels: true,
+    showBreaks: true,
+    showRecoveriesAndFilters: true,
   });
 
   const previewChartRef = useRef<TradingChartHandle | null>(null);
@@ -300,6 +304,9 @@ export function StrategyWorkspace({
           showDecisionCandles: overlayVisibility.showDecisionCandles,
           showPositions: overlayVisibility.showPositions,
           showTpSl: overlayVisibility.showTpSl,
+          showDailyLevels: overlayVisibility.showDailyLevels ?? true,
+          showBreaks: overlayVisibility.showBreaks ?? true,
+          showRecoveriesAndFilters: overlayVisibility.showRecoveriesAndFilters ?? true,
         });
         onSyncOverlay({
           datasetId: activeDataset.id,
@@ -327,6 +334,9 @@ export function StrategyWorkspace({
         showDecisionCandles: overlayVisibility.showDecisionCandles,
         showPositions: overlayVisibility.showPositions,
         showTpSl: overlayVisibility.showTpSl,
+        showDailyLevels: overlayVisibility.showDailyLevels ?? true,
+        showBreaks: overlayVisibility.showBreaks ?? true,
+        showRecoveriesAndFilters: overlayVisibility.showRecoveriesAndFilters ?? true,
       }),
     ];
   }, [backtestResult, highlightedCycleId, overlayVisibility]);
@@ -354,7 +364,18 @@ export function StrategyWorkspace({
   const handlePinRun = async () => {
     if (!backtestResult) return;
     const now = Date.now();
-    const label = `${backtestResult.symbol} ${backtestResult.timeframe} · M${backtestResult.params.tpPercentM}/K${backtestResult.params.slPercentK} · N${backtestResult.params.minMovePercent}%`;
+    const label =
+      backtestResult.strategyId === 'fake_breakout_v1'
+        ? `${backtestResult.symbol} ${backtestResult.timeframe} · ${String(
+            backtestResult.params.breakDetectionMethod ?? 'Wick'
+          )} · ATR${String(backtestResult.params.breakAtrMultiplierLong ?? 0.2)}/${String(
+            backtestResult.params.breakAtrMultiplierShort ?? 0.2
+          )}`
+        : `${backtestResult.symbol} ${backtestResult.timeframe} · M${String(
+            backtestResult.params.tpPercentM ?? ''
+          )}/K${String(backtestResult.params.slPercentK ?? '')} · N${String(
+            backtestResult.params.minMovePercent ?? ''
+          )}%`;
     const run: PinnedStrategyRun = {
       id: `run_${now}_${Math.random().toString(36).slice(2, 6)}`,
       label,
@@ -402,6 +423,39 @@ export function StrategyWorkspace({
       startTimeMs: cycle.trend.startTimeMs,
       endTimeMs: lastTradeExit,
       cycleId: cycle.id,
+    });
+  };
+
+  const handleFocusBreakInPreview = (brk: BreakLifecycleRecord) => {
+    const linkedTrade = brk.tradeId
+      ? backtestResult?.trades.find((t) => t.id === brk.tradeId)
+      : undefined;
+    const highlightId = linkedTrade?.cycleId ?? brk.id;
+    const rangeEnd = linkedTrade
+      ? Math.max(brk.endTimeMs, linkedTrade.exitTimeMs ?? linkedTrade.entryTimeMs)
+      : brk.endTimeMs;
+    setHighlightedCycleId(highlightId);
+    setActiveTab('overview');
+    requestAnimationFrame(() => {
+      previewChartRef.current?.focusTimeRange(brk.breakTimeMs, rangeEnd);
+    });
+  };
+
+  const handleOpenBreakInMainChart = (brk: BreakLifecycleRecord) => {
+    if (!backtestResult) return;
+    const linkedTrade = brk.tradeId
+      ? backtestResult.trades.find((t) => t.id === brk.tradeId)
+      : undefined;
+    const highlightId = linkedTrade?.cycleId ?? brk.id;
+    const rangeEnd = linkedTrade
+      ? Math.max(brk.endTimeMs, linkedTrade.exitTimeMs ?? linkedTrade.entryTimeMs)
+      : brk.endTimeMs;
+    onOpenInMainChart({
+      datasetId: backtestResult.datasetId,
+      timeframe: backtestResult.timeframe,
+      startTimeMs: brk.breakTimeMs,
+      endTimeMs: rangeEnd,
+      cycleId: highlightId,
     });
   };
 
@@ -586,7 +640,11 @@ export function StrategyWorkspace({
                 آماده اجرای بک‌تست استراتژی «{strategyDef.shortName}»
               </h3>
               <p className="text-xs text-slate-400 max-w-xl mx-auto leading-relaxed">
-                بازه زمانی و پارامترهای استراتژی در پنل سمت راست تنظیم شده‌اند ({slicedCandles.length.toLocaleString('en-US')} کندل آماده تحلیل). برای مشاهده روندهای شناسایی‌شده، کندل‌های کلاس A/B/C، معاملات مرحله‌ای P1/P2/P3 و گزارش کامل آماری روی دکمه زیر کلیک کنید.
+                بازه زمانی و پارامترهای استراتژی در پنل سمت راست تنظیم شده‌اند (
+                {slicedCandles.length.toLocaleString('en-US')} کندل آماده تحلیل).{' '}
+                {strategyDef.id === 'fake_breakout_v1'
+                  ? 'برای مشاهده سطوح سقف و کف روز قبل (تهران UTC+3:30)، شکست‌های معنادار، چرخه بازیابی، فیلترهای حجم/RSI/HTF و معاملات روی دکمه زیر کلیک کنید.'
+                  : 'برای مشاهده روندهای شناسایی‌شده، کندل‌های کلاس A/B/C، معاملات مرحله‌ای P1/P2/P3 و گزارش کامل آماری روی دکمه زیر کلیک کنید.'}
               </p>
               <button
                 type="button"
@@ -602,44 +660,84 @@ export function StrategyWorkspace({
             <>
               {/* 6-Metric KPI Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
-                {[
-                  {
-                    label: 'بازده خالص',
-                    value: `${s.netProfitPercent >= 0 ? '+' : ''}${s.netProfitPercent.toFixed(2)}%`,
-                    sub: `${s.netProfit >= 0 ? '+' : '-'}$${Math.abs(s.netProfit).toFixed(2)}`,
-                    tone: s.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400',
-                  },
-                  {
-                    label: 'ضریب سودآوری (PF)',
-                    value: Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : '∞',
-                    sub: `Payoff ${s.payoffRatio.toFixed(2)}`,
-                    tone: 'text-sky-300',
-                  },
-                  {
-                    label: 'حداکثر افت سرمایه',
-                    value: `-${s.maxDrawdownPercent.toFixed(2)}%`,
-                    sub: `-$${s.maxDrawdownValue.toFixed(2)}`,
-                    tone: 'text-rose-400',
-                  },
-                  {
-                    label: 'موفقیت چرخه‌ها (TP)',
-                    value: `${s.cycleSuccessRate.toFixed(1)}%`,
-                    sub: `${s.cyclesEndedByTp} از ${s.totalCycles} چرخه`,
-                    tone: 'text-emerald-300',
-                  },
-                  {
-                    label: 'نرخ برد معاملات',
-                    value: `${s.winRate.toFixed(1)}%`,
-                    sub: `${s.winningTrades} برد از ${s.totalClosedTrades}`,
-                    tone: 'text-slate-100',
-                  },
-                  {
-                    label: 'روندهای شناسایی‌شده',
-                    value: `${s.totalTrends}`,
-                    sub: `${s.bullishTrends} صعودی · ${s.bearishTrends} نزولی`,
-                    tone: 'text-slate-200',
-                  },
-                ].map((kpi) => (
+                {(s.fakeBreakoutStats
+                  ? [
+                      {
+                        label: 'بازده خالص',
+                        value: `${s.netProfitPercent >= 0 ? '+' : ''}${s.netProfitPercent.toFixed(2)}%`,
+                        sub: `${s.netProfit >= 0 ? '+' : '-'}$${Math.abs(s.netProfit).toFixed(2)}`,
+                        tone: s.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400',
+                      },
+                      {
+                        label: 'ضریب سودآوری (PF)',
+                        value: Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : '∞',
+                        sub: `Payoff ${s.payoffRatio.toFixed(2)}`,
+                        tone: 'text-sky-300',
+                      },
+                      {
+                        label: 'حداکثر افت سرمایه',
+                        value: `-${s.maxDrawdownPercent.toFixed(2)}%`,
+                        sub: `-$${s.maxDrawdownValue.toFixed(2)}`,
+                        tone: 'text-rose-400',
+                      },
+                      {
+                        label: 'نرخ برد معاملات',
+                        value: `${s.winRate.toFixed(1)}%`,
+                        sub: `${s.winningTrades} برد از ${s.totalClosedTrades}`,
+                        tone: 'text-emerald-300',
+                      },
+                      {
+                        label: 'شکست‌های معنادار',
+                        value: `${s.fakeBreakoutStats.totalMeaningfulBreaks}`,
+                        sub: `${s.fakeBreakoutStats.longBreaks} Long · ${s.fakeBreakoutStats.shortBreaks} Short`,
+                        tone: 'text-slate-100',
+                      },
+                      {
+                        label: 'سیگنال‌های تاییدشده',
+                        value: `${s.fakeBreakoutStats.signalsGenerated}`,
+                        sub: `تبدیل ${s.fakeBreakoutStats.signalConversionRate.toFixed(1)}% · رد ${s.fakeBreakoutStats.rejectedByFilters}`,
+                        tone: 'text-amber-300',
+                      },
+                    ]
+                  : [
+                      {
+                        label: 'بازده خالص',
+                        value: `${s.netProfitPercent >= 0 ? '+' : ''}${s.netProfitPercent.toFixed(2)}%`,
+                        sub: `${s.netProfit >= 0 ? '+' : '-'}$${Math.abs(s.netProfit).toFixed(2)}`,
+                        tone: s.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400',
+                      },
+                      {
+                        label: 'ضریب سودآوری (PF)',
+                        value: Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : '∞',
+                        sub: `Payoff ${s.payoffRatio.toFixed(2)}`,
+                        tone: 'text-sky-300',
+                      },
+                      {
+                        label: 'حداکثر افت سرمایه',
+                        value: `-${s.maxDrawdownPercent.toFixed(2)}%`,
+                        sub: `-$${s.maxDrawdownValue.toFixed(2)}`,
+                        tone: 'text-rose-400',
+                      },
+                      {
+                        label: 'موفقیت چرخه‌ها (TP)',
+                        value: `${s.cycleSuccessRate.toFixed(1)}%`,
+                        sub: `${s.cyclesEndedByTp} از ${s.totalCycles} چرخه`,
+                        tone: 'text-emerald-300',
+                      },
+                      {
+                        label: 'نرخ برد معاملات',
+                        value: `${s.winRate.toFixed(1)}%`,
+                        sub: `${s.winningTrades} برد از ${s.totalClosedTrades}`,
+                        tone: 'text-slate-100',
+                      },
+                      {
+                        label: 'روندهای شناسایی‌شده',
+                        value: `${s.totalTrends}`,
+                        sub: `${s.bullishTrends} صعودی · ${s.bearishTrends} نزولی`,
+                        tone: 'text-slate-200',
+                      },
+                    ]
+                ).map((kpi) => (
                   <div key={kpi.label} className="rounded-xl border border-slate-800 bg-[#0e1420] px-3 py-2.5 space-y-1">
                     <div className="text-[11px] text-slate-400">{kpi.label}</div>
                     <div dir="ltr" className={`text-base font-mono-tabular font-bold ${kpi.tone} text-right`}>
@@ -660,33 +758,43 @@ export function StrategyWorkspace({
                       <Layers className="w-3.5 h-3.5 text-sky-400" />
                       <span>نمودار تعاملی استراتژی</span>
                     </span>
-                    <div className="flex items-center gap-1 border-r border-slate-800 pr-2 mr-1">
-                      {(
-                        [
-                          { key: 'showTrends', label: 'روندها' },
-                          { key: 'showDecisionCandles', label: 'کندل A/B/C' },
-                          { key: 'showPositions', label: 'ورود/خروج P1..P3' },
-                          { key: 'showTpSl', label: 'ناحیه TP/SL' },
-                        ] as const
-                      ).map((tog) => (
-                        <button
-                          key={tog.key}
-                          type="button"
-                          onClick={() =>
-                            setOverlayVisibility((prev) => ({
-                              ...prev,
-                              [tog.key]: !prev[tog.key],
-                            }))
-                          }
-                          className={`px-2 py-0.5 rounded text-[11px] cursor-pointer ${
-                            overlayVisibility[tog.key]
-                              ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
-                              : 'text-slate-500 hover:text-slate-300 border border-slate-800'
-                          }`}
-                        >
-                          {tog.label}
-                        </button>
-                      ))}
+                    <div className="flex flex-wrap items-center gap-1 border-r border-slate-800 pr-2 mr-1">
+                      {(backtestResult.strategyId === 'fake_breakout_v1'
+                        ? ([
+                            { key: 'showDailyLevels', label: 'سطوح روز قبل' },
+                            { key: 'showBreaks', label: 'شکست‌ها' },
+                            { key: 'showRecoveriesAndFilters', label: 'بازیابی و فیلتر' },
+                            { key: 'showPositions', label: 'ورود/خروج' },
+                            { key: 'showTpSl', label: 'ناحیه TP/SL' },
+                          ] as const)
+                        : ([
+                            { key: 'showTrends', label: 'روندها' },
+                            { key: 'showDecisionCandles', label: 'کندل A/B/C' },
+                            { key: 'showPositions', label: 'ورود/خروج P1..P3' },
+                            { key: 'showTpSl', label: 'ناحیه TP/SL' },
+                          ] as const)
+                      ).map((tog) => {
+                        const isActive = overlayVisibility[tog.key] !== false;
+                        return (
+                          <button
+                            key={tog.key}
+                            type="button"
+                            onClick={() =>
+                              setOverlayVisibility((prev) => ({
+                                ...prev,
+                                [tog.key]: !(prev[tog.key] !== false),
+                              }))
+                            }
+                            className={`px-2 py-0.5 rounded text-[11px] cursor-pointer ${
+                              isActive
+                                ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                                : 'text-slate-500 hover:text-slate-300 border border-slate-800'
+                            }`}
+                          >
+                            {tog.label}
+                          </button>
+                        );
+                      })}
                       {highlightedCycleId && (
                         <button
                           type="button"
@@ -783,6 +891,8 @@ export function StrategyWorkspace({
               selectedCycleId={highlightedCycleId}
               onFocusCycleInPreview={handleFocusCycleInPreview}
               onOpenCycleInMainChart={handleOpenCycleInMainChart}
+              onFocusBreakInPreview={handleFocusBreakInPreview}
+              onOpenBreakInMainChart={handleOpenBreakInMainChart}
             />
           )}
         </div>

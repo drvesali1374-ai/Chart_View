@@ -62,6 +62,8 @@ function BucketRow({ bucket }: { bucket: BucketPerformanceStats }) {
 export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
   const s = result.summary;
 
+  const fb = s.fakeBreakoutStats;
+
   return (
     <div className="space-y-4">
       {/* Section 1: Core Financial & Risk Grid */}
@@ -95,41 +97,134 @@ export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
           </div>
         </div>
 
-        {/* Section 2: Strategy Lifecycle & Trend Quality */}
-        <div className="rounded-xl border border-slate-800 bg-[#0e1420] overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-slate-800 bg-[#111827] text-xs font-semibold text-slate-200">
-            کیفیت روندها و چرخه پوزیشن‌های مرحله‌ای
+        {/* Section 2: Strategy-Specific Lifecycle & Signal Funnel */}
+        {fb ? (
+          <div className="rounded-xl border border-slate-800 bg-[#0e1420] overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-800 bg-[#111827] text-xs font-semibold text-slate-200">
+              قیف شکست، بازیابی و فیلترهای Fake Breakout
+            </div>
+            <div className="divide-y divide-slate-800/70 text-xs">
+              {[
+                {
+                  label: 'کل شکست‌های معنادار سطوح روز قبل',
+                  val: `${fb.totalMeaningfulBreaks} (${fb.longBreaks} کف/Long · ${fb.shortBreaks} سقف/Short)`,
+                  cls: 'text-slate-100 font-semibold',
+                  ltr: false,
+                },
+                {
+                  label: 'شکست‌های بازیابی‌شده به داخل سطح',
+                  val: `${fb.recoveredCount} (${fb.recoveryRate.toFixed(1)}%)`,
+                  cls: 'text-sky-300 font-semibold',
+                  ltr: false,
+                },
+                {
+                  label: 'منقضی‌شده بدون بازیابی / جایگزین معکوس',
+                  val: `${fb.expiredBeforeRecovery} منقضی · ${fb.replacedByOpposite} جایگزین معکوس`,
+                  cls: 'text-slate-300',
+                  ltr: false,
+                },
+                {
+                  label: 'ردشده توسط فیلترهای لحظه بازیابی',
+                  val: `${fb.rejectedByFilters} مورد (Vol: ${fb.rejectedByVolume} · RSI: ${fb.rejectedByRsi} · HTF: ${fb.rejectedByHtf})`,
+                  cls: 'text-amber-300',
+                  ltr: false,
+                },
+                {
+                  label: 'سیگنال‌های تاییدشده (نرخ تبدیل شکست)',
+                  val: `${fb.signalsGenerated} سیگنال (${fb.signalConversionRate.toFixed(1)}%)`,
+                  cls: 'text-emerald-400 font-semibold',
+                  ltr: false,
+                },
+                {
+                  label: 'تفکیک سیگنال بر اساس جهت',
+                  val: `Long: ${fb.longSignals} · Short: ${fb.shortSignals}`,
+                  cls: 'text-slate-200',
+                  ltr: true,
+                },
+                {
+                  label: 'میانگین عمق شکست (ATR / درصد)',
+                  val: `${fb.avgBreakDistanceAtr.toFixed(2)}×ATR (${fb.avgBreakDistancePct.toFixed(2)}%)`,
+                  cls: 'text-slate-200',
+                  ltr: true,
+                },
+                {
+                  label: 'میانگین فاصله شکست تا بازیابی',
+                  val: `${fb.avgBarsToRecovery.toFixed(1)} کندل`,
+                  cls: 'text-slate-300',
+                  ltr: false,
+                },
+                {
+                  label: 'نتیجه معاملات (TP / SL / معکوس / باز)',
+                  val: `TP: ${fb.tpCount} · SL: ${fb.slCount} · REV: ${fb.reversedCount} · OPEN: ${fb.openCount}`,
+                  cls: 'text-slate-200',
+                  ltr: true,
+                },
+                {
+                  label: 'میانگین مدت نگهداری معامله',
+                  val: `${s.avgHoldingBars.toFixed(1)} کندل`,
+                  cls: 'text-slate-300',
+                  ltr: false,
+                },
+                {
+                  label: 'نرخ برد معاملات بسته‌شده (Win Rate)',
+                  val: `${s.winRate.toFixed(2)}% (${s.winningTrades}/${s.totalClosedTrades})`,
+                  cls: 'text-slate-100 font-semibold',
+                  ltr: true,
+                },
+                {
+                  label: 'پیکربندی فعال تشخیص',
+                  val: `${fb.detectionMethod} · ${fb.htfSource} · ${fb.lifecycleEnabled ? 'Lifecycle' : 'Legacy'}`,
+                  cls: 'text-sky-300',
+                  ltr: true,
+                },
+              ].map((row) => (
+                <div key={row.label} className="px-4 py-2 flex items-center justify-between gap-2">
+                  <span className="text-slate-400">{row.label}</span>
+                  <span dir={row.ltr ? 'ltr' : 'rtl'} className={`font-mono-tabular ${row.cls}`}>
+                    {row.val}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="divide-y divide-slate-800/70 text-xs">
-            {[
-              { label: 'کل روندهای شناسایی‌شده', val: `${s.totalTrends} (${s.bullishTrends} صعودی · ${s.bearishTrends} نزولی)`, cls: 'text-slate-100 font-semibold', ltr: false },
-              { label: 'میانگین طول روند (L)', val: `${s.avgTrendLengthBars.toFixed(1)} کندل`, cls: 'text-slate-200', ltr: false },
-              { label: 'میانگین درصد نوسان روند (D)', val: `${s.avgTrendMovePercent.toFixed(2)}%`, cls: 'text-slate-200', ltr: true },
-              { label: 'چرخه‌های موفق با حد سود (TP)', val: `${s.cyclesEndedByTp} از ${s.totalCycles} (${s.cycleSuccessRate.toFixed(1)}%)`, cls: 'text-emerald-400 font-semibold', ltr: false },
-              { label: 'تفکیک موفقیت بر اساس پله', val: `P1: ${s.cyclesEndedByTpP1} · P2: ${s.cyclesEndedByTpP2} · P3: ${s.cyclesEndedByTpP3}`, cls: 'text-sky-300', ltr: true },
-              { label: 'چرخه‌های باخت ۳ پله (3×SL)', val: `${s.cyclesEndedBy3Sl}`, cls: 'text-rose-400', ltr: true },
-              { label: 'پایان با مهلت زمانی (2×L)', val: `${s.cyclesEndedByTimeExpired}`, cls: 'text-amber-300', ltr: true },
-              { label: 'بسته‌شده با چرخه مخالف (Reversed)', val: `${s.cyclesEndedByReversal}`, cls: 'text-purple-300', ltr: true },
-              { label: 'چرخه‌های باز در انتهای داده', val: `${s.cyclesOpenAtEnd}`, cls: 'text-slate-400', ltr: true },
-              { label: 'میانگین مدت نگهداری معامله', val: `${s.avgHoldingBars.toFixed(1)} کندل`, cls: 'text-slate-300', ltr: false },
-              { label: 'معاملات برخورد هم‌زمان TP و SL', val: `${s.ambiguousBarTradesCount}`, cls: 'text-slate-300', ltr: true },
-              { label: 'نرخ برد معاملات بسته‌شده (Win Rate)', val: `${s.winRate.toFixed(2)}% (${s.winningTrades}/${s.totalClosedTrades})`, cls: 'text-slate-100 font-semibold', ltr: true },
-            ].map((row) => (
-              <div key={row.label} className="px-4 py-2 flex items-center justify-between gap-2">
-                <span className="text-slate-400">{row.label}</span>
-                <span dir={row.ltr ? 'ltr' : 'rtl'} className={`font-mono-tabular ${row.cls}`}>
-                  {row.val}
-                </span>
-              </div>
-            ))}
+        ) : (
+          <div className="rounded-xl border border-slate-800 bg-[#0e1420] overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-800 bg-[#111827] text-xs font-semibold text-slate-200">
+              کیفیت روندها و چرخه پوزیشن‌های مرحله‌ای
+            </div>
+            <div className="divide-y divide-slate-800/70 text-xs">
+              {[
+                { label: 'کل روندهای شناسایی‌شده', val: `${s.totalTrends} (${s.bullishTrends} صعودی · ${s.bearishTrends} نزولی)`, cls: 'text-slate-100 font-semibold', ltr: false },
+                { label: 'میانگین طول روند (L)', val: `${s.avgTrendLengthBars.toFixed(1)} کندل`, cls: 'text-slate-200', ltr: false },
+                { label: 'میانگین درصد نوسان روند (D)', val: `${s.avgTrendMovePercent.toFixed(2)}%`, cls: 'text-slate-200', ltr: true },
+                { label: 'چرخه‌های موفق با حد سود (TP)', val: `${s.cyclesEndedByTp} از ${s.totalCycles} (${s.cycleSuccessRate.toFixed(1)}%)`, cls: 'text-emerald-400 font-semibold', ltr: false },
+                { label: 'تفکیک موفقیت بر اساس پله', val: `P1: ${s.cyclesEndedByTpP1} · P2: ${s.cyclesEndedByTpP2} · P3: ${s.cyclesEndedByTpP3}`, cls: 'text-sky-300', ltr: true },
+                { label: 'چرخه‌های باخت ۳ پله (3×SL)', val: `${s.cyclesEndedBy3Sl}`, cls: 'text-rose-400', ltr: true },
+                { label: 'پایان با مهلت زمانی (2×L)', val: `${s.cyclesEndedByTimeExpired}`, cls: 'text-amber-300', ltr: true },
+                { label: 'بسته‌شده با چرخه مخالف (Reversed)', val: `${s.cyclesEndedByReversal}`, cls: 'text-purple-300', ltr: true },
+                { label: 'چرخه‌های باز در انتهای داده', val: `${s.cyclesOpenAtEnd}`, cls: 'text-slate-400', ltr: true },
+                { label: 'میانگین مدت نگهداری معامله', val: `${s.avgHoldingBars.toFixed(1)} کندل`, cls: 'text-slate-300', ltr: false },
+                { label: 'معاملات برخورد هم‌زمان TP و SL', val: `${s.ambiguousBarTradesCount}`, cls: 'text-slate-300', ltr: true },
+                { label: 'نرخ برد معاملات بسته‌شده (Win Rate)', val: `${s.winRate.toFixed(2)}% (${s.winningTrades}/${s.totalClosedTrades})`, cls: 'text-slate-100 font-semibold', ltr: true },
+              ].map((row) => (
+                <div key={row.label} className="px-4 py-2 flex items-center justify-between gap-2">
+                  <span className="text-slate-400">{row.label}</span>
+                  <span dir={row.ltr ? 'ltr' : 'rtl'} className={`font-mono-tabular ${row.cls}`}>
+                    {row.val}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Section 3: Breakdown by Position Stage (P1/P2/P3), Direction, and Candle Class */}
+      {/* Section 3: Breakdown Table */}
       <div className="rounded-xl border border-slate-800 bg-[#0e1420] overflow-x-auto">
         <div className="px-4 py-2.5 border-b border-slate-800 bg-[#111827] text-xs font-semibold text-slate-200">
-          تفکیک عملکرد بر اساس پله ورود، جهت معامله و کلاس کندل تصمیم (A / B / C)
+          {fb
+            ? 'تفکیک عملکرد بر اساس جهت معامله (Long / Short)'
+            : 'تفکیک عملکرد بر اساس پله ورود، جهت معامله و کلاس کندل تصمیم (A / B / C)'}
         </div>
         <table className="w-full text-right border-collapse min-w-[700px]">
           <thead>
@@ -146,20 +241,28 @@ export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
             </tr>
           </thead>
           <tbody>
-            <BucketRow bucket={s.byPositionSlot.p1} />
-            <BucketRow bucket={s.byPositionSlot.p2} />
-            <BucketRow bucket={s.byPositionSlot.p3} />
-            <tr className="bg-slate-900/50">
-              <td colSpan={9} className="h-px p-0" />
-            </tr>
+            {!fb && (
+              <>
+                <BucketRow bucket={s.byPositionSlot.p1} />
+                <BucketRow bucket={s.byPositionSlot.p2} />
+                <BucketRow bucket={s.byPositionSlot.p3} />
+                <tr className="bg-slate-900/50">
+                  <td colSpan={9} className="h-px p-0" />
+                </tr>
+              </>
+            )}
             <BucketRow bucket={s.byDirection.long} />
             <BucketRow bucket={s.byDirection.short} />
-            <tr className="bg-slate-900/50">
-              <td colSpan={9} className="h-px p-0" />
-            </tr>
-            <BucketRow bucket={s.byDecisionClass.A} />
-            <BucketRow bucket={s.byDecisionClass.B} />
-            <BucketRow bucket={s.byDecisionClass.C} />
+            {!fb && (
+              <>
+                <tr className="bg-slate-900/50">
+                  <td colSpan={9} className="h-px p-0" />
+                </tr>
+                <BucketRow bucket={s.byDecisionClass.A} />
+                <BucketRow bucket={s.byDecisionClass.B} />
+                <BucketRow bucket={s.byDecisionClass.C} />
+              </>
+            )}
           </tbody>
         </table>
       </div>

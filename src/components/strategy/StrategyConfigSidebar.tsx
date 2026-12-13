@@ -14,6 +14,7 @@ import type {
   BacktestAccountConfig,
   ExecutionMode,
   StrategyDefinition,
+  StrategyParamGroup,
   StrategyPreset,
 } from '../../types/strategy';
 import type { DatasetWithCompat } from '../../services/api';
@@ -93,12 +94,21 @@ export function StrategyConfigSidebar({
   const selectedDataset = datasets.find((d) => d.id === selectedDatasetId) ?? null;
 
   const groupedFields: Array<{
-    group: 'trend' | 'risk' | 'sizing';
+    group: StrategyParamGroup;
     title: string;
   }> = [
+    { group: 'indicators', title: 'اندیکاتورها و سطوح روزانه (UTC+3:30)' },
+    { group: 'breakout', title: 'منطق شکست معنادار و چرخه بازیابی' },
+    { group: 'filters', title: 'فیلترهای تایید سیگنال (حجم / RSI / HTF)' },
     { group: 'trend', title: 'شناسایی روند' },
-    { group: 'risk', title: 'مدیریت حد سود و ضرر' },
-    { group: 'sizing', title: 'ضریب حجم پوزیشن‌ها (P1/P2/P3)' },
+    { group: 'risk', title: 'مدیریت حد سود و حد ضرر' },
+    {
+      group: 'sizing',
+      title:
+        selectedStrategyId === 'fake_breakout_v1'
+          ? 'مدیریت حجم پوزیشن'
+          : 'ضریب حجم پوزیشن‌ها (P1/P2/P3)',
+    },
   ];
 
   const handleSavePresetClick = async () => {
@@ -279,6 +289,7 @@ export function StrategyConfigSidebar({
                         <div key={field.key} className="space-y-1">
                           <label
                             htmlFor={`param-${field.key}`}
+                            title={field.description}
                             className="block text-[11px] text-slate-300"
                           >
                             {field.label}
@@ -295,6 +306,85 @@ export function StrategyConfigSidebar({
                               </option>
                             ))}
                           </select>
+                        </div>
+                      );
+                    }
+
+                    if (field.type === 'boolean') {
+                      const checked = Boolean(value);
+                      return (
+                        <label
+                          key={field.key}
+                          htmlFor={`param-${field.key}`}
+                          title={field.description}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/90 bg-[#0b0f17]/70 px-2.5 py-1.5 cursor-pointer hover:border-slate-700"
+                        >
+                          <span className="text-[11px] text-slate-300 leading-tight">
+                            {field.label}
+                          </span>
+                          <input
+                            id={`param-${field.key}`}
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => onChangeParam(field.key, e.target.checked)}
+                            className="h-4 w-4 accent-sky-500 cursor-pointer shrink-0"
+                          />
+                        </label>
+                      );
+                    }
+
+                    if (field.type === 'nullable_number') {
+                      const isNull = value === null || value === undefined || value === '';
+                      return (
+                        <div key={field.key} className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor={`param-${field.key}`}
+                            title={field.description}
+                            className="text-[11px] text-slate-300 leading-tight"
+                          >
+                            {field.label}
+                          </label>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <input
+                              id={`param-${field.key}`}
+                              type="number"
+                              dir="ltr"
+                              min={field.min}
+                              max={field.max}
+                              step={field.step ?? 0.1}
+                              placeholder={field.nullablePlaceholder ?? 'ATR'}
+                              value={isNull ? '' : Number(value)}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                if (raw === '') {
+                                  onChangeParam(field.key, null);
+                                  return;
+                                }
+                                const parsed = Number(raw);
+                                onChangeParam(
+                                  field.key,
+                                  Number.isFinite(parsed) ? parsed : null
+                                );
+                              }}
+                              className="w-24 rounded border border-slate-700 bg-[#0b0f17] px-2 py-1 text-xs font-mono-tabular text-slate-100 text-right placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                            />
+                            {!isNull ? (
+                              <button
+                                type="button"
+                                title="پاک کردن (استفاده از ATR)"
+                                onClick={() => onChangeParam(field.key, null)}
+                                className="text-[10px] text-slate-400 hover:text-rose-300 w-4 text-center cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            ) : (
+                              field.suffix && (
+                                <span className="text-[11px] font-mono-tabular text-slate-500 w-4">
+                                  {field.suffix}
+                                </span>
+                              )
+                            )}
+                          </div>
                         </div>
                       );
                     }
