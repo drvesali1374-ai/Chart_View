@@ -1,4 +1,5 @@
-import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { ChevronsRight } from 'lucide-react';
 import type {
   Candle,
   ChartDisplayMode,
@@ -121,6 +122,8 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
     const containerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
+    const [autoScaleActive, setAutoScaleActive] = useState(true);
+
     const vpRef = useRef<ChartViewport>({
       width: 1000,
       height: 600,
@@ -132,6 +135,12 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
       minPrice: 0,
       maxPrice: 100,
     });
+
+    const setAutoScaleState = (next: boolean) => {
+      vpRef.current.autoScale = next;
+      setAutoScaleActive(next);
+      onAutoScaleChange(next);
+    };
 
     const pointerRef = useRef<{ x: number; y: number; inside: boolean }>({
       x: 0,
@@ -237,7 +246,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
         lastDatasetRef.current = datasetId;
         lastTimeframeRef.current = timeframe;
         vpRef.current = jumpToLatestViewport(candles, vpRef.current, 110);
-        onAutoScaleChange(true);
+        setAutoScaleState(true);
       } else if (timeframeChanged) {
         // Keep the center visible timestamp anchored when switching timeframes!
         const { plotWidth } = getPlotDimensions(vpRef.current);
@@ -304,7 +313,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
           focusTarget.endTimeMs,
           vpRef.current
         );
-        onAutoScaleChange(true);
+        setAutoScaleState(true);
       }
 
       prevFirstOpenTimeRef.current = newFirst;
@@ -352,12 +361,11 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
     useImperativeHandle(ref, () => ({
       fitAll() {
         vpRef.current = fitAllCandlesViewport(propsRef.current.candles, vpRef.current);
-        onAutoScaleChange(true);
+        setAutoScaleState(true);
         scheduleRender();
       },
       jumpToLatest() {
         vpRef.current = jumpToLatestViewport(propsRef.current.candles, vpRef.current, 110);
-        onAutoScaleChange(true);
         scheduleRender();
       },
       focusTimeRange(startMs: number, endMs: number) {
@@ -368,17 +376,16 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
           endMs,
           vpRef.current
         );
-        onAutoScaleChange(true);
+        setAutoScaleState(true);
         scheduleRender();
       },
       resetAutoScale() {
         const c = propsRef.current.candles;
         const { startIdx, endIdx } = getVisibleCandleRange(c, vpRef.current);
         const bounds = computeAutoPriceBounds(c, startIdx, endIdx);
-        vpRef.current.autoScale = true;
         vpRef.current.minPrice = bounds.minPrice;
         vpRef.current.maxPrice = bounds.maxPrice;
-        onAutoScaleChange(true);
+        setAutoScaleState(true);
         scheduleRender();
       },
       zoomIn() {
@@ -970,6 +977,18 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
         ctx.fillText(label, bx + w / 2, plotHeight + 19);
       }
 
+      // 11. Bottom-Right Axis Corner Intersection
+      ctx.fillStyle = '#0e1420';
+      ctx.fillRect(plotWidth, plotHeight, vp.priceAxisWidth, vp.timeAxisHeight);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(plotWidth + 0.5, plotHeight);
+      ctx.lineTo(plotWidth + 0.5, vp.height);
+      ctx.moveTo(plotWidth, plotHeight + 0.5);
+      ctx.lineTo(vp.width, plotHeight + 0.5);
+      ctx.stroke();
+
       ctx.restore();
     }
 
@@ -1148,8 +1167,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
 
         if (!vp.autoScale || Math.abs(dy) > 4 && e.shiftKey) {
           if (vp.autoScale && e.shiftKey) {
-            vp.autoScale = false;
-            onAutoScaleChange(false);
+            setAutoScaleState(false);
           }
           const span = drag.startMaxP - drag.startMinP;
           const deltaPrice = (dy / Math.max(1, plotHeight)) * span;
@@ -1174,10 +1192,9 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
           maxPrice: drag.startMaxP,
         };
         const scaled = scalePriceBounds(tempVp, factor);
-        vp.autoScale = false;
         vp.minPrice = scaled.minPrice;
         vp.maxPrice = scaled.maxPrice;
-        onAutoScaleChange(false);
+        setAutoScaleState(false);
         scheduleRender();
       } else if (drag.kind === 'time_axis') {
         const dx = x - drag.startX;
@@ -1293,7 +1310,7 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
       if (e.shiftKey) {
         const factor = e.deltaY > 0 ? 1.12 : 0.89;
         vpRef.current = scalePriceBounds(vp, factor);
-        onAutoScaleChange(false);
+        setAutoScaleState(false);
       } else {
         const factor = e.deltaY < 0 ? 1.14 : 0.88;
         vpRef.current = zoomViewportAtX(vp, anchorX, factor);
@@ -1321,10 +1338,24 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
         const c = propsRef.current.candles;
         const { startIdx, endIdx } = getVisibleCandleRange(c, vpRef.current);
         const bounds = computeAutoPriceBounds(c, startIdx, endIdx);
-        vpRef.current.autoScale = true;
         vpRef.current.minPrice = bounds.minPrice;
         vpRef.current.maxPrice = bounds.maxPrice;
-        onAutoScaleChange(true);
+        setAutoScaleState(true);
+        scheduleRender();
+      }
+    };
+
+    const handleToggleAutoScale = () => {
+      if (vpRef.current.autoScale) {
+        setAutoScaleState(false);
+        scheduleRender();
+      } else {
+        const c = propsRef.current.candles;
+        const { startIdx, endIdx } = getVisibleCandleRange(c, vpRef.current);
+        const bounds = computeAutoPriceBounds(c, startIdx, endIdx);
+        vpRef.current.minPrice = bounds.minPrice;
+        vpRef.current.maxPrice = bounds.maxPrice;
+        setAutoScaleState(true);
         scheduleRender();
       }
     };
@@ -1352,6 +1383,43 @@ export const TradingChartCanvas = React.forwardRef<TradingChartHandle, TradingCh
             activeTool === 'cursor' ? 'cursor-crosshair' : 'cursor-cell'
           }`}
         />
+
+        {candles.length > 0 && (
+          <button
+            type="button"
+            data-testid="chart-jump-latest-btn"
+            onClick={() => {
+              vpRef.current = jumpToLatestViewport(propsRef.current.candles, vpRef.current, 110);
+              scheduleRender();
+            }}
+            title="پرش به آخرین کندل (مستقل از Auto Scale)"
+            aria-label="پرش به آخرین کندل"
+            className="absolute right-[88px] bottom-[40px] z-10 w-7 h-7 rounded-md bg-slate-900/85 hover:bg-slate-800 text-slate-300 hover:text-sky-300 border border-slate-700/80 hover:border-sky-500/50 backdrop-blur-sm flex items-center justify-center transition-colors shadow-sm"
+          >
+            <ChevronsRight className="w-4 h-4" />
+          </button>
+        )}
+
+        <div className="absolute right-0 bottom-0 w-[78px] h-[30px] flex items-center justify-center z-10 border-t border-l border-slate-800/90 bg-[#0e1420]">
+          <button
+            type="button"
+            data-testid="chart-auto-scale-btn"
+            onClick={handleToggleAutoScale}
+            aria-pressed={autoScaleActive}
+            title={
+              autoScaleActive
+                ? 'Auto Scale فعال است — کلیک برای مقیاس دستی قیمت'
+                : 'Auto Scale غیرفعال است — کلیک برای فعال‌سازی مقیاس خودکار'
+            }
+            className={`h-[20px] min-w-[26px] px-1.5 rounded text-[11px] font-mono font-bold transition-colors border ${
+              autoScaleActive
+                ? 'bg-sky-500/20 text-sky-300 border-sky-400/60 hover:bg-sky-500/30'
+                : 'bg-slate-800/80 text-slate-400 border-slate-700 hover:text-slate-200 hover:border-slate-500'
+            }`}
+          >
+            A
+          </button>
+        </div>
       </div>
     );
   }

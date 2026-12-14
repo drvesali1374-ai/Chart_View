@@ -9,13 +9,13 @@ import {
   Lock,
   Magnet,
   Maximize2,
+  Minimize2,
   Minus,
   MoveRight,
   Redo2,
   Ruler,
   SeparatorVertical,
   Settings,
-  SkipForward,
   Square,
   Trash2,
   TrendingUp,
@@ -114,6 +114,9 @@ export function ChartWorkspace({
     showDailyLevels: true,
     showBreaks: true,
     showRecoveriesAndFilters: true,
+    showKeyLevels: true,
+    showAuxSignals: true,
+    showAuxExits: true,
   });
 
   const [timeframe, setTimeframe] = useState<TimeframeId>('5m');
@@ -131,8 +134,8 @@ export function ChartWorkspace({
   const [timezone, setTimezone] = useState<DisplayTimezone>('UTC');
   const [activeTool, setActiveTool] = useState<DrawingToolType>('cursor');
   const [snapEnabled, setSnapEnabled] = useState(false);
-  const [autoScale, setAutoScale] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [isChartFullscreen, setIsChartFullscreen] = useState(false);
 
   // Persistent drawings + Undo/Redo stacks + decoupled selection vs settings target
   const [hovered, setHovered] = useState<HoveredCandleInfo>({
@@ -351,43 +354,6 @@ export function ChartWorkspace({
     ];
   }, [strategyOverlay, selectedDataset, strategyLayerEnabled, strategyVisibility, focusRequest?.cycleId]);
 
-  const handleFitAll = useCallback(() => {
-    if (!selectedDataset) return;
-    if (!hasMoreBefore || candlesRef.current.length === 0) {
-      chartRef.current?.fitAll();
-      return;
-    }
-    const activeTf = selectedDataset.compatibleTimeframes.includes(timeframe)
-      ? timeframe
-      : selectedDataset.baseTimeframe;
-    const oldestOpenTime = candlesRef.current[0].openTime;
-    const reqKey = `${selectedDataset.id}:${activeTf}`;
-    loadingOlderRef.current = true;
-    fetchDatasetCandles({
-      datasetId: selectedDataset.id,
-      timeframe: activeTf,
-      beforeTime: oldestOpenTime,
-    })
-      .then((res) => {
-        if (loadedSeriesKeyRef.current !== reqKey) return;
-        setHasMoreBefore(false);
-        if (res.candles.length > 0) {
-          setCandles((prev) => {
-            const existingFirst = prev[0]?.openTime ?? Infinity;
-            const olderOnly = res.candles.filter((c) => c.openTime < existingFirst);
-            return olderOnly.length > 0 ? [...olderOnly, ...prev] : prev;
-          });
-        }
-        requestAnimationFrame(() => chartRef.current?.fitAll());
-      })
-      .catch(() => {
-        chartRef.current?.fitAll();
-      })
-      .finally(() => {
-        loadingOlderRef.current = false;
-      });
-  }, [selectedDataset, hasMoreBefore, timeframe]);
-
   // Load saved drawings for dataset
   useEffect(() => {
     if (!selectedDataset) {
@@ -512,6 +478,9 @@ export function ChartWorkspace({
         e.preventDefault();
         handleRedo();
       } else if (e.key === 'Escape') {
+        if (isChartFullscreen) {
+          setIsChartFullscreen(false);
+        }
         setActiveTool('cursor');
         setSelectedDrawingId(null);
         setSettingsDrawingId(null);
@@ -522,7 +491,7 @@ export function ChartWorkspace({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo, handleDeleteDrawing, selectedDrawingId]);
+  }, [handleUndo, handleRedo, handleDeleteDrawing, selectedDrawingId, isChartFullscreen]);
 
   if (!selectedDataset) {
     return (
@@ -551,7 +520,14 @@ export function ChartWorkspace({
       : 0;
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 w-full max-w-full bg-[#0b0f17] overflow-hidden">
+    <div
+      data-testid="main-chart-workspace"
+      className={
+        isChartFullscreen
+          ? 'fixed inset-0 z-50 bg-[#0b0f17] flex flex-col overflow-hidden'
+          : 'flex-1 flex flex-col min-h-0 w-full max-w-full bg-[#0b0f17] overflow-hidden'
+      }
+    >
       {/* Top Chart Toolbar */}
       <div className="shrink-0 border-b border-slate-800 bg-[#0e1420] px-2.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 max-w-full overflow-hidden">
         {/* Dataset + Dynamic Compatible Timeframes */}
@@ -666,32 +642,23 @@ export function ChartWorkspace({
             </button>
             <button
               type="button"
-              aria-label="نمایش کل تاریخچه"
-              onClick={handleFitAll}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">کل تاریخچه</span>
-            </button>
-            <button
-              type="button"
-              aria-label="بازگشت به آخرین کندل"
-              onClick={() => chartRef.current?.jumpToLatest()}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
-            >
-              <SkipForward className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">آخرین کندل</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => chartRef.current?.resetAutoScale()}
-              className={`px-2 py-1 rounded-md text-xs font-mono-tabular whitespace-nowrap cursor-pointer ${
-                autoScale
+              data-testid="main-chart-fullscreen-btn"
+              aria-label={isChartFullscreen ? 'خروج از تمام‌صفحه' : 'نمایش تمام‌صفحه نمودار'}
+              onClick={() => setIsChartFullscreen((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer transition-colors ${
+                isChartFullscreen
                   ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
-                  : 'text-slate-400 hover:bg-slate-800'
+                  : 'text-slate-300 hover:bg-slate-800'
               }`}
             >
-              Auto
+              {isChartFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden md:inline">
+                {isChartFullscreen ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
+              </span>
             </button>
           </div>
 
@@ -759,6 +726,24 @@ export function ChartWorkspace({
                       >
                         سطوح روزانه
                       </button>
+                      {(strategyOverlay.overlay.keyLevels?.length ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStrategyVisibility((v) => ({
+                              ...v,
+                              showKeyLevels: !(v.showKeyLevels !== false),
+                            }))
+                          }
+                          className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                            strategyVisibility.showKeyLevels !== false
+                              ? 'bg-slate-800 text-teal-300'
+                              : 'text-slate-500 hover:text-slate-300'
+                          }`}
+                        >
+                          سطوح مهم
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -796,6 +781,29 @@ export function ChartWorkspace({
                       >
                         معاملات
                       </button>
+                      {((strategyOverlay.overlay.auxSignals?.length ?? 0) > 0 ||
+                        strategyOverlay.overlay.trades.some((t) => t.exitReason === 'aux_fake_breakout')) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStrategyVisibility((v) => {
+                              const next = !(v.showAuxSignals !== false);
+                              return {
+                                ...v,
+                                showAuxSignals: next,
+                                showAuxExits: next,
+                              };
+                            })
+                          }
+                          className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                            strategyVisibility.showAuxSignals !== false
+                              ? 'bg-slate-800 text-cyan-300'
+                              : 'text-slate-500 hover:text-slate-300'
+                          }`}
+                        >
+                          خروج کمکی
+                        </button>
+                      )}
                     </>
                   ) : (
                     <>
@@ -1024,7 +1032,7 @@ export function ChartWorkspace({
             onCreateDrawing={handleCreateDrawing}
             onUpdateDrawing={handleUpdateDrawing}
             onHoverChange={setHovered}
-            onAutoScaleChange={setAutoScale}
+            onAutoScaleChange={() => {}}
             onToolComplete={() => setActiveTool('cursor')}
             onNeedOlderData={handleNeedOlderData}
           />

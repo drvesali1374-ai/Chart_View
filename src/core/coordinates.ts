@@ -419,6 +419,14 @@ export function jumpToLatestViewport(
   const count = Math.min(candles.length, visibleBars);
   const barSpacing = Math.max(4, Math.min(28, plotWidth / Math.max(20, count + 6)));
   const rightOffsetBar = candles.length - 1 + 4;
+  if (!vp.autoScale) {
+    return {
+      ...vp,
+      barSpacing,
+      rightOffsetBar,
+      autoScale: false,
+    };
+  }
   const startIdx = Math.max(0, candles.length - count);
   const bounds = computeAutoPriceBounds(candles, startIdx, candles.length - 1);
   return {

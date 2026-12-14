@@ -12,6 +12,7 @@ import {
   DEFAULT_FAKE_BREAKOUT_PARAMS,
   getTehranDayKey,
   runFakeBreakoutBacktest,
+  validateAuxTimeframeCompatibility,
 } from './fakeBreakoutStrategy';
 
 function makeBarAtTime(
@@ -460,3 +461,367 @@ test('Anti-lookahead invariant: mutating future candles after bar K never alters
 
   assert.deepEqual(stripFutureTradeExit(mutatedRes.breakLifecycles), stripFutureTradeExit(fullRes.breakLifecycles));
 });
+
+test('Key Price Levels mode triggers Fake Breakout trade on causal cluster without lookahead', () => {
+  const start = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const bars: Candle[] = [
+    makeBarAtTime(start + 0 * 3_600_000, 105, 107, 103, 105, 100),
+    makeBarAtTime(start + 1 * 3_600_000, 105, 106, 100.0, 104, 100), // touch 1 near 100
+    makeBarAtTime(start + 2 * 3_600_000, 104, 107, 102.5, 105, 100),
+    makeBarAtTime(start + 3 * 3_600_000, 105, 106.5, 100.2, 103.5, 100), // touch 2 near 100
+    makeBarAtTime(start + 4 * 3_600_000, 103.5, 106, 102.5, 104, 100),
+    makeBarAtTime(start + 5 * 3_600_000, 104, 105.5, 99.9, 103, 100), // touch 3 near 100
+    makeBarAtTime(start + 6 * 3_600_000, 103, 104.5, 101.5, 102.5, 100),
+    // Bar 7: breaks significantly below ~100.03 support AND recovers above it (same-bar wick fake breakout!)
+    makeBarAtTime(start + 7 * 3_600_000, 102.5, 103, 95.0, 101.8, 900),
+    // Bar 8: fills Long entry at open=101.8
+    makeBarAtTime(start + 8 * 3_600_000, 101.8, 104.0, 101.2, 103.5, 150),
+    makeBarAtTime(start + 9 * 3_600_000, 103.5, 105.0, 102.8, 104.2, 150),
+  ];
+
+  const res = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: bars,
+    params: makeParams({
+      levelSourceMode: 'key_price_levels',
+      keyLevelLookbackBars: 20,
+      keyLevelMinTouches: 3,
+      keyLevelClusterTolerancePct: 0.5,
+      keyLevelMaxCount: 4,
+      atrPeriod: 3,
+      rsiPeriod: 3,
+      avgVolPeriod: 3,
+      lookback: 10,
+      rsiLongThreshold: 90,
+      volMultLong: 0.5,
+      breakAtrMultiplierLong: 0.2,
+    }),
+    account: makeAccount(),
+  });
+
+  assert.equal(res.trades.length, 1);
+  assert.equal(res.trades[0].direction, 'long');
+  assert.equal(res.trades[0].signalBarIdx, 7);
+  assert.equal(res.trades[0].entryBarIdx, 8);
+  assert.equal(res.trades[0].entryPrice, 101.8);
+  assert.ok((res.keyLevels?.length ?? 0) >= 1);
+  assert.equal(res.summary.fakeBreakoutStats?.levelSourceMode, 'key_price_levels');
+});
+
+function buildMultiTfScenario() {
+  // Day 1 (1h candles) builds Primary PDH=110, PDL=100
+  // Day 2 00:00..03:00 (1h) Primary Long breaks PDL=100 at 00:00, recovers at close=102, enters at 01:00 open=102
+  const day1 = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const day2 = Date.UTC(2026, 0, 2, 0, 0, 0);
+
+  const primary1h: Candle[] = [];
+  const aux15m: Candle[] = [];
+
+  // Helper to push 4x 15m sub-bars matching a 1h bar
+  const push1hWithAux = (
+    openMs: number,
+    subs: Array<[number, number, number, number, number]>
+  ) => {
+    const o = subs[0][0];
+    const c = subs[3][3];
+    let h = -Infinity;
+    let l = Infinity;
+    let v = 0;
+    subs.forEach((s, idx) => {
+      if (s[1] > h) h = s[1];
+      if (s[2] < l) l = s[2];
+      v += s[4];
+      aux15m.push(
+        makeBarAtTime(openMs + idx * 900_000, s[0], s[1], s[2], s[3], s[4], 'complete', 900_000)
+      );
+    });
+    primary1h.push(makeBarAtTime(openMs, o, h, l, c, v, 'complete', 3_600_000));
+  };
+
+  // Day 1: 6 hours establishing PDH=110, PDL=100
+  for (let h = 0; h < 6; h++) {
+    const t = day1 + h * 3_600_000;
+    const high = h === 2 ? 110 : 106;
+    const low = h === 4 ? 100 : 102;
+    push1hWithAux(t, [
+      [104, high, 102, 104, 100],
+      [104, 105, low, 104, 100],
+      [104, 105, 103, 104, 100],
+      [104, 105, 103, 104, 100],
+    ]);
+  }
+
+  // Day 2 Hour 0 (00:00..01:00): Primary Long signal (breaks below 100 to 94, closes 102)
+  push1hWithAux(day2 + 0 * 3_600_000, [
+    [104, 104.5, 99, 101, 100],
+    [101, 102, 94, 98, 120],
+    [98, 100, 97, 99.5, 120],
+    [99.5, 102.5, 99, 102, 900],
+  ]);
+
+  // Day 2 Hour 1 (01:00..02:00): Primary Long enters at 01:00 open=102!
+  // Inside Hour 1:
+  //   01:00..01:15 (sub 0): mild dip -> calm
+  //   01:15..01:30 (sub 1): price rallies above Aux PDH=110 (high=112.0) and closes back BELOW 110 at 109! -> Aux SHORT signal at 01:29:59!
+  //   01:30..01:45 (sub 2): open=108.5 -> Aux Exit executes HERE at 01:30:00 open=108.5!
+  push1hWithAux(day2 + 1 * 3_600_000, [
+    [102, 105, 101.5, 104.5, 100],
+    [104.5, 112.0, 104, 109.0, 950], // Aux SHORT fake breakout at close=01:29:59
+    [108.5, 109, 106, 107, 120], // Next 15m open = 108.5 -> exit execution!
+    [107, 108, 105, 106, 100],
+  ]);
+
+  // Day 2 Hour 2 (02:00..03:00): no open primary trade, Aux fires a LONG fake breakout (02:15..02:30)
+  // -> must NOT open any position (strict exit-only)!
+  push1hWithAux(day2 + 2 * 3_600_000, [
+    [106, 107, 105, 105.5, 100],
+    [105.5, 106, 98.5, 102, 950], // Aux LONG fake breakout when NO primary trade open (shallow for 1h Primary ATR filter)
+    [102, 103, 101, 102.5, 100],
+    [102.5, 104, 102, 103.5, 100],
+  ]);
+
+  return { primary1h, aux15m, day2 };
+}
+
+test('Auxiliary Fake Breakout (15m) closes Primary (1h) trade at next real 15m open and remains exit-only', () => {
+  const { primary1h, aux15m, day2 } = buildMultiTfScenario();
+
+  const res = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'BTCUSDT',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: primary1h,
+    auxCandles: aux15m,
+    params: makeParams({
+      atrPeriod: 3,
+      rsiPeriod: 3,
+      avgVolPeriod: 3,
+      rsiLongThreshold: 90,
+      rsiShortThreshold: 10,
+      volMultLong: 0.2,
+      volMultShort: 0.2,
+      breakAtrMultiplierLong: 0.8,
+      breakAtrMultiplierShort: 1.2,
+      tpLongMult: 30, // huge TP so only aux closes it
+      slLongMult: 30,
+      enableAuxExit: true,
+      auxTimeframe: '15m',
+      auxExitPolicy: 'opposite_only',
+      auxLevelSourceMode: 'prev_day_hl',
+      auxAtrPeriod: 3,
+      auxRsiPeriod: 3,
+      auxAvgVolPeriod: 3,
+      auxRsiLongThreshold: 95,
+      auxRsiShortThreshold: 5,
+      auxVolMultLong: 0.2,
+      auxVolMultShort: 0.2,
+      auxBreakAtrMultiplierLong: 0.1,
+      auxBreakAtrMultiplierShort: 0.1,
+    }),
+    account: makeAccount({ commissionPct: 0.1, slippagePct: 0.05 }),
+  });
+
+  // Strict exit-only: ONLY 1 Primary Long trade was ever opened (Hour 2 aux signal did NOT open a trade!)
+  assert.equal(res.trades.length, 1);
+  const tr = res.trades[0];
+  assert.equal(tr.direction, 'long');
+  assert.equal(tr.exitReason, 'aux_fake_breakout');
+  // Entered at 01:00:00 open=102 (+0.05% slippage)
+  assert.equal(tr.entryTimeMs, day2 + 1 * 3_600_000);
+  // Exited at exact 01:30:00 15m open=108.5 (-0.05% slippage)!
+  assert.equal(tr.exitTimeMs, day2 + 1 * 3_600_000 + 2 * 900_000);
+  assert.ok(Math.abs((tr.exitPrice ?? 0) - 108.5 * (1 - 0.0005)) < 1e-6);
+  assert.ok(tr.auxExitDetails !== undefined);
+  assert.equal(tr.auxExitDetails.auxTimeframe, '15m');
+  assert.equal(tr.auxExitDetails.auxSignalDirection, 'short');
+  assert.equal(tr.auxExitDetails.auxExecutionTimeMs, day2 + 1 * 3_600_000 + 2 * 900_000);
+
+  // Hour 2 Long Aux signal had no open trade -> logged as ignored_no_open_trade
+  assert.ok((res.summary.fakeBreakoutStats?.auxExitsTriggered ?? 0) >= 1);
+  assert.ok((res.summary.fakeBreakoutStats?.auxSignalsIgnoredNoOpenTrade ?? 0) >= 1);
+});
+
+test('Auxiliary exitPolicy opposite_only ignores same-direction aux signal while any_signal closes it', () => {
+  const day1 = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const day2 = Date.UTC(2026, 0, 2, 0, 0, 0);
+  const bars: Candle[] = [];
+  for (let h = 0; h < 6; h++) {
+    bars.push(
+      makeBarAtTime(day1 + h * 3_600_000, 104, h === 2 ? 110 : 106, h === 4 ? 100 : 102, 104, 100)
+    );
+  }
+  // Hour 0 day2: Long signal (breaks below 100 to 94, closes 102)
+  bars.push(makeBarAtTime(day2 + 0 * 3_600_000, 104, 105, 94, 102, 900));
+  // Hour 1 day2: enters Long at 102, then on this same hour triggers a SAME-direction Long fake breakout at close=101
+  bars.push(makeBarAtTime(day2 + 1 * 3_600_000, 102, 103, 95, 101, 950));
+  // Hour 2 day2: next open=103
+  bars.push(makeBarAtTime(day2 + 2 * 3_600_000, 103, 105, 102, 104, 100));
+
+  const shared = makeParams({
+    atrPeriod: 3,
+    rsiPeriod: 3,
+    avgVolPeriod: 3,
+    rsiLongThreshold: 95,
+    rsiShortThreshold: 5,
+    volMultLong: 0.2,
+    volMultShort: 0.2,
+    tpLongMult: 30,
+    slLongMult: 30,
+    enableAuxExit: true,
+    auxTimeframe: '1h',
+    auxAtrPeriod: 3,
+    auxRsiPeriod: 3,
+    auxAvgVolPeriod: 3,
+    auxRsiLongThreshold: 95,
+    auxRsiShortThreshold: 5,
+    auxVolMultLong: 0.2,
+    auxVolMultShort: 0.2,
+    auxBreakAtrMultiplierLong: 0.1,
+    auxBreakAtrMultiplierShort: 0.1,
+  });
+
+  // With opposite_only: same-direction Long aux on Hour 1 MUST NOT close Long trade -> stays open
+  const oppRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: bars,
+    auxCandles: bars,
+    params: { ...shared, auxExitPolicy: 'opposite_only' },
+    account: makeAccount(),
+  });
+  assert.equal(oppRes.trades[0].exitReason, 'open');
+  assert.equal(oppRes.summary.fakeBreakoutStats?.auxSignalsIgnoredPolicyMismatch, 1);
+
+  // With any_signal: same-direction Long aux on Hour 1 CLOSES Long trade at Hour 2 open=103
+  const anyRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: bars,
+    auxCandles: bars,
+    params: { ...shared, auxExitPolicy: 'any_signal' },
+    account: makeAccount(),
+  });
+  assert.equal(anyRes.trades[0].exitReason, 'aux_fake_breakout');
+  assert.equal(anyRes.trades[0].exitPrice, 103);
+
+  // With opposite_or_in_profit_any: on Hour 1 close=101 < entry=102 (in loss!), MUST NOT close!
+  const profitOnlyRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: bars,
+    auxCandles: bars,
+    params: { ...shared, auxExitPolicy: 'opposite_or_in_profit_any' },
+    account: makeAccount(),
+  });
+  assert.equal(profitOnlyRes.trades[0].exitReason, 'open');
+});
+
+test('Intrabar SL takes precedence before bar-close Aux signal and prevents double exit', () => {
+  const { primary1h, aux15m } = buildMultiTfScenario();
+
+  const res = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'BTCUSDT',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: primary1h,
+    auxCandles: aux15m,
+    params: makeParams({
+      atrPeriod: 3,
+      rsiPeriod: 3,
+      avgVolPeriod: 3,
+      rsiLongThreshold: 90,
+      volMultLong: 0.2,
+      breakAtrMultiplierLong: 0.8,
+      breakAtrMultiplierShort: 1.2,
+      // Tight fixed SL 0.4% -> entry=102, SL=101.592 -> touched intrabar at 01:00..01:15 (low=101.5)!
+      longFixedSl: 0.4,
+      tpLongMult: 30,
+      enableAuxExit: true,
+      auxTimeframe: '15m',
+      auxExitPolicy: 'opposite_only',
+      auxAtrPeriod: 3,
+      auxRsiPeriod: 3,
+      auxAvgVolPeriod: 3,
+      auxRsiShortThreshold: 5,
+      auxVolMultShort: 0.2,
+      auxBreakAtrMultiplierLong: 0.1,
+      auxBreakAtrMultiplierShort: 0.1,
+    }),
+    account: makeAccount(),
+  });
+
+  assert.equal(res.trades.length, 1);
+  assert.equal(res.trades[0].exitReason, 'sl');
+  assert.equal(res.summary.fakeBreakoutStats?.auxExitsTriggered, 0);
+});
+
+test('Missing next contiguous auxiliary bar refuses synthetic exit price and marks unfilled_insufficient_data', () => {
+  const day1 = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const day2 = Date.UTC(2026, 0, 2, 0, 0, 0);
+  const bars: Candle[] = [];
+  for (let h = 0; h < 6; h++) {
+    bars.push(
+      makeBarAtTime(day1 + h * 3_600_000, 104, h === 2 ? 110 : 106, h === 4 ? 100 : 102, 104, 100)
+    );
+  }
+  bars.push(makeBarAtTime(day2 + 0 * 3_600_000, 104, 105, 94, 102, 900)); // Long signal
+  // Last bar: enters Long at 102 AND emits Short Aux signal at close=109, with NO subsequent bar!
+  bars.push(makeBarAtTime(day2 + 1 * 3_600_000, 102, 115, 101, 109, 950));
+
+  const res = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: bars,
+    auxCandles: bars,
+    params: makeParams({
+      atrPeriod: 3,
+      rsiPeriod: 3,
+      avgVolPeriod: 3,
+      rsiLongThreshold: 95,
+      volMultLong: 0.2,
+      tpLongMult: 30,
+      slLongMult: 30,
+      enableAuxExit: true,
+      auxTimeframe: '1h',
+      auxExitPolicy: 'opposite_only',
+      auxAtrPeriod: 3,
+      auxRsiPeriod: 3,
+      auxAvgVolPeriod: 3,
+      auxRsiShortThreshold: 5,
+      auxVolMultShort: 0.2,
+    }),
+    account: makeAccount(),
+  });
+
+  assert.equal(res.trades.length, 1);
+  assert.equal(res.trades[0].exitReason, 'open');
+  assert.equal(res.summary.fakeBreakoutStats?.auxUnfilledInsufficientData, 1);
+  assert.ok(res.warnings.some((w) => w.includes('مصنوعی')));
+});
+
+test('validateAuxTimeframeCompatibility rejects incompatible lower timeframes than dataset base', () => {
+  assert.ok(validateAuxTimeframeCompatibility('1h', '15m') !== null);
+  assert.equal(validateAuxTimeframeCompatibility('5m', '15m'), null);
+  assert.equal(validateAuxTimeframeCompatibility('5m', '1h'), null);
+});
+

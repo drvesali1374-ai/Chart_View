@@ -32,6 +32,7 @@ const CYCLE_REASON_LABELS: Record<CycleEndReason, string> = {
   sl_3_failed: '۳ حد ضرر (3×SL)',
   time_expired: 'اتمام مهلت ۲×L',
   reversed_by_cycle: 'معکوس با چرخه جدید',
+  aux_fake_breakout: 'خروج کمکی (Aux)',
   open_at_end: 'باز در انتهای داده',
   no_next_bar: 'نبود کندل بعدی',
 };
@@ -45,10 +46,19 @@ const BREAK_STATUS_LABELS: Record<BreakLifecycleStatus, string> = {
   open_waiting: 'در انتظار بازیابی',
 };
 
+const AUX_OUTCOME_LABELS: Record<string, { label: string; cls: string }> = {
+  triggered_exit: { label: 'خروج معامله اجرا شد', cls: 'text-cyan-300 font-semibold' },
+  ignored_no_open_trade: { label: 'رد: معامله بازی نبود', cls: 'text-slate-400' },
+  ignored_policy_mismatch: { label: 'رد: مغایرت قانون خروج', cls: 'text-amber-300' },
+  ignored_already_closed: { label: 'رد: قبلاً با TP/SL بسته شد', cls: 'text-slate-400' },
+  unfilled_insufficient_data: { label: 'عدم اجرا: نبود کندل واقعی بعدی', cls: 'text-rose-300' },
+};
+
 const TRADE_EXIT_LABELS: Record<StrategyTrade['exitReason'], string> = {
   tp: 'TP',
   sl: 'SL',
   reversed_by_cycle: 'REV',
+  aux_fake_breakout: 'AUX',
   open: 'OPEN',
 };
 
@@ -62,8 +72,13 @@ export function StrategyCyclesTable({
   onOpenBreakInMainChart,
 }: StrategyCyclesTableProps) {
   const isFakeBreakout = Boolean(result.breakLifecycles);
+  const auxBreakLifecycles = result.auxBreakLifecycles ?? [];
 
-  const [viewMode, setViewMode] = useState<'cycles' | 'trades'>('cycles');
+  const [viewMode, setViewMode] = useState<'cycles' | 'trades' | 'aux_breaks'>('cycles');
+  const effectiveViewMode =
+    viewMode === 'aux_breaks' && (!isFakeBreakout || auxBreakLifecycles.length === 0)
+      ? 'cycles'
+      : viewMode;
   const [searchQuery, setSearchQuery] = useState('');
   const [directionFilter, setDirectionFilter] = useState<'all' | 'bullish' | 'bearish'>('all');
   const [classFilter, setClassFilter] = useState<'all' | 'A' | 'B' | 'C'>('all');
@@ -107,6 +122,23 @@ export function StrategyCyclesTable({
     });
   }, [result.breakLifecycles, directionFilter, breakStatusFilter, outcomeFilter, searchQuery, timezone]);
 
+  const filteredAuxBreaks = useMemo(() => {
+    if (!auxBreakLifecycles.length) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return auxBreakLifecycles.filter((b) => {
+      if (directionFilter === 'bullish' && b.direction !== 'long') return false;
+      if (directionFilter === 'bearish' && b.direction !== 'short') return false;
+      if (breakStatusFilter !== 'all' && b.status !== breakStatusFilter) return false;
+      if (q) {
+        const matchNum = String(b.breakNumber).includes(q) || `a${b.breakNumber}`.includes(q);
+        const matchTime = formatTimestamp(b.breakTimeMs, timezone).toLowerCase().includes(q);
+        const matchTrade = b.targetTradeId?.toLowerCase().includes(q) ?? false;
+        if (!matchNum && !matchTime && !matchTrade) return false;
+      }
+      return true;
+    });
+  }, [auxBreakLifecycles, directionFilter, breakStatusFilter, searchQuery, timezone]);
+
   const filteredTrades = useMemo(() => {
     if (isFakeBreakout) {
       const allowedTradeIds = new Set(filteredBreaks.map((b) => b.tradeId).filter(Boolean));
@@ -134,7 +166,7 @@ export function StrategyCyclesTable({
 
   const handleExportCsv = () => {
     const rows: string[] = [];
-    if (viewMode === 'trades') {
+    if (effectiveViewMode === 'trades') {
       rows.push(
         [
           'TradeID',
@@ -155,6 +187,9 @@ export function StrategyCyclesTable({
           'NetPnL',
           'Commission',
           'HoldingBars',
+          'AuxTimeframe',
+          'AuxSignalCloseUTC',
+          'AuxPolicy',
         ].join(',')
       );
       for (const t of filteredTrades) {
@@ -178,6 +213,54 @@ export function StrategyCyclesTable({
             t.netPnl.toFixed(4),
             t.commissionPaid.toFixed(4),
             t.holdingBars,
+            t.auxExitDetails?.auxTimeframe ?? '',
+            t.auxExitDetails?.auxSignalCloseTimeMs
+              ? new Date(t.auxExitDetails.auxSignalCloseTimeMs).toISOString()
+              : '',
+            t.auxExitDetails?.auxExitPolicy ?? '',
+          ].join(',')
+        );
+      }
+    } else if (effectiveViewMode === 'aux_breaks' && isFakeBreakout) {
+      rows.push(
+        [
+          'AuxBreakNumber',
+          'Direction',
+          'LevelSource',
+          'TouchCount',
+          'Method',
+          'BreakTimeUTC',
+          'BrokenLevel',
+          'BreakPrice',
+          'DistanceATR',
+          'Status',
+          'RecoveryTimeUTC',
+          'SignalPrice',
+          'AuxSignalOutcome',
+          'TargetTradeId',
+          'AuxExecutionTimeUTC',
+          'AuxExecutionPrice',
+        ].join(',')
+      );
+      for (const b of filteredAuxBreaks) {
+        rows.push(
+          [
+            `A${b.breakNumber}`,
+            b.direction,
+            b.levelSourceMode ?? 'prev_day_hl',
+            b.levelTouchCount ?? '',
+            b.detectionMethod,
+            new Date(b.breakTimeMs).toISOString(),
+            b.brokenLevel,
+            b.breakPrice,
+            b.breakDistanceAtr.toFixed(4),
+            b.status,
+            b.recoveryTimeMs ? new Date(b.recoveryTimeMs).toISOString() : '',
+            b.signalPrice ?? '',
+            b.auxSignalOutcome ?? '',
+            b.targetTradeId ?? '',
+            b.auxExecutionTimeMs ? new Date(b.auxExecutionTimeMs).toISOString() : '',
+            b.auxExecutionPrice ?? '',
           ].join(',')
         );
       }
@@ -186,6 +269,8 @@ export function StrategyCyclesTable({
         [
           'BreakNumber',
           'Direction',
+          'LevelSource',
+          'TouchCount',
           'Method',
           'BreakTimeUTC',
           'BrokenLevel',
@@ -212,6 +297,8 @@ export function StrategyCyclesTable({
           [
             `B${b.breakNumber}`,
             b.direction,
+            b.levelSourceMode ?? 'prev_day_hl',
+            b.levelTouchCount ?? '',
             b.detectionMethod,
             new Date(b.breakTimeMs).toISOString(),
             b.brokenLevel,
@@ -273,7 +360,9 @@ export function StrategyCyclesTable({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${result.symbol}_${result.timeframe}_${isFakeBreakout && viewMode === 'cycles' ? 'breaks' : viewMode}.csv`;
+    a.download = `${result.symbol}_${result.timeframe}_${
+      isFakeBreakout && effectiveViewMode === 'cycles' ? 'breaks' : effectiveViewMode
+    }.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -288,7 +377,7 @@ export function StrategyCyclesTable({
               type="button"
               onClick={() => setViewMode('cycles')}
               className={`px-3 py-1 rounded cursor-pointer ${
-                viewMode === 'cycles' ? 'bg-sky-500 text-slate-950 font-semibold' : 'text-slate-300'
+                effectiveViewMode === 'cycles' ? 'bg-sky-500 text-slate-950 font-semibold' : 'text-slate-300'
               }`}
             >
               {isFakeBreakout
@@ -299,11 +388,25 @@ export function StrategyCyclesTable({
               type="button"
               onClick={() => setViewMode('trades')}
               className={`px-3 py-1 rounded cursor-pointer ${
-                viewMode === 'trades' ? 'bg-sky-500 text-slate-950 font-semibold' : 'text-slate-300'
+                effectiveViewMode === 'trades' ? 'bg-sky-500 text-slate-950 font-semibold' : 'text-slate-300'
               }`}
             >
               معاملات ({filteredTrades.length})
             </button>
+            {isFakeBreakout && auxBreakLifecycles.length > 0 && (
+              <button
+                type="button"
+                data-testid="cycles-aux-breaks-tab"
+                onClick={() => setViewMode('aux_breaks')}
+                className={`px-3 py-1 rounded cursor-pointer ${
+                  effectiveViewMode === 'aux_breaks'
+                    ? 'bg-cyan-400 text-slate-950 font-semibold'
+                    : 'text-cyan-300 hover:bg-slate-800/60'
+                }`}
+              >
+                شکست‌های کمکی ({filteredAuxBreaks.length})
+              </button>
+            )}
           </div>
 
           <div className="relative">
@@ -396,14 +499,139 @@ export function StrategyCyclesTable({
 
       {/* Table Body */}
       <div className="rounded-xl border border-slate-800 bg-[#0e1420] overflow-x-auto">
-        {viewMode === 'cycles' && isFakeBreakout ? (
+        {effectiveViewMode === 'aux_breaks' && isFakeBreakout ? (
+          <table className="w-full text-right border-collapse min-w-[960px]">
+            <thead>
+              <tr className="text-[11px] text-slate-400 bg-[#0b0f17]/80 border-b border-slate-800">
+                <th className="px-3 py-2.5 font-medium">شکست کمکی</th>
+                <th className="px-3 py-2.5 font-medium">جهت</th>
+                <th className="px-3 py-2.5 font-medium text-left">زمان شکست / بازیابی</th>
+                <th className="px-3 py-2.5 font-medium text-left">سطح مرجع / قیمت</th>
+                <th className="px-3 py-2.5 font-medium text-center">فیلترها (V/R/H)</th>
+                <th className="px-3 py-2.5 font-medium">وضعیت و نتیجه کمکی</th>
+                <th className="px-3 py-2.5 font-medium text-left">اجرای خروج (Next Open)</th>
+                <th className="px-3 py-2.5 font-medium text-left">مشاهده روی نمودار</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredAuxBreaks.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-8 text-center text-xs text-slate-400">
+                    هیچ شکست کمکی با فیلترهای انتخاب‌شده یافت نشد.
+                  </td>
+                </tr>
+              ) : (
+                filteredAuxBreaks.map((brk) => {
+                  const outcomeInfo = brk.auxSignalOutcome
+                    ? AUX_OUTCOME_LABELS[brk.auxSignalOutcome]
+                    : null;
+                  const isKeyLvl = brk.levelSourceMode === 'key_price_levels';
+                  return (
+                    <tr key={brk.id} className="border-t border-slate-800/70 hover:bg-slate-800/35">
+                      <td className="px-3 py-2 text-xs font-mono-tabular font-bold text-cyan-300">
+                        <span dir="ltr">#A{brk.breakNumber}</span>
+                        {isKeyLvl && (
+                          <span className="mr-1.5 px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-normal">
+                            KL {brk.levelTouchCount ?? 0}×
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-xs">
+                        <span
+                          className={`font-semibold ${
+                            brk.direction === 'long' ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {brk.direction === 'long'
+                            ? isKeyLvl
+                              ? 'Long ↑ (Sup)'
+                              : 'Long ↑ (PDL)'
+                            : isKeyLvl
+                              ? 'Short ↓ (Res)'
+                              : 'Short ↓ (PDH)'}
+                        </span>
+                      </td>
+                      <td
+                        dir="ltr"
+                        className="px-3 py-2 text-[11px] font-mono-tabular text-slate-300 text-left whitespace-nowrap"
+                      >
+                        {formatTimestamp(brk.breakTimeMs, timezone)}
+                        {brk.recoveryTimeMs ? ` → ${formatTimestamp(brk.recoveryTimeMs, timezone)}` : ''}
+                      </td>
+                      <td dir="ltr" className="px-3 py-2 text-xs font-mono-tabular text-slate-200 text-left">
+                        {formatPrice(brk.brokenLevel)} / {formatPrice(brk.breakPrice)}
+                      </td>
+                      <td dir="ltr" className="px-3 py-2 text-[11px] font-mono-tabular text-center">
+                        {brk.volumePassed === undefined ? (
+                          <span className="text-slate-500">—</span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            <span className={brk.volumePassed ? 'text-emerald-400' : 'text-rose-400'}>
+                              V{brk.volumePassed ? '✓' : '×'}
+                            </span>
+                            <span className={brk.rsiPassed ? 'text-emerald-400' : 'text-rose-400'}>
+                              R{brk.rsiPassed ? '✓' : '×'}
+                            </span>
+                            <span className={brk.htfPassed ? 'text-emerald-400' : 'text-rose-400'}>
+                              H{brk.htfPassed ? '✓' : '×'}
+                            </span>
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-xs">
+                        <div className="space-y-0.5">
+                          <div className="text-[11px] text-slate-300">{BREAK_STATUS_LABELS[brk.status]}</div>
+                          {outcomeInfo && <div className={`text-[11px] ${outcomeInfo.cls}`}>{outcomeInfo.label}</div>}
+                        </div>
+                      </td>
+                      <td dir="ltr" className="px-3 py-2 text-[11px] font-mono-tabular text-slate-200 text-left">
+                        {brk.auxExecutionTimeMs && brk.auxExecutionPrice !== undefined ? (
+                          <div>
+                            <div className="text-cyan-300">
+                              {formatPrice(brk.auxExecutionPrice)} @ {formatTimestamp(brk.auxExecutionTimeMs, timezone)}
+                            </div>
+                            {brk.targetTradeId && (
+                              <div className="text-[10px] text-slate-400">{brk.targetTradeId}</div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-left">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onFocusBreakInPreview?.(brk)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-[#0b0f17] hover:border-sky-500 text-[11px] text-sky-300 cursor-pointer"
+                          >
+                            <Focus className="w-3 h-3" />
+                            <span>نمای نزدیک</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenBreakInMainChart?.(brk)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-[#0b0f17] hover:border-emerald-500 text-[11px] text-emerald-300 cursor-pointer"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>نمودار اصلی</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        ) : effectiveViewMode === 'cycles' && isFakeBreakout ? (
           <table className="w-full text-right border-collapse min-w-[920px]">
             <thead>
               <tr className="text-[11px] text-slate-400 bg-[#0b0f17]/80 border-b border-slate-800">
                 <th className="px-3 py-2.5 font-medium">شکست</th>
                 <th className="px-3 py-2.5 font-medium">جهت</th>
                 <th className="px-3 py-2.5 font-medium text-left">زمان شکست / پایان</th>
-                <th className="px-3 py-2.5 font-medium text-left">سطح روز قبل / قیمت</th>
+                <th className="px-3 py-2.5 font-medium text-left">سطح مرجع / قیمت</th>
                 <th className="px-3 py-2.5 font-medium text-left">عمق (ATR)</th>
                 <th className="px-3 py-2.5 font-medium text-center">فیلترها (V/R/H)</th>
                 <th className="px-3 py-2.5 font-medium">وضعیت چرخه</th>
@@ -424,6 +652,7 @@ export function StrategyCyclesTable({
                   const trade = brk.tradeId ? result.trades.find((t) => t.id === brk.tradeId) : undefined;
                   const focusId = trade?.cycleId ?? brk.id;
                   const isSelected = selectedCycleId === focusId || selectedCycleId === brk.id;
+                  const isKeyLvl = brk.levelSourceMode === 'key_price_levels';
                   return (
                     <React.Fragment key={brk.id}>
                       <tr
@@ -448,7 +677,13 @@ export function StrategyCyclesTable({
                               brk.direction === 'long' ? 'text-emerald-400' : 'text-rose-400'
                             }`}
                           >
-                            {brk.direction === 'long' ? 'Long ↑ (PDL)' : 'Short ↓ (PDH)'}
+                            {brk.direction === 'long'
+                              ? isKeyLvl
+                                ? 'Long ↑ (Sup)'
+                                : 'Long ↑ (PDL)'
+                              : isKeyLvl
+                                ? 'Short ↓ (Res)'
+                                : 'Short ↓ (PDH)'}
                           </span>
                         </td>
                         <td
@@ -460,6 +695,11 @@ export function StrategyCyclesTable({
                         </td>
                         <td dir="ltr" className="px-3 py-2 text-xs font-mono-tabular text-slate-200 text-left">
                           {formatPrice(brk.brokenLevel)} / {formatPrice(brk.breakPrice)}
+                          {isKeyLvl && (
+                            <span className="ml-1.5 px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">
+                              KL {brk.levelTouchCount ?? 0}×
+                            </span>
+                          )}
                         </td>
                         <td dir="ltr" className="px-3 py-2 text-xs font-mono-tabular text-slate-300 text-left">
                           {brk.breakDistanceAtr.toFixed(2)}× ({brk.breakDistancePct.toFixed(2)}%)
@@ -602,7 +842,29 @@ export function StrategyCyclesTable({
                                   </strong>
                                 </span>
                               )}
+                              {isKeyLvl && (
+                                <span>
+                                  سطح مهم ({brk.levelTouchCount ?? 0} برخورد · امتیاز{' '}
+                                  {(brk.levelImportanceScore ?? 0).toFixed(2)})
+                                </span>
+                              )}
                             </div>
+                            {trade?.auxExitDetails && (
+                              <div className="rounded-md border border-cyan-500/30 bg-cyan-950/20 px-3 py-2 text-[11px] text-cyan-200 flex flex-wrap items-center gap-3">
+                                <span className="font-semibold text-cyan-300">خروج با فیک بریک‌اوت کمکی:</span>
+                                <span dir="ltr" className="font-mono-tabular">
+                                  Aux TF: {trade.auxExitDetails.auxTimeframe} ·{' '}
+                                  {trade.auxExitDetails.auxSignalDirection.toUpperCase()} @{' '}
+                                  {formatPrice(trade.auxExitDetails.auxBrokenLevel)}
+                                </span>
+                                <span dir="ltr" className="font-mono-tabular">
+                                  بسته شدن سیگنال کمکی: {formatTimestamp(trade.auxExitDetails.auxSignalCloseTimeMs, timezone)} ({formatPrice(trade.auxExitDetails.auxSignalPrice)})
+                                </span>
+                                <span dir="ltr" className="font-mono-tabular">
+                                  اجرا (Next Open): {formatTimestamp(trade.auxExitDetails.auxExecutionTimeMs, timezone)} ({formatPrice(trade.auxExitDetails.auxExecutionPrice)})
+                                </span>
+                              </div>
+                            )}
                             {brk.rejectionReasons.length > 0 && (
                               <div className="text-[11px] text-amber-300 space-y-0.5">
                                 {brk.rejectionReasons.map((r, idx) => (
@@ -619,7 +881,7 @@ export function StrategyCyclesTable({
               )}
             </tbody>
           </table>
-        ) : viewMode === 'cycles' ? (
+        ) : effectiveViewMode === 'cycles' ? (
           <table className="w-full text-right border-collapse min-w-[820px]">
             <thead>
               <tr className="text-[11px] text-slate-400 bg-[#0b0f17]/80 border-b border-slate-800">
@@ -930,17 +1192,26 @@ export function StrategyCyclesTable({
                       {t.exitPrice !== undefined ? formatPrice(t.exitPrice) : '—'}
                     </td>
                     <td className="px-3 py-2 font-mono-tabular text-center">
-                      <span
-                        className={
-                          t.exitReason === 'tp'
-                            ? 'text-emerald-400 font-semibold'
-                            : t.exitReason === 'sl'
-                              ? 'text-rose-400 font-semibold'
-                              : 'text-amber-300'
-                        }
-                      >
-                        {TRADE_EXIT_LABELS[t.exitReason]}
-                      </span>
+                      <div className="inline-flex flex-col items-center">
+                        <span
+                          className={
+                            t.exitReason === 'tp'
+                              ? 'text-emerald-400 font-semibold'
+                              : t.exitReason === 'sl'
+                                ? 'text-rose-400 font-semibold'
+                                : t.exitReason === 'aux_fake_breakout'
+                                  ? 'text-cyan-300 font-semibold'
+                                  : 'text-amber-300'
+                          }
+                        >
+                          {TRADE_EXIT_LABELS[t.exitReason]}
+                        </span>
+                        {t.auxExitDetails && (
+                          <span dir="ltr" className="text-[10px] text-cyan-400/90">
+                            {t.auxExitDetails.auxTimeframe} · {t.auxExitDetails.auxSignalDirection}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td
                       dir="ltr"

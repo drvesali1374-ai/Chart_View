@@ -7,12 +7,14 @@ import {
   Layers,
   ListChecks,
   Maximize2,
+  Minimize2,
   Play,
   Sliders,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { formatPrice, formatTimestamp } from '../core/coordinates';
+import { validateAuxTimeframeCompatibility } from '../core/strategies/fakeBreakoutStrategy';
 import {
   backtestResultToOverlayDataset,
   executeRegisteredStrategy,
@@ -143,6 +145,11 @@ export function StrategyWorkspace({
   const [candlesLoading, setCandlesLoading] = useState(false);
   const [candlesError, setCandlesError] = useState<string | null>(null);
 
+  const [auxRawCandles, setAuxRawCandles] = useState<Candle[]>([]);
+  const [auxLoadedKey, setAuxLoadedKey] = useState<string>('');
+  const [auxCandlesLoading, setAuxCandlesLoading] = useState(false);
+  const [auxCandlesError, setAuxCandlesError] = useState<string | null>(null);
+
   const [rangeStartLocal, setRangeStartLocal] = useState('');
   const [rangeEndLocal, setRangeEndLocal] = useState('');
 
@@ -160,6 +167,7 @@ export function StrategyWorkspace({
   const [isRunning, setIsRunning] = useState(false);
   const [backtestResult, setBacktestResult] = useState<StrategyBacktestResult | null>(null);
   const [highlightedCycleId, setHighlightedCycleId] = useState<string | null>(null);
+  const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
   const [overlayVisibility, setOverlayVisibility] = useState<StrategyOverlayVisibility>({
     showTrends: true,
     showDecisionCandles: true,
@@ -168,6 +176,9 @@ export function StrategyWorkspace({
     showDailyLevels: true,
     showBreaks: true,
     showRecoveriesAndFilters: true,
+    showKeyLevels: true,
+    showAuxSignals: true,
+    showAuxExits: true,
   });
 
   const previewChartRef = useRef<TradingChartHandle | null>(null);
@@ -238,6 +249,71 @@ export function StrategyWorkspace({
     };
   }, [activeDataset?.id, activeDataset?.version, timeframe]);
 
+  // Load real auxiliary candles when Auxiliary Fake Breakout is enabled and auxTimeframe !== primary timeframe
+  const auxEnabled = selectedStrategyId === 'fake_breakout_v1' && Boolean(params.enableAuxExit);
+  const auxTimeframe = ((params.auxTimeframe as TimeframeId | undefined) ?? '15m') as TimeframeId;
+  const activePrimaryTf: TimeframeId = activeDataset
+    ? activeDataset.compatibleTimeframes.includes(timeframe)
+      ? timeframe
+      : activeDataset.baseTimeframe
+    : timeframe;
+
+  const auxCompatError = useMemo(() => {
+    if (!auxEnabled || !activeDataset) return null;
+    return validateAuxTimeframeCompatibility(activeDataset.baseTimeframe, auxTimeframe);
+  }, [auxEnabled, activeDataset, auxTimeframe]);
+
+  useEffect(() => {
+    if (!activeDataset || !auxEnabled || auxCompatError || auxTimeframe === activePrimaryTf) {
+      setAuxRawCandles([]);
+      setAuxLoadedKey('');
+      setAuxCandlesError(null);
+      setAuxCandlesLoading(false);
+      return;
+    }
+
+    const reqKey = `${activeDataset.id}:${auxTimeframe}:${activeDataset.version}`;
+    let cancelled = false;
+    setAuxCandlesLoading(true);
+    setAuxCandlesError(null);
+
+    fetchDatasetCandles({
+      datasetId: activeDataset.id,
+      timeframe: auxTimeframe,
+      order: 'asc',
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setAuxRawCandles(res.candles);
+        setAuxLoadedKey(reqKey);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setAuxCandlesError(err instanceof Error ? err.message : 'خطا در دریافت کندل‌های تایم‌فریم کمکی');
+        setAuxRawCandles([]);
+        setAuxLoadedKey('');
+      })
+      .finally(() => {
+        if (!cancelled) setAuxCandlesLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDataset?.id, activeDataset?.version, auxEnabled, auxCompatError, auxTimeframe, activePrimaryTf]);
+
+  // Escape exits embedded chart fullscreen cleanly
+  useEffect(() => {
+    if (!isPreviewFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPreviewFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPreviewFullscreen]);
+
   const handleApplyRangePreset = useCallback(
     (preset: 'all' | '7d' | '30d' | '90d') => {
       if (rawCandles.length === 0) return;
@@ -267,13 +343,35 @@ export function StrategyWorkspace({
     });
   }, [rawCandles, rangeStartLocal, rangeEndLocal]);
 
-  const validation = useMemo(
-    () => strategyDef.validateParams(params),
-    [strategyDef, params]
-  );
+  const slicedAuxCandles = useMemo(() => {
+    if (!auxEnabled || slicedCandles.length === 0) return undefined;
+    if (auxTimeframe === activePrimaryTf) return slicedCandles;
+    if (!activeDataset) return undefined;
+    const expectedKey = `${activeDataset.id}:${auxTimeframe}:${activeDataset.version}`;
+    if (auxLoadedKey !== expectedKey || auxRawCandles.length === 0) return undefined;
+    const minOpen = slicedCandles[0].openTime;
+    const maxClose = slicedCandles[slicedCandles.length - 1].closeTime;
+    return auxRawCandles.filter((c) => c.openTime >= minOpen && c.openTime <= maxClose);
+  }, [
+    auxEnabled,
+    auxTimeframe,
+    activePrimaryTf,
+    activeDataset,
+    auxLoadedKey,
+    auxRawCandles,
+    slicedCandles,
+  ]);
+
+  const validation = useMemo(() => {
+    const base = strategyDef.validateParams(params);
+    const merged = [...base.errors];
+    if (auxCompatError) merged.push(auxCompatError);
+    if (auxCandlesError) merged.push(auxCandlesError);
+    return { valid: merged.length === 0, errors: merged };
+  }, [strategyDef, params, auxCompatError, auxCandlesError]);
 
   const runWithParams = useCallback(
-    (nextParams: Record<string, unknown>, nextAccount: BacktestAccountConfig) => {
+    async (nextParams: Record<string, unknown>, nextAccount: BacktestAccountConfig) => {
       if (!activeDataset || slicedCandles.length === 0) return;
       const v = strategyDef.validateParams(nextParams);
       if (!v.valid) return;
@@ -281,6 +379,42 @@ export function StrategyWorkspace({
       const activeTf = activeDataset.compatibleTimeframes.includes(timeframe)
         ? timeframe
         : activeDataset.baseTimeframe;
+
+      let resolvedAuxCandles: Candle[] | undefined;
+      if (strategyDef.id === 'fake_breakout_v1' && Boolean(nextParams.enableAuxExit)) {
+        const nextAuxTf = ((nextParams.auxTimeframe as TimeframeId | undefined) ?? '15m') as TimeframeId;
+        const compatErr = validateAuxTimeframeCompatibility(activeDataset.baseTimeframe, nextAuxTf);
+        if (compatErr) return;
+
+        if (nextAuxTf === activeTf) {
+          resolvedAuxCandles = slicedCandles;
+        } else {
+          const expectedKey = `${activeDataset.id}:${nextAuxTf}:${activeDataset.version}`;
+          const minOpen = slicedCandles[0].openTime;
+          const maxClose = slicedCandles[slicedCandles.length - 1].closeTime;
+          if (auxLoadedKey === expectedKey && auxRawCandles.length > 0) {
+            resolvedAuxCandles = auxRawCandles.filter(
+              (c) => c.openTime >= minOpen && c.openTime <= maxClose
+            );
+          } else {
+            setAuxCandlesLoading(true);
+            try {
+              const fetched = await fetchDatasetCandles({
+                datasetId: activeDataset.id,
+                timeframe: nextAuxTf,
+                order: 'asc',
+              });
+              setAuxRawCandles(fetched.candles);
+              setAuxLoadedKey(expectedKey);
+              resolvedAuxCandles = fetched.candles.filter(
+                (c) => c.openTime >= minOpen && c.openTime <= maxClose
+              );
+            } finally {
+              setAuxCandlesLoading(false);
+            }
+          }
+        }
+      }
 
       setIsRunning(true);
       try {
@@ -292,6 +426,7 @@ export function StrategyWorkspace({
           marketType: activeDataset.marketType ?? 'spot',
           timeframe: activeTf,
           candles: slicedCandles,
+          auxCandles: resolvedAuxCandles,
           params: nextParams,
           account: nextAccount,
         });
@@ -307,6 +442,9 @@ export function StrategyWorkspace({
           showDailyLevels: overlayVisibility.showDailyLevels ?? true,
           showBreaks: overlayVisibility.showBreaks ?? true,
           showRecoveriesAndFilters: overlayVisibility.showRecoveriesAndFilters ?? true,
+          showKeyLevels: overlayVisibility.showKeyLevels ?? true,
+          showAuxSignals: overlayVisibility.showAuxSignals ?? true,
+          showAuxExits: overlayVisibility.showAuxExits ?? true,
         });
         onSyncOverlay({
           datasetId: activeDataset.id,
@@ -317,11 +455,20 @@ export function StrategyWorkspace({
         setIsRunning(false);
       }
     },
-    [activeDataset, slicedCandles, strategyDef, timeframe, overlayVisibility, onSyncOverlay]
+    [
+      activeDataset,
+      slicedCandles,
+      strategyDef,
+      timeframe,
+      overlayVisibility,
+      onSyncOverlay,
+      auxLoadedKey,
+      auxRawCandles,
+    ]
   );
 
   const handleRunBacktest = useCallback(() => {
-    runWithParams(params, account);
+    void runWithParams(params, account);
   }, [runWithParams, params, account]);
 
   const previewOverlays = useMemo(() => {
@@ -337,6 +484,9 @@ export function StrategyWorkspace({
         showDailyLevels: overlayVisibility.showDailyLevels ?? true,
         showBreaks: overlayVisibility.showBreaks ?? true,
         showRecoveriesAndFilters: overlayVisibility.showRecoveriesAndFilters ?? true,
+        showKeyLevels: overlayVisibility.showKeyLevels ?? true,
+        showAuxSignals: overlayVisibility.showAuxSignals ?? true,
+        showAuxExits: overlayVisibility.showAuxExits ?? true,
       }),
     ];
   }, [backtestResult, highlightedCycleId, overlayVisibility]);
@@ -366,11 +516,13 @@ export function StrategyWorkspace({
     const now = Date.now();
     const label =
       backtestResult.strategyId === 'fake_breakout_v1'
-        ? `${backtestResult.symbol} ${backtestResult.timeframe} · ${String(
-            backtestResult.params.breakDetectionMethod ?? 'Wick'
-          )} · ATR${String(backtestResult.params.breakAtrMultiplierLong ?? 0.2)}/${String(
-            backtestResult.params.breakAtrMultiplierShort ?? 0.2
-          )}`
+        ? `${backtestResult.symbol} ${backtestResult.timeframe} · ${
+            backtestResult.params.levelSourceMode === 'key_price_levels' ? 'KeyLvl' : 'PDHL'
+          } · ${String(backtestResult.params.breakDetectionMethod ?? 'Wick')}${
+            backtestResult.params.enableAuxExit
+              ? ` + Aux(${String(backtestResult.params.auxTimeframe ?? '15m')})`
+              : ''
+          }`
         : `${backtestResult.symbol} ${backtestResult.timeframe} · M${String(
             backtestResult.params.tpPercentM ?? ''
           )}/K${String(backtestResult.params.slPercentK ?? '')} · N${String(
@@ -525,10 +677,11 @@ export function StrategyWorkspace({
         }}
         onDeletePreset={handleDeletePreset}
         validationErrors={validation.errors}
-        isRunning={isRunning || candlesLoading}
+        isRunning={isRunning || candlesLoading || auxCandlesLoading}
         hasResult={Boolean(backtestResult)}
         onRunBacktest={handleRunBacktest}
         onPinRun={handlePinRun}
+        onGoToDataManager={onGoToDataManager}
       />
 
       {/* Main Analytical Workspace */}
@@ -617,19 +770,21 @@ export function StrategyWorkspace({
               marketType={activeDataset?.marketType ?? 'spot'}
               timeframe={timeframe}
               candles={slicedCandles}
+              auxCandles={slicedAuxCandles}
+              auxDataError={auxCompatError ?? auxCandlesError}
               baseParams={params}
               account={account}
               currentResult={backtestResult}
               pinnedRuns={pinnedRuns}
               onApplyParams={(nextParams) => {
                 setParams(nextParams);
-                runWithParams(nextParams, account);
+                void runWithParams(nextParams, account);
                 setActiveTab('overview');
               }}
               onLoadPinnedRun={(run) => {
                 setParams({ ...strategyDef.defaultParams, ...run.params });
                 setAccount({ ...DEFAULT_ACCOUNT_CONFIG, ...run.account });
-                runWithParams({ ...strategyDef.defaultParams, ...run.params }, run.account);
+                void runWithParams({ ...strategyDef.defaultParams, ...run.params }, run.account);
                 setActiveTab('overview');
               }}
               onDeletePinnedRun={handleDeletePinnedRun}
@@ -689,14 +844,19 @@ export function StrategyWorkspace({
                       {
                         label: 'شکست‌های معنادار',
                         value: `${s.fakeBreakoutStats.totalMeaningfulBreaks}`,
-                        sub: `${s.fakeBreakoutStats.longBreaks} Long · ${s.fakeBreakoutStats.shortBreaks} Short`,
+                        sub:
+                          s.fakeBreakoutStats.levelSourceMode === 'key_price_levels'
+                            ? `سطوح مهم: ${s.fakeBreakoutStats.keyLevelsDetectedCount ?? 0} · L${s.fakeBreakoutStats.longBreaks}/S${s.fakeBreakoutStats.shortBreaks}`
+                            : `${s.fakeBreakoutStats.longBreaks} Long · ${s.fakeBreakoutStats.shortBreaks} Short`,
                         tone: 'text-slate-100',
                       },
                       {
-                        label: 'سیگنال‌های تاییدشده',
+                        label: s.fakeBreakoutStats.auxEnabled ? 'سیگنال و خروج کمکی' : 'سیگنال‌های تاییدشده',
                         value: `${s.fakeBreakoutStats.signalsGenerated}`,
-                        sub: `تبدیل ${s.fakeBreakoutStats.signalConversionRate.toFixed(1)}% · رد ${s.fakeBreakoutStats.rejectedByFilters}`,
-                        tone: 'text-amber-300',
+                        sub: s.fakeBreakoutStats.auxEnabled
+                          ? `خروج کمکی: ${s.fakeBreakoutStats.auxExitsTriggered ?? 0} · تبدیل ${s.fakeBreakoutStats.signalConversionRate.toFixed(1)}%`
+                          : `تبدیل ${s.fakeBreakoutStats.signalConversionRate.toFixed(1)}% · رد ${s.fakeBreakoutStats.rejectedByFilters}`,
+                        tone: s.fakeBreakoutStats.auxEnabled ? 'text-cyan-300' : 'text-amber-300',
                       },
                     ]
                   : [
@@ -751,8 +911,15 @@ export function StrategyWorkspace({
               </div>
 
               {/* Embedded Interactive Strategy Chart */}
-              <div className="rounded-xl border border-slate-800 bg-[#0e1420] overflow-hidden flex flex-col">
-                <div className="px-3 py-2 border-b border-slate-800 bg-[#111827] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div
+                data-testid="strategy-embedded-chart-container"
+                className={
+                  isPreviewFullscreen
+                    ? 'fixed inset-0 z-50 !m-0 bg-[#0b0f17] flex flex-col overflow-hidden'
+                    : 'rounded-xl border border-slate-800 bg-[#0e1420] overflow-hidden flex flex-col'
+                }
+              >
+                <div className="px-3 py-2 border-b border-slate-800 bg-[#111827] flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
                       <Layers className="w-3.5 h-3.5 text-sky-400" />
@@ -762,10 +929,13 @@ export function StrategyWorkspace({
                       {(backtestResult.strategyId === 'fake_breakout_v1'
                         ? ([
                             { key: 'showDailyLevels', label: 'سطوح روز قبل' },
+                            { key: 'showKeyLevels', label: 'سطوح مهم' },
                             { key: 'showBreaks', label: 'شکست‌ها' },
                             { key: 'showRecoveriesAndFilters', label: 'بازیابی و فیلتر' },
                             { key: 'showPositions', label: 'ورود/خروج' },
                             { key: 'showTpSl', label: 'ناحیه TP/SL' },
+                            { key: 'showAuxSignals', label: 'سیگنال کمکی' },
+                            { key: 'showAuxExits', label: 'خروج کمکی' },
                           ] as const)
                         : ([
                             { key: 'showTrends', label: 'روندها' },
@@ -826,16 +996,34 @@ export function StrategyWorkspace({
                     </button>
                     <button
                       type="button"
-                      aria-label="نمایش کل بازه"
-                      onClick={() => previewChartRef.current?.fitAll()}
-                      className="p-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer"
+                      data-testid="strategy-chart-fullscreen-btn"
+                      aria-label={isPreviewFullscreen ? 'خروج از تمام‌صفحه' : 'نمایش تمام‌صفحه نمودار'}
+                      onClick={() => setIsPreviewFullscreen((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-1.5 py-1 rounded text-[11px] cursor-pointer transition-colors ${
+                        isPreviewFullscreen
+                          ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                          : 'text-slate-300 hover:bg-slate-800'
+                      }`}
                     >
-                      <Maximize2 className="w-3.5 h-3.5" />
+                      {isPreviewFullscreen ? (
+                        <Minimize2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {isPreviewFullscreen ? 'خروج' : 'تمام‌صفحه'}
+                      </span>
                     </button>
                   </div>
                 </div>
 
-                <div className="relative h-[460px] w-full bg-[#0b0f17]">
+                <div
+                  className={
+                    isPreviewFullscreen
+                      ? 'relative flex-1 min-h-0 w-full bg-[#0b0f17]'
+                      : 'relative h-[460px] w-full bg-[#0b0f17]'
+                  }
+                >
                   {activeBar && (
                     <div
                       dir="ltr"

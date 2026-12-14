@@ -10,6 +10,7 @@ import {
   computeCrosshairPosition,
   getVisibleCandleRange,
   hitTestDrawing,
+  jumpToLatestViewport,
   normalizeDrawingStyle,
   priceToY,
   timeToBarIndex,
@@ -295,4 +296,25 @@ test('100,000+ candle operations stay fast (< 50ms)', () => {
   assert.equal(barIdx, 54_321);
   assert.ok(bounds.maxPrice > bounds.minPrice);
   assert.ok(elapsed < 50, `Expected <50ms, took ${elapsed.toFixed(2)}ms`);
+});
+
+test('jumpToLatestViewport centers latest candle horizontally without resetting manual autoScale=false bounds', () => {
+  const manualVp: ChartViewport = {
+    width: 1200,
+    height: 700,
+    priceAxisWidth: 78,
+    timeAxisHeight: 30,
+    barSpacing: 12,
+    rightOffsetBar: 20,
+    autoScale: false,
+    minPrice: 41234.5,
+    maxPrice: 45678.9,
+  };
+
+  const candles = make5mSeries(Date.UTC(2026, 0, 1, 0, 0, 0), 250);
+  const jumped = jumpToLatestViewport(candles, manualVp);
+  assert.equal(jumped.autoScale, false);
+  assert.equal(jumped.minPrice, 41234.5);
+  assert.equal(jumped.maxPrice, 45678.9);
+  assert.ok(jumped.rightOffsetBar > 249);
 });

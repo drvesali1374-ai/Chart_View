@@ -63,6 +63,7 @@ export async function runParameterSweepAsync(input: {
   marketType: MarketType;
   timeframe: TimeframeId;
   candles: Candle[];
+  auxCandles?: Candle[];
   baseParams: Record<string, unknown>;
   account: BacktestAccountConfig;
   param1Key: string;
@@ -114,6 +115,7 @@ export async function runParameterSweepAsync(input: {
       marketType: input.marketType,
       timeframe: input.timeframe,
       candles: input.candles,
+      auxCandles: input.auxCandles,
       params,
       account: input.account,
     });
@@ -148,6 +150,7 @@ export function runWalkForwardStability(input: {
   marketType: MarketType;
   timeframe: TimeframeId;
   candles: Candle[];
+  auxCandles?: Candle[];
   params: Record<string, unknown>;
   account: BacktestAccountConfig;
   segmentsCount?: number;
@@ -164,6 +167,12 @@ export function runWalkForwardStability(input: {
     const slice = input.candles.slice(startIdx, endIdx);
     if (slice.length === 0) continue;
 
+    const sliceStart = slice[0].openTime;
+    const sliceEnd = slice[slice.length - 1].closeTime;
+    const auxSlice = input.auxCandles
+      ? input.auxCandles.filter((c) => c.openTime >= sliceStart && c.closeTime <= sliceEnd)
+      : undefined;
+
     const bt = executeRegisteredStrategy({
       strategyId: input.strategyId,
       datasetId: input.datasetId,
@@ -172,6 +181,7 @@ export function runWalkForwardStability(input: {
       marketType: input.marketType,
       timeframe: input.timeframe,
       candles: slice,
+      auxCandles: auxSlice,
       params: input.params,
       account: input.account,
     });
@@ -179,8 +189,8 @@ export function runWalkForwardStability(input: {
     windows.push({
       windowIndex: i + 1,
       label: `بازه ${i + 1} از ${count}`,
-      startTimeMs: slice[0].openTime,
-      endTimeMs: slice[slice.length - 1].closeTime,
+      startTimeMs: sliceStart,
+      endTimeMs: sliceEnd,
       candlesCount: slice.length,
       summary: bt.summary,
     });

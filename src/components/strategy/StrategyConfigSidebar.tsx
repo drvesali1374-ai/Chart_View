@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   BookmarkPlus,
   ChevronDown,
   ChevronUp,
@@ -54,6 +55,7 @@ interface StrategyConfigSidebarProps {
   hasResult: boolean;
   onRunBacktest: () => void;
   onPinRun: () => void;
+  onGoToDataManager?: () => void;
 }
 
 export function StrategyConfigSidebar({
@@ -84,6 +86,7 @@ export function StrategyConfigSidebar({
   hasResult,
   onRunBacktest,
   onPinRun,
+  onGoToDataManager,
 }: StrategyConfigSidebarProps) {
   const [showAccountSection, setShowAccountSection] = useState(true);
   const [presetName, setPresetName] = useState('');
@@ -97,7 +100,8 @@ export function StrategyConfigSidebar({
     group: StrategyParamGroup;
     title: string;
   }> = [
-    { group: 'indicators', title: 'اندیکاتورها و سطوح روزانه (UTC+3:30)' },
+    { group: 'key_levels', title: 'منبع سطح مرجع و سطوح مهم قیمتی' },
+    { group: 'indicators', title: 'اندیکاتورها و بازه بررسی' },
     { group: 'breakout', title: 'منطق شکست معنادار و چرخه بازیابی' },
     { group: 'filters', title: 'فیلترهای تایید سیگنال (حجم / RSI / HTF)' },
     { group: 'trend', title: 'شناسایی روند' },
@@ -109,6 +113,7 @@ export function StrategyConfigSidebar({
           ? 'مدیریت حجم پوزیشن'
           : 'ضریب حجم پوزیشن‌ها (P1/P2/P3)',
     },
+    { group: 'aux_breakout', title: 'فیک بریک‌اوت کمکی (مدیریت خروج)' },
   ];
 
   const handleSavePresetClick = async () => {
@@ -285,6 +290,13 @@ export function StrategyConfigSidebar({
                   {fields.map((field) => {
                     const value = params[field.key];
                     if (field.type === 'select') {
+                      const isAuxTfField = field.key === 'auxTimeframe';
+                      const auxTfIncompatible =
+                        isAuxTfField &&
+                        selectedDataset !== null &&
+                        !selectedDataset.compatibleTimeframes.includes(
+                          String(value ?? '') as TimeframeId
+                        );
                       return (
                         <div key={field.key} className="space-y-1">
                           <label
@@ -298,14 +310,45 @@ export function StrategyConfigSidebar({
                             id={`param-${field.key}`}
                             value={String(value ?? '')}
                             onChange={(e) => onChangeParam(field.key, e.target.value)}
-                            className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                            className={`w-full rounded-lg border px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none ${
+                              auxTfIncompatible
+                                ? 'border-rose-500/60 bg-rose-950/20 focus:border-rose-400'
+                                : 'border-slate-700 bg-[#0b0f17] focus:border-sky-500'
+                            }`}
                           >
-                            {field.options?.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
+                            {field.options?.map((opt) => {
+                              const incompat =
+                                isAuxTfField &&
+                                selectedDataset !== null &&
+                                !selectedDataset.compatibleTimeframes.includes(
+                                  opt.value as TimeframeId
+                                );
+                              return (
+                                <option key={opt.value} value={opt.value}>
+                                  {incompat ? `${opt.label} (ناسازگار با پایه ${selectedDataset.baseTimeframe})` : opt.label}
+                                </option>
+                              );
+                            })}
                           </select>
+                          {auxTfIncompatible && selectedDataset && (
+                            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 space-y-1.5 text-[10.5px] text-amber-200">
+                              <div className="flex items-start gap-1.5">
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-300" />
+                                <span>
+                                  تایم‌فریم کمکی ({String(value)}) کوچک‌تر از داده پایه ({selectedDataset.baseTimeframe}) است و کندل مصنوعی ساخته نمی‌شود.
+                                </span>
+                              </div>
+                              {onGoToDataManager && (
+                                <button
+                                  type="button"
+                                  onClick={onGoToDataManager}
+                                  className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-medium cursor-pointer"
+                                >
+                                  دریافت داده پایه {String(value)} از صرافی
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     }

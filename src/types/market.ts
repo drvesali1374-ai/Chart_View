@@ -189,12 +189,16 @@ export interface DrawingObject {
  * timeframe and emit immutable domain events rendered cleanly across all timeframes.
  */
 export type SignalDirection = 'long' | 'short';
+export type LevelSourceMode = 'prev_day_hl' | 'key_price_levels';
+export type AuxExitPolicy = 'opposite_only' | 'any_signal' | 'opposite_or_in_profit_any';
+
 export type PositionStatus =
   | 'pending'
   | 'open'
   | 'closed_tp'
   | 'closed_sl'
   | 'closed_reversed'
+  | 'closed_aux'
   | 'closed_manual';
 
 export interface StrategySignal {
@@ -253,6 +257,46 @@ export interface StrategyDailyLevelSegment {
   prevDayClose: number | null;
 }
 
+export interface StrategyKeyLevelSegment {
+  id: string;
+  role: 'support' | 'resistance' | 'mixed';
+  price: number;
+  minPrice: number;
+  maxPrice: number;
+  startTimeMs: number;
+  endTimeMs: number;
+  touchCount: number;
+  supportTouches: number;
+  resistanceTouches: number;
+  importanceScore: number;
+  windowStartTimeMs: number;
+  windowEndTimeMs: number;
+  brokenAtLeastOnce?: boolean;
+}
+
+export type AuxSignalOutcome =
+  | 'triggered_exit'
+  | 'ignored_no_open_trade'
+  | 'ignored_policy_mismatch'
+  | 'ignored_already_closed'
+  | 'unfilled_insufficient_data';
+
+export interface StrategyAuxSignalOverlay {
+  id: string;
+  breakId: string;
+  direction: SignalDirection;
+  timeframe: TimeframeId;
+  signalOpenTimeMs: number;
+  signalCloseTimeMs: number;
+  signalPrice: number;
+  brokenLevel: number;
+  levelSourceMode: LevelSourceMode;
+  outcome: AuxSignalOutcome;
+  executionTimeMs?: number;
+  executionPrice?: number;
+  tradeId?: string;
+}
+
 export type BreakLifecycleStatus =
   | 'waiting_expired'
   | 'replaced_opposite'
@@ -282,6 +326,10 @@ export interface StrategyBreakEventOverlay {
   htfPassed?: boolean;
   rsiValue?: number | null;
   volumeRatio?: number | null;
+  role?: 'primary' | 'auxiliary';
+  levelSourceMode?: LevelSourceMode;
+  levelTouchCount?: number;
+  levelImportanceScore?: number;
 }
 
 export interface TradePositionEvent {
@@ -304,7 +352,12 @@ export interface TradePositionEvent {
   qty?: number;
   cycleId?: string;
   positionNumber?: 1 | 2 | 3;
-  exitReason?: 'tp' | 'sl' | 'reversed_by_cycle' | 'open';
+  exitReason?: 'tp' | 'sl' | 'reversed_by_cycle' | 'aux_fake_breakout' | 'open';
+  auxExitTimeMs?: number;
+  auxSignalCloseTimeMs?: number;
+  auxSignalPrice?: number;
+  auxTimeframe?: TimeframeId;
+  auxSignalDirection?: SignalDirection;
 }
 
 export interface StrategyOverlayVisibility {
@@ -313,8 +366,11 @@ export interface StrategyOverlayVisibility {
   showPositions: boolean;
   showTpSl: boolean;
   showDailyLevels?: boolean;
+  showKeyLevels?: boolean;
   showBreaks?: boolean;
   showRecoveriesAndFilters?: boolean;
+  showAuxSignals?: boolean;
+  showAuxExits?: boolean;
 }
 
 export interface StrategyOverlayDataset {
@@ -327,7 +383,9 @@ export interface StrategyOverlayDataset {
   trends?: StrategyTrendOverlay[];
   decisionCandles?: StrategyDecisionMarker[];
   dailyLevels?: StrategyDailyLevelSegment[];
+  keyLevels?: StrategyKeyLevelSegment[];
   breakEvents?: StrategyBreakEventOverlay[];
+  auxSignals?: StrategyAuxSignalOverlay[];
   signals: StrategySignal[];
   trades: TradePositionEvent[];
 }

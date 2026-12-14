@@ -22,6 +22,17 @@ function fmtPf(pf: number): string {
   return pf.toFixed(2);
 }
 
+const LEVEL_SOURCE_LABELS: Record<string, string> = {
+  prev_day_hl: 'سقف و کف روز قبل (UTC+3:30)',
+  key_price_levels: 'سطوح مهم قیمتی (Key Levels)',
+};
+
+const AUX_POLICY_LABELS: Record<string, string> = {
+  opposite_only: 'فقط سیگنال مخالف جهت معامله',
+  any_signal: 'هر سیگنال معتبر کمکی',
+  opposite_or_in_profit_any: 'مخالف همه‌وقت / هم‌جهت در سود',
+};
+
 function BucketRow({ bucket }: { bucket: BucketPerformanceStats }) {
   return (
     <tr className="border-t border-slate-800/70 hover:bg-slate-800/30">
@@ -101,16 +112,31 @@ export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
         {fb ? (
           <div className="rounded-xl border border-slate-800 bg-[#0e1420] overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-800 bg-[#111827] text-xs font-semibold text-slate-200">
-              قیف شکست، بازیابی و فیلترهای Fake Breakout
+              {fb.levelSourceMode === 'key_price_levels'
+                ? 'قیف شکست، بازیابی و سطوح مهم قیمتی (Fake Breakout)'
+                : 'قیف شکست، بازیابی و فیلترهای Fake Breakout'}
             </div>
             <div className="divide-y divide-slate-800/70 text-xs">
               {[
                 {
-                  label: 'کل شکست‌های معنادار سطوح روز قبل',
+                  label:
+                    fb.levelSourceMode === 'key_price_levels'
+                      ? 'کل شکست‌های معنادار سطوح مهم قیمتی'
+                      : 'کل شکست‌های معنادار سطوح روز قبل',
                   val: `${fb.totalMeaningfulBreaks} (${fb.longBreaks} کف/Long · ${fb.shortBreaks} سقف/Short)`,
                   cls: 'text-slate-100 font-semibold',
                   ltr: false,
                 },
+                ...(fb.levelSourceMode === 'key_price_levels'
+                  ? [
+                      {
+                        label: 'سطوح مهم شناسایی‌شده / میانگین برخورد',
+                        val: `${fb.keyLevelsDetectedCount ?? 0} سطح · ${(fb.avgKeyLevelTouches ?? 0).toFixed(1)}×`,
+                        cls: 'text-amber-300 font-semibold',
+                        ltr: false,
+                      },
+                    ]
+                  : []),
                 {
                   label: 'شکست‌های بازیابی‌شده به داخل سطح',
                   val: `${fb.recoveredCount} (${fb.recoveryRate.toFixed(1)}%)`,
@@ -154,8 +180,12 @@ export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
                   ltr: false,
                 },
                 {
-                  label: 'نتیجه معاملات (TP / SL / معکوس / باز)',
-                  val: `TP: ${fb.tpCount} · SL: ${fb.slCount} · REV: ${fb.reversedCount} · OPEN: ${fb.openCount}`,
+                  label: fb.auxEnabled
+                    ? 'نتیجه معاملات (TP / SL / معکوس / کمکی / باز)'
+                    : 'نتیجه معاملات (TP / SL / معکوس / باز)',
+                  val: fb.auxEnabled
+                    ? `TP: ${fb.tpCount} · SL: ${fb.slCount} · REV: ${fb.reversedCount} · AUX: ${fb.auxExitCount ?? 0} · OPEN: ${fb.openCount}`
+                    : `TP: ${fb.tpCount} · SL: ${fb.slCount} · REV: ${fb.reversedCount} · OPEN: ${fb.openCount}`,
                   cls: 'text-slate-200',
                   ltr: true,
                 },
@@ -172,8 +202,8 @@ export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
                   ltr: true,
                 },
                 {
-                  label: 'پیکربندی فعال تشخیص',
-                  val: `${fb.detectionMethod} · ${fb.htfSource} · ${fb.lifecycleEnabled ? 'Lifecycle' : 'Legacy'}`,
+                  label: 'منبع سطح و پیکربندی تشخیص',
+                  val: `${fb.levelSourceMode === 'key_price_levels' ? 'KeyLevels' : 'PrevDayHL'} · ${fb.detectionMethod} · ${fb.htfSource} · ${fb.lifecycleEnabled ? 'Lifecycle' : 'Legacy'}`,
                   cls: 'text-sky-300',
                   ltr: true,
                 },
@@ -218,6 +248,75 @@ export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
           </div>
         )}
       </div>
+
+      {fb && fb.auxEnabled && (
+        <div className="rounded-xl border border-cyan-500/35 bg-[#0e1420] overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-cyan-500/25 bg-cyan-950/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-cyan-200">
+              تحلیل فیک بریک‌اوت کمکی (مدیریت خروج)
+            </span>
+            <span dir="ltr" className="font-mono-tabular text-[11px] text-cyan-300">
+              TF: {fb.auxTimeframe ?? '—'} ·{' '}
+              {LEVEL_SOURCE_LABELS[fb.auxLevelSourceMode ?? 'prev_day_hl']}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x md:divide-x-reverse divide-slate-800/70 text-xs">
+            <div className="divide-y divide-slate-800/70">
+              {[
+                {
+                  label: 'قانون خروج کمکی فعال',
+                  val: AUX_POLICY_LABELS[fb.auxExitPolicy ?? 'opposite_only'] ?? String(fb.auxExitPolicy ?? ''),
+                  cls: 'text-cyan-200 font-medium',
+                  ltr: false,
+                },
+                {
+                  label: 'کل شکست‌ها / سیگنال‌های کمکی',
+                  val: `${fb.auxBreaksTotal ?? 0} شکست · ${fb.auxSignalsTotal ?? 0} سیگنال`,
+                  cls: 'text-slate-100 font-semibold',
+                  ltr: false,
+                },
+                {
+                  label: 'خروج‌های کمکی اجراشده (بستن معامله باز)',
+                  val: `${fb.auxExitsTriggered ?? 0} معامله`,
+                  cls: 'text-cyan-300 font-semibold',
+                  ltr: false,
+                },
+              ].map((row) => (
+                <div key={row.label} className="px-4 py-2 flex items-center justify-between gap-2">
+                  <span className="text-slate-400">{row.label}</span>
+                  <span dir={row.ltr ? 'ltr' : 'rtl'} className={`font-mono-tabular ${row.cls}`}>
+                    {row.val}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="divide-y divide-slate-800/70">
+              {[
+                {
+                  label: 'سیگنال کمکی بدون معامله باز',
+                  val: `${fb.auxSignalsIgnoredNoOpenTrade ?? 0}`,
+                  cls: 'text-slate-300',
+                },
+                {
+                  label: 'ردشده به دلیل مغایرت قانون جهت/سود',
+                  val: `${fb.auxSignalsIgnoredPolicyMismatch ?? 0}`,
+                  cls: 'text-amber-300',
+                },
+                {
+                  label: 'بسته‌شده قبلی با TP/SL · نبود کندل واقعی بعدی',
+                  val: `${fb.auxSignalsIgnoredAlreadyClosed ?? 0} قبلی · ${fb.auxUnfilledInsufficientData ?? 0} نبود کندل`,
+                  cls: (fb.auxUnfilledInsufficientData ?? 0) > 0 ? 'text-rose-300' : 'text-slate-300',
+                },
+              ].map((row) => (
+                <div key={row.label} className="px-4 py-2 flex items-center justify-between gap-2">
+                  <span className="text-slate-400">{row.label}</span>
+                  <span className={`font-mono-tabular ${row.cls}`}>{row.val}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Section 3: Breakdown Table */}
       <div className="rounded-xl border border-slate-800 bg-[#0e1420] overflow-x-auto">

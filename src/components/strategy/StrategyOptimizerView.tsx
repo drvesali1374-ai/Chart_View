@@ -26,6 +26,8 @@ interface StrategyOptimizerViewProps {
   marketType: MarketType;
   timeframe: TimeframeId;
   candles: Candle[];
+  auxCandles?: Candle[];
+  auxDataError?: string | null;
   baseParams: Record<string, unknown>;
   account: BacktestAccountConfig;
   currentResult: StrategyBacktestResult | null;
@@ -67,6 +69,17 @@ const DEFAULT_RANGES: Record<string, { min: number; max: number; step: number }>
   shortFixedTp: { min: 2, max: 12, step: 2 },
   shortFixedSl: { min: 2, max: 10, step: 2 },
   positionSizePct: { min: 10, max: 50, step: 10 },
+  // Key Price Levels
+  keyLevelLookbackBars: { min: 40, max: 200, step: 40 },
+  keyLevelMinTouches: { min: 2, max: 5, step: 1 },
+  keyLevelClusterTolerancePct: { min: 0.1, max: 0.8, step: 0.15 },
+  keyLevelMaxCount: { min: 2, max: 8, step: 2 },
+  // Auxiliary Fake Breakout
+  auxAtrPeriod: { min: 7, max: 21, step: 7 },
+  auxRsiPeriod: { min: 7, max: 21, step: 7 },
+  auxLookback: { min: 15, max: 60, step: 15 },
+  auxBreakAtrMultiplierLong: { min: 0.1, max: 0.6, step: 0.1 },
+  auxBreakAtrMultiplierShort: { min: 0.1, max: 0.6, step: 0.1 },
 };
 
 const OBJECTIVE_LABELS: Record<OptimizationMetricKey, string> = {
@@ -86,6 +99,8 @@ export function StrategyOptimizerView({
   marketType,
   timeframe,
   candles,
+  auxCandles,
+  auxDataError = null,
   baseParams,
   account,
   currentResult,
@@ -174,7 +189,7 @@ export function StrategyOptimizerView({
   };
 
   const handleRunSweep = async () => {
-    if (candles.length === 0 || sweeping) return;
+    if (candles.length === 0 || sweeping || auxDataError) return;
     const p1Vals = buildNumericSweepRange(p1Min, p1Max, p1Step, 10);
     const p2Vals =
       useParam2 && param2Key !== param1Key
@@ -195,6 +210,7 @@ export function StrategyOptimizerView({
         marketType,
         timeframe,
         candles,
+        auxCandles,
         baseParams,
         account,
         param1Key,
@@ -213,7 +229,7 @@ export function StrategyOptimizerView({
   };
 
   const handleRunWalkForward = () => {
-    if (candles.length === 0) return;
+    if (candles.length === 0 || auxDataError) return;
     const windows = runWalkForwardStability({
       strategyId: strategyDef.id,
       datasetId,
@@ -222,6 +238,7 @@ export function StrategyOptimizerView({
       marketType,
       timeframe,
       candles,
+      auxCandles,
       params: baseParams,
       account,
       segmentsCount: wfSegments,
@@ -288,7 +305,7 @@ export function StrategyOptimizerView({
             ) : (
               <button
                 type="button"
-                disabled={candles.length === 0}
+                disabled={candles.length === 0 || Boolean(auxDataError)}
                 onClick={handleRunSweep}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-xs font-semibold text-slate-950 cursor-pointer"
               >
@@ -298,6 +315,12 @@ export function StrategyOptimizerView({
             )}
           </div>
         </div>
+
+        {auxDataError && (
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            {auxDataError}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
           <div className="rounded-lg border border-slate-800 bg-[#0b0f17] p-3 space-y-2">
@@ -580,7 +603,7 @@ export function StrategyOptimizerView({
             </select>
             <button
               type="button"
-              disabled={candles.length < 60}
+              disabled={candles.length < 60 || Boolean(auxDataError)}
               onClick={handleRunWalkForward}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-[#111827] hover:border-sky-500 text-xs text-sky-300 cursor-pointer disabled:opacity-40"
             >
@@ -675,11 +698,12 @@ export function StrategyOptimizerView({
           </div>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-slate-800">
-            <table className="w-full text-right border-collapse min-w-[740px]">
+            <table className="w-full text-right border-collapse min-w-[820px]">
               <thead>
                 <tr className="text-[11px] text-slate-400 bg-[#0b0f17]">
                   <th className="px-3 py-2">عنوان اجرا</th>
                   <th className="px-3 py-2 text-left">نماد / تایم‌فریم</th>
+                  <th className="px-3 py-2">منبع / مدیریت خروج</th>
                   <th className="px-3 py-2 text-left">بازده (%)</th>
                   <th className="px-3 py-2 text-left">سود خالص ($)</th>
                   <th className="px-3 py-2 text-left">Profit Factor</th>
@@ -689,56 +713,96 @@ export function StrategyOptimizerView({
                 </tr>
               </thead>
               <tbody>
-                {pinnedRuns.map((run) => (
-                  <tr key={run.id} className="border-t border-slate-800/70 text-xs">
-                    <td className="px-3 py-2 font-medium text-slate-100">{run.label}</td>
-                    <td dir="ltr" className="px-3 py-2 font-mono-tabular text-slate-300 text-left">
-                      {run.symbol} · {run.timeframe}
-                    </td>
-                    <td
-                      dir="ltr"
-                      className={`px-3 py-2 font-mono-tabular font-semibold text-left ${
-                        run.summary.netProfitPercent >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {run.summary.netProfitPercent >= 0 ? '+' : ''}
-                      {run.summary.netProfitPercent.toFixed(2)}%
-                    </td>
-                    <td dir="ltr" className="px-3 py-2 font-mono-tabular text-slate-200 text-left">
-                      ${run.summary.netProfit.toFixed(2)}
-                    </td>
-                    <td dir="ltr" className="px-3 py-2 font-mono-tabular text-sky-300 text-left">
-                      {Number.isFinite(run.summary.profitFactor)
-                        ? run.summary.profitFactor.toFixed(2)
-                        : '∞'}
-                    </td>
-                    <td dir="ltr" className="px-3 py-2 font-mono-tabular text-rose-400 text-left">
-                      -{run.summary.maxDrawdownPercent.toFixed(2)}%
-                    </td>
-                    <td dir="ltr" className="px-3 py-2 font-mono-tabular text-slate-300 text-left">
-                      {run.summary.totalCycles} / {run.summary.cyclesEndedByTp}
-                    </td>
-                    <td className="px-3 py-2 text-left">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onLoadPinnedRun(run)}
-                          className="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-[11px] cursor-pointer"
-                        >
-                          بارگذاری
-                        </button>
-                        <button
-                          type="button"
-                          title="حذف"
-                          onClick={() => void onDeletePinnedRun(run.id)}
-                          className="p-1 rounded text-slate-400 hover:text-rose-400 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {pinnedRuns.map((run) => {
+                  const fbStats = run.summary.fakeBreakoutStats;
+                  const levelMode =
+                    fbStats?.levelSourceMode ??
+                    (run.params?.levelSourceMode as string | undefined);
+                  const auxEnabled =
+                    fbStats?.auxEnabled ?? Boolean(run.params?.enableAuxExit);
+                  const auxTf =
+                    fbStats?.auxTimeframe ?? (run.params?.auxTimeframe as string | undefined);
+                  const auxCount = fbStats?.auxExitsTriggered ?? fbStats?.auxExitCount ?? 0;
+
+                  return (
+                    <tr key={run.id} className="border-t border-slate-800/70 text-xs">
+                      <td className="px-3 py-2 font-medium text-slate-100">{run.label}</td>
+                      <td dir="ltr" className="px-3 py-2 font-mono-tabular text-slate-300 text-left">
+                        {run.symbol} · {run.timeframe}
+                      </td>
+                      <td className="px-3 py-2 text-[11px]">
+                        {run.strategyId === 'fake_breakout_v1' ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span
+                              className={`px-1.5 py-0.5 rounded border ${
+                                levelMode === 'key_price_levels'
+                                  ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                              }`}
+                            >
+                              {levelMode === 'key_price_levels' ? 'سطوح مهم' : 'روز قبل'}
+                            </span>
+                            {auxEnabled ? (
+                              <span className="px-1.5 py-0.5 rounded border bg-cyan-500/15 border-cyan-500/35 text-cyan-300 font-mono-tabular">
+                                کمکی {auxTf ?? ''} ({auxCount}×)
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded border bg-slate-900 border-slate-800 text-slate-500">
+                                بدون کمکی
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">
+                            روند مرحله‌ای ({String(run.params?.trendSearchMethod ?? 'no_overlap')})
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        dir="ltr"
+                        className={`px-3 py-2 font-mono-tabular font-semibold text-left ${
+                          run.summary.netProfitPercent >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {run.summary.netProfitPercent >= 0 ? '+' : ''}
+                        {run.summary.netProfitPercent.toFixed(2)}%
+                      </td>
+                      <td dir="ltr" className="px-3 py-2 font-mono-tabular text-slate-200 text-left">
+                        ${run.summary.netProfit.toFixed(2)}
+                      </td>
+                      <td dir="ltr" className="px-3 py-2 font-mono-tabular text-sky-300 text-left">
+                        {Number.isFinite(run.summary.profitFactor)
+                          ? run.summary.profitFactor.toFixed(2)
+                          : '∞'}
+                      </td>
+                      <td dir="ltr" className="px-3 py-2 font-mono-tabular text-rose-400 text-left">
+                        -{run.summary.maxDrawdownPercent.toFixed(2)}%
+                      </td>
+                      <td dir="ltr" className="px-3 py-2 font-mono-tabular text-slate-300 text-left">
+                        {run.summary.totalCycles} / {run.summary.cyclesEndedByTp}
+                      </td>
+                      <td className="px-3 py-2 text-left">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onLoadPinnedRun(run)}
+                            className="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-[11px] cursor-pointer"
+                          >
+                            بارگذاری
+                          </button>
+                          <button
+                            type="button"
+                            title="حذف"
+                            onClick={() => void onDeletePinnedRun(run.id)}
+                            className="p-1 rounded text-slate-400 hover:text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

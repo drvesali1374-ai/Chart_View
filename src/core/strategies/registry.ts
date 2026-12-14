@@ -31,6 +31,7 @@ export function executeRegisteredStrategy(input: {
   marketType: MarketType;
   timeframe: TimeframeId;
   candles: Candle[];
+  auxCandles?: Candle[];
   params: Record<string, unknown>;
   account: BacktestAccountConfig;
 }): StrategyBacktestResult {
@@ -51,8 +52,11 @@ export function backtestResultToOverlayDataset(
     showPositions?: boolean;
     showTpSl?: boolean;
     showDailyLevels?: boolean;
+    showKeyLevels?: boolean;
     showBreaks?: boolean;
     showRecoveriesAndFilters?: boolean;
+    showAuxSignals?: boolean;
+    showAuxExits?: boolean;
   }
 ): StrategyOverlayDataset {
   const isFakeBreakout = result.strategyId === 'fake_breakout_v1';
@@ -68,13 +72,18 @@ export function backtestResultToOverlayDataset(
       showPositions: options?.showPositions ?? true,
       showTpSl: options?.showTpSl ?? true,
       showDailyLevels: options?.showDailyLevels ?? true,
+      showKeyLevels: options?.showKeyLevels ?? true,
       showBreaks: options?.showBreaks ?? true,
       showRecoveriesAndFilters: options?.showRecoveriesAndFilters ?? true,
+      showAuxSignals: options?.showAuxSignals ?? true,
+      showAuxExits: options?.showAuxExits ?? true,
     },
     trends: result.trends,
     decisionCandles: result.decisionMarkers,
     dailyLevels: result.dailyLevels,
+    keyLevels: result.keyLevels,
     breakEvents: result.breakEvents,
+    auxSignals: result.auxSignals,
     signals: result.trades.map((t) => ({
       id: `sig_${t.id}`,
       strategyId: result.strategyId,
@@ -112,13 +121,20 @@ export function backtestResultToOverlayDataset(
             ? 'closed_sl'
             : t.exitReason === 'reversed_by_cycle'
               ? 'closed_reversed'
-              : 'open',
+              : t.exitReason === 'aux_fake_breakout'
+                ? 'closed_aux'
+                : 'open',
       pnlPercent: t.pnlPercentOnEquity,
       pnlValue: t.netPnl,
       qty: t.qty,
       cycleId: t.cycleId,
       positionNumber: t.positionNumber,
       exitReason: t.exitReason,
+      auxExitTimeMs: t.auxExitDetails?.auxExecutionTimeMs,
+      auxSignalCloseTimeMs: t.auxExitDetails?.auxSignalCloseTimeMs,
+      auxSignalPrice: t.auxExitDetails?.auxSignalPrice,
+      auxTimeframe: t.auxExitDetails?.auxTimeframe,
+      auxSignalDirection: t.auxExitDetails?.auxSignalDirection,
     })),
   };
 }

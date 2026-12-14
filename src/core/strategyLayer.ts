@@ -35,6 +35,9 @@ export function renderStrategyOverlays(
       showDailyLevels: true,
       showBreaks: true,
       showRecoveriesAndFilters: true,
+      showKeyLevels: true,
+      showAuxSignals: true,
+      showAuxExits: true,
     };
     const highlightCycleId = overlay.highlightedCycleId ?? null;
 
@@ -125,6 +128,101 @@ export function renderStrategyOverlays(
         prevXEnd = x2;
         prevYHigh = yHigh;
         prevYLow = yLow;
+      }
+    }
+
+    // 1A2. Fake Breakout: Causal Key Price Levels (Touch-Cluster Support & Resistance)
+    if (
+      isFakeBreakout &&
+      vis.showKeyLevels !== false &&
+      overlay.keyLevels &&
+      overlay.keyLevels.length > 0
+    ) {
+      const highlightedBreak =
+        highlightCycleId && overlay.breakEvents
+          ? overlay.breakEvents.find(
+              (b) => b.cycleId === highlightCycleId || b.id === highlightCycleId
+            )
+          : undefined;
+
+      for (const kl of overlay.keyLevels) {
+        const x1 = timeToX(kl.startTimeMs, candles, timeframe, vp);
+        const x2 = timeToX(kl.endTimeMs, candles, timeframe, vp);
+        if (Math.max(x1, x2) < -60 || Math.min(x1, x2) > plotWidth + 60) continue;
+
+        const yMid = priceToY(kl.price, vp);
+        const yMin = priceToY(kl.minPrice, vp);
+        const yMax = priceToY(kl.maxPrice, vp);
+        const spanW = Math.max(4, x2 - x1);
+
+        const matchesHighlight =
+          highlightedBreak !== undefined &&
+          highlightedBreak.breakTimeMs >= kl.startTimeMs &&
+          highlightedBreak.breakTimeMs <= kl.endTimeMs &&
+          Math.abs(highlightedBreak.brokenLevel - kl.price) / Math.max(1e-12, kl.price) <= 0.025;
+
+        const baseColor =
+          kl.role === 'support'
+            ? '#14b8a6'
+            : kl.role === 'resistance'
+              ? '#f97316'
+              : '#eab308';
+        const bandColor =
+          kl.role === 'support'
+            ? matchesHighlight
+              ? 'rgba(20, 184, 166, 0.16)'
+              : 'rgba(20, 184, 166, 0.06)'
+            : kl.role === 'resistance'
+              ? matchesHighlight
+                ? 'rgba(249, 115, 22, 0.16)'
+                : 'rgba(249, 115, 22, 0.06)'
+              : matchesHighlight
+                ? 'rgba(234, 179, 8, 0.16)'
+                : 'rgba(234, 179, 8, 0.06)';
+
+        // Optional causal extraction window bracket when highlighted
+        if (matchesHighlight && kl.windowEndTimeMs > kl.windowStartTimeMs) {
+          const wx1 = timeToX(kl.windowStartTimeMs, candles, timeframe, vp);
+          const wx2 = timeToX(kl.windowEndTimeMs, candles, timeframe, vp);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.06)';
+          ctx.fillRect(wx1, 0, Math.max(4, wx2 - wx1), plotHeight);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+          ctx.setLineDash([2, 3]);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(wx1, Math.min(yMin, yMax) - 6, Math.max(4, wx2 - wx1), Math.abs(yMin - yMax) + 12);
+          ctx.setLineDash([]);
+        }
+
+        // Tolerance cluster zone fill
+        ctx.fillStyle = bandColor;
+        ctx.fillRect(x1, Math.min(yMax, yMin), spanW, Math.max(2, Math.abs(yMin - yMax)));
+
+        // Center price line
+        ctx.strokeStyle = matchesHighlight
+          ? '#38bdf8'
+          : kl.brokenAtLeastOnce
+            ? baseColor
+            : `${baseColor}b8`;
+        ctx.lineWidth = matchesHighlight ? 2 : kl.brokenAtLeastOnce ? 1.5 : 1.1;
+        ctx.setLineDash(matchesHighlight ? [] : [7, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x1, yMid);
+        ctx.lineTo(x2, yMid);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if ((spanW >= 54 || matchesHighlight) && yMid >= 14 && yMid <= plotHeight - 10) {
+          const tagX = Math.max(4, Math.min(plotWidth - 95, x1 + 4));
+          const rolePrefix = kl.role === 'support' ? 'KL-S' : kl.role === 'resistance' ? 'KL-R' : 'KL';
+          ctx.font = '600 9.5px "JetBrains Mono", monospace';
+          ctx.textAlign = 'left';
+          ctx.fillStyle = matchesHighlight ? '#38bdf8' : baseColor;
+          ctx.fillText(
+            `${rolePrefix} · ${kl.touchCount}×`,
+            tagX,
+            kl.role === 'resistance' ? yMid - 4 : yMid + 11
+          );
+        }
       }
     }
 
@@ -257,6 +355,52 @@ export function renderStrategyOverlays(
             }
           }
         }
+      }
+    }
+
+    // 1B2. Fake Breakout: Auxiliary Fake Breakout Signals Overlay
+    if (
+      isFakeBreakout &&
+      vis.showAuxSignals !== false &&
+      overlay.auxSignals &&
+      overlay.auxSignals.length > 0
+    ) {
+      for (const aux of overlay.auxSignals) {
+        const isTriggered = aux.outcome === 'triggered_exit';
+        if (vp.barSpacing < 2.2 && !isTriggered) continue;
+
+        const xSig = timeToX(aux.signalOpenTimeMs, candles, timeframe, vp);
+        if (xSig < -40 || xSig > plotWidth + 40) continue;
+
+        const ySig = priceToY(aux.signalPrice, vp);
+        const isLong = aux.direction === 'long';
+        const tint =
+          aux.outcome === 'triggered_exit'
+            ? '#22d3ee'
+            : aux.outcome === 'unfilled_insufficient_data'
+              ? '#ef4444'
+              : aux.outcome === 'ignored_no_open_trade'
+                ? '#64748b'
+                : '#f59e0b';
+
+        ctx.save();
+        ctx.globalAlpha = isTriggered ? 0.98 : 0.72;
+        ctx.fillStyle = '#0b0f17';
+        ctx.strokeStyle = tint;
+        ctx.lineWidth = isTriggered ? 1.8 : 1.2;
+        ctx.beginPath();
+        ctx.arc(xSig, ySig, isTriggered ? 4.5 : 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (vp.barSpacing >= 4.5 || isTriggered) {
+          ctx.font = '700 8.5px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = tint;
+          const dirTag = isLong ? 'AUX-L' : 'AUX-S';
+          ctx.fillText(dirTag, xSig, isLong ? ySig + 14 : ySig - 9);
+        }
+        ctx.restore();
       }
     }
 
@@ -449,33 +593,55 @@ export function renderStrategyOverlays(
           ctx.fillText(pTag, xEntry, isLong ? yEntry + 16 : yEntry - 9);
         }
 
-        // Exit badge (TP / SL / REV)
+        // Exit badge (TP / SL / REV / AUX)
         if (trade.exitTimeMs !== undefined && trade.exitPrice !== undefined) {
-          const exitColor =
-            trade.exitReason === 'tp'
-              ? '#10b981'
-              : trade.exitReason === 'reversed_by_cycle'
-                ? '#a855f7'
-                : '#f43f5e';
-          ctx.fillStyle = exitColor;
-          ctx.strokeStyle = '#0b0f17';
-          ctx.lineWidth = 1.25;
-          ctx.beginPath();
-          ctx.rect(xEnd - 4, yExit - 4, 8, 8);
-          ctx.fill();
-          ctx.stroke();
+          const isAuxExit = trade.exitReason === 'aux_fake_breakout';
+          if (!isAuxExit || vis.showAuxExits !== false) {
+            if (isAuxExit && trade.auxSignalCloseTimeMs !== undefined && trade.auxSignalPrice !== undefined) {
+              const xAuxSig = timeToX(trade.auxSignalCloseTimeMs, candles, timeframe, vp);
+              const yAuxSig = priceToY(trade.auxSignalPrice, vp);
+              ctx.save();
+              ctx.strokeStyle = 'rgba(34, 211, 238, 0.75)';
+              ctx.lineWidth = isHighlighted ? 1.6 : 1.1;
+              ctx.setLineDash([2, 2]);
+              ctx.beginPath();
+              ctx.moveTo(xAuxSig, yAuxSig);
+              ctx.lineTo(xEnd, yExit);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.restore();
+            }
 
-          if (vp.barSpacing >= 4 || isHighlighted) {
-            const exitLabel =
+            const exitColor =
               trade.exitReason === 'tp'
-                ? 'TP'
+                ? '#10b981'
                 : trade.exitReason === 'reversed_by_cycle'
-                  ? 'REV'
-                  : 'SL';
-            ctx.font = '700 9px "JetBrains Mono", monospace';
-            ctx.textAlign = 'center';
+                  ? '#a855f7'
+                  : isAuxExit
+                    ? '#22d3ee'
+                    : '#f43f5e';
             ctx.fillStyle = exitColor;
-            ctx.fillText(exitLabel, xEnd, yExit - 8);
+            ctx.strokeStyle = '#0b0f17';
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            ctx.rect(xEnd - 4, yExit - 4, 8, 8);
+            ctx.fill();
+            ctx.stroke();
+
+            if (vp.barSpacing >= 4 || isHighlighted || isAuxExit) {
+              const exitLabel =
+                trade.exitReason === 'tp'
+                  ? 'TP'
+                  : trade.exitReason === 'reversed_by_cycle'
+                    ? 'REV'
+                    : isAuxExit
+                      ? 'AUX'
+                      : 'SL';
+              ctx.font = '700 9px "JetBrains Mono", monospace';
+              ctx.textAlign = 'center';
+              ctx.fillStyle = exitColor;
+              ctx.fillText(exitLabel, xEnd, yExit - 8);
+            }
           }
         }
       }

@@ -1,10 +1,15 @@
 import type {
+  AuxExitPolicy,
+  AuxSignalOutcome,
   BreakLifecycleStatus,
+  LevelSourceMode,
   MarketType,
   SignalDirection,
+  StrategyAuxSignalOverlay,
   StrategyBreakEventOverlay,
   StrategyDailyLevelSegment,
   StrategyDecisionMarker,
+  StrategyKeyLevelSegment,
   StrategyOverlayDataset,
   StrategyTrendOverlay,
   TimeframeId,
@@ -31,6 +36,14 @@ export type TrendStagedParams = {
 };
 
 export type FakeBreakoutParams = {
+  // Primary level source
+  levelSourceMode: LevelSourceMode;
+  keyLevelLookbackBars: number;
+  keyLevelMinTouches: number;
+  keyLevelClusterTolerancePct: number;
+  keyLevelMaxCount: number;
+
+  // Primary Fake Breakout core & filters
   atrPeriod: number;
   rsiPeriod: number;
   avgVolPeriod: number;
@@ -55,6 +68,31 @@ export type FakeBreakoutParams = {
   shortFixedTp: number | null;
   shortFixedSl: number | null;
   positionSizePct: number;
+
+  // Auxiliary Fake Breakout (Exit Management)
+  enableAuxExit: boolean;
+  auxTimeframe: TimeframeId;
+  auxExitPolicy: AuxExitPolicy;
+  auxLevelSourceMode: LevelSourceMode;
+  auxAtrPeriod: number;
+  auxRsiPeriod: number;
+  auxAvgVolPeriod: number;
+  auxLookback: number;
+  auxRsiLongThreshold: number;
+  auxRsiShortThreshold: number;
+  auxVolMultLong: number;
+  auxVolMultShort: number;
+  auxBreakAtrMultiplierLong: number;
+  auxBreakAtrMultiplierShort: number;
+  auxBreakDetectionMethod: BreakDetectionMethod;
+  auxEnableBreakLifecycleManagement: boolean;
+  auxBreakSequenceLifetime: number;
+  auxEnableMeaningfulBreakFilter: boolean;
+  auxHtfConfirmationSource: HtfConfirmationSource;
+  auxKeyLevelLookbackBars: number;
+  auxKeyLevelMinTouches: number;
+  auxKeyLevelClusterTolerancePct: number;
+  auxKeyLevelMaxCount: number;
 };
 
 export interface BacktestAccountConfig {
@@ -71,8 +109,10 @@ export type StrategyParamGroup =
   | 'risk'
   | 'sizing'
   | 'indicators'
+  | 'key_levels'
   | 'breakout'
-  | 'filters';
+  | 'filters'
+  | 'aux_breakout';
 
 export interface StrategyParamField {
   key: string;
@@ -94,8 +134,23 @@ export type CycleEndReason =
   | 'sl_3_failed'
   | 'time_expired'
   | 'reversed_by_cycle'
+  | 'aux_fake_breakout'
   | 'open_at_end'
   | 'no_next_bar';
+
+export interface AuxExitDetails {
+  auxTimeframe: TimeframeId;
+  auxExitPolicy: AuxExitPolicy;
+  auxLevelSourceMode: LevelSourceMode;
+  auxBreakId: string;
+  auxSignalTimeMs: number;
+  auxSignalCloseTimeMs: number;
+  auxSignalPrice: number;
+  auxSignalDirection: SignalDirection;
+  auxBrokenLevel: number;
+  auxExecutionTimeMs: number;
+  auxExecutionPrice: number;
+}
 
 export interface StrategyTrade {
   id: string;
@@ -119,7 +174,7 @@ export interface StrategyTrade {
   exitBarIdx?: number;
   exitTimeMs?: number;
   exitPrice?: number;
-  exitReason: 'tp' | 'sl' | 'reversed_by_cycle' | 'open';
+  exitReason: 'tp' | 'sl' | 'reversed_by_cycle' | 'aux_fake_breakout' | 'open';
   grossPnl: number;
   commissionPaid: number;
   netPnl: number;
@@ -128,6 +183,7 @@ export interface StrategyTrade {
   holdingBars: number;
   bothTargetsTouchedOnBar?: boolean;
   reversingCycleId?: string;
+  auxExitDetails?: AuxExitDetails;
 }
 
 export interface BreakLifecycleRecord {
@@ -167,6 +223,16 @@ export interface BreakLifecycleRecord {
   tradeExitReason?: StrategyTrade['exitReason'];
   tradeNetPnl?: number;
   rejectionReasons: string[];
+  role?: 'primary' | 'auxiliary';
+  levelSourceMode?: LevelSourceMode;
+  levelTouchCount?: number;
+  levelImportanceScore?: number;
+  levelWindowStartMs?: number;
+  levelWindowEndMs?: number;
+  auxSignalOutcome?: AuxSignalOutcome;
+  auxExecutionTimeMs?: number;
+  auxExecutionPrice?: number;
+  targetTradeId?: string;
 }
 
 export interface FakeBreakoutAnalytics {
@@ -192,10 +258,29 @@ export interface FakeBreakoutAnalytics {
   tpCount: number;
   slCount: number;
   reversedCount: number;
+  auxExitCount: number;
   openCount: number;
   detectionMethod: BreakDetectionMethod;
   htfSource: HtfConfirmationSource;
   lifecycleEnabled: boolean;
+
+  // Level source & Key Levels metrics
+  levelSourceMode: LevelSourceMode;
+  keyLevelsDetectedCount: number;
+  avgKeyLevelTouches: number;
+
+  // Auxiliary Fake Breakout metrics
+  auxEnabled: boolean;
+  auxTimeframe?: TimeframeId;
+  auxExitPolicy?: AuxExitPolicy;
+  auxLevelSourceMode?: LevelSourceMode;
+  auxBreaksTotal: number;
+  auxSignalsTotal: number;
+  auxExitsTriggered: number;
+  auxSignalsIgnoredNoOpenTrade: number;
+  auxSignalsIgnoredPolicyMismatch: number;
+  auxSignalsIgnoredAlreadyClosed: number;
+  auxUnfilledInsufficientData: number;
 }
 
 export interface StrategyCycle {
@@ -354,8 +439,13 @@ export interface StrategyBacktestResult {
   executionMs: number;
   warnings: string[];
   dailyLevels?: StrategyDailyLevelSegment[];
+  keyLevels?: StrategyKeyLevelSegment[];
   breakEvents?: StrategyBreakEventOverlay[];
   breakLifecycles?: BreakLifecycleRecord[];
+  auxSignals?: StrategyAuxSignalOverlay[];
+  auxBreakLifecycles?: BreakLifecycleRecord[];
+  auxDailyLevels?: StrategyDailyLevelSegment[];
+  auxKeyLevels?: StrategyKeyLevelSegment[];
 }
 
 export interface StrategyDefinition<TParams extends Record<string, unknown> = Record<string, unknown>> {
@@ -374,6 +464,7 @@ export interface StrategyDefinition<TParams extends Record<string, unknown> = Re
     marketType: MarketType;
     timeframe: TimeframeId;
     candles: import('./market').Candle[];
+    auxCandles?: import('./market').Candle[];
     params: TParams;
     account: BacktestAccountConfig;
   }) => StrategyBacktestResult;
