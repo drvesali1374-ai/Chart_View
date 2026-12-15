@@ -470,6 +470,8 @@ export function renderStrategyOverlays(
     }
 
     // 2. Render Trade Positions & TP/SL Zones (Shared for both strategies)
+    const hasMultiStageFakeBreakout =
+      isFakeBreakout && overlay.trades.some((t) => (t.positionNumber ?? 1) > 1);
     for (const trade of overlay.trades) {
       const xEntry = timeToX(trade.entryTimeMs, candles, timeframe, vp);
       const xEnd = timeToX(trade.exitTimeMs ?? lastTime, candles, timeframe, vp);
@@ -582,15 +584,23 @@ export function renderStrategyOverlays(
         }
 
         if (vp.barSpacing >= 3.5 || isHighlighted) {
+          const posNum = trade.positionNumber ?? 1;
           const pTag = isFakeBreakout
-            ? isLong
-              ? 'LONG'
-              : 'SHORT'
-            : `P${trade.positionNumber ?? 1}`;
+            ? hasMultiStageFakeBreakout
+              ? `P${posNum}·${isLong ? 'L' : 'S'}`
+              : isLong
+                ? 'LONG'
+                : 'SHORT'
+            : `P${posNum}`;
+          const labelY = isLong
+            ? yEntry + 16
+            : hasMultiStageFakeBreakout && trade.entryTriggerReason === 'sl_followup_immediate'
+              ? yEntry - 20
+              : yEntry - 9;
           ctx.font = '700 10px "JetBrains Mono", monospace';
           ctx.textAlign = 'center';
           ctx.fillStyle = isLong ? '#34d399' : '#fb7185';
-          ctx.fillText(pTag, xEntry, isLong ? yEntry + 16 : yEntry - 9);
+          ctx.fillText(pTag, xEntry, labelY);
         }
 
         // Exit badge (TP / SL / REV / AUX)
@@ -629,7 +639,7 @@ export function renderStrategyOverlays(
             ctx.stroke();
 
             if (vp.barSpacing >= 4 || isHighlighted || isAuxExit) {
-              const exitLabel =
+              const baseExitLabel =
                 trade.exitReason === 'tp'
                   ? 'TP'
                   : trade.exitReason === 'reversed_by_cycle'
@@ -637,6 +647,9 @@ export function renderStrategyOverlays(
                     : isAuxExit
                       ? 'AUX'
                       : 'SL';
+              const exitLabel = hasMultiStageFakeBreakout
+                ? `P${trade.positionNumber ?? 1}:${baseExitLabel}`
+                : baseExitLabel;
               ctx.font = '700 9px "JetBrains Mono", monospace';
               ctx.textAlign = 'center';
               ctx.fillStyle = exitColor;

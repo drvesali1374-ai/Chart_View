@@ -14,7 +14,10 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { formatPrice, formatTimestamp } from '../core/coordinates';
-import { validateAuxTimeframeCompatibility } from '../core/strategies/fakeBreakoutStrategy';
+import {
+  mergeFakeBreakoutParams,
+  validateAuxTimeframeCompatibility,
+} from '../core/strategies/fakeBreakoutStrategy';
 import {
   backtestResultToOverlayDataset,
   executeRegisteredStrategy,
@@ -514,11 +517,16 @@ export function StrategyWorkspace({
   const handlePinRun = async () => {
     if (!backtestResult) return;
     const now = Date.now();
+    const stageTag = backtestResult.params.enableP2
+      ? backtestResult.params.enableP3
+        ? ' + P2/P3'
+        : ' + P2'
+      : '';
     const label =
       backtestResult.strategyId === 'fake_breakout_v1'
         ? `${backtestResult.symbol} ${backtestResult.timeframe} · ${
             backtestResult.params.levelSourceMode === 'key_price_levels' ? 'KeyLvl' : 'PDHL'
-          } · ${String(backtestResult.params.breakDetectionMethod ?? 'Wick')}${
+          } · ${String(backtestResult.params.breakDetectionMethod ?? 'Wick')}${stageTag}${
             backtestResult.params.enableAuxExit
               ? ` + Aux(${String(backtestResult.params.auxTimeframe ?? '15m')})`
               : ''
@@ -665,14 +673,25 @@ export function StrategyWorkspace({
         onChangeRangeEndLocal={setRangeEndLocal}
         onApplyRangePreset={handleApplyRangePreset}
         params={params}
-        onChangeParam={(k, v) => setParams((prev) => ({ ...prev, [k]: v }))}
+        onChangeParam={(k, v) =>
+          setParams((prev) => {
+            if (selectedStrategyId === 'fake_breakout_v1' && k === 'enableP2' && !v) {
+              return { ...prev, enableP2: false, enableP3: false };
+            }
+            return { ...prev, [k]: v };
+          })
+        }
         onResetParams={() => setParams({ ...strategyDef.defaultParams })}
         account={account}
         onChangeAccount={setAccount}
         presets={presets}
         onSavePreset={handleSavePreset}
         onLoadPreset={(p) => {
-          setParams({ ...strategyDef.defaultParams, ...p.params });
+          const resolved =
+            strategyDef.id === 'fake_breakout_v1'
+              ? mergeFakeBreakoutParams(p.params)
+              : { ...strategyDef.defaultParams, ...p.params };
+          setParams(resolved);
           setAccount({ ...DEFAULT_ACCOUNT_CONFIG, ...p.account });
         }}
         onDeletePreset={handleDeletePreset}
@@ -782,9 +801,13 @@ export function StrategyWorkspace({
                 setActiveTab('overview');
               }}
               onLoadPinnedRun={(run) => {
-                setParams({ ...strategyDef.defaultParams, ...run.params });
+                const resolved =
+                  strategyDef.id === 'fake_breakout_v1'
+                    ? mergeFakeBreakoutParams(run.params)
+                    : { ...strategyDef.defaultParams, ...run.params };
+                setParams(resolved);
                 setAccount({ ...DEFAULT_ACCOUNT_CONFIG, ...run.account });
-                void runWithParams({ ...strategyDef.defaultParams, ...run.params }, run.account);
+                void runWithParams(resolved, run.account);
                 setActiveTab('overview');
               }}
               onDeletePinnedRun={handleDeletePinnedRun}
@@ -851,11 +874,21 @@ export function StrategyWorkspace({
                         tone: 'text-slate-100',
                       },
                       {
-                        label: s.fakeBreakoutStats.auxEnabled ? 'سیگنال و خروج کمکی' : 'سیگنال‌های تاییدشده',
+                        label: s.fakeBreakoutStats.auxEnabled
+                          ? 'سیگنال و خروج کمکی'
+                          : s.fakeBreakoutStats.multiStageEnabled
+                            ? 'سیگنال و چرخه P1..P3'
+                            : 'سیگنال‌های تاییدشده',
                         value: `${s.fakeBreakoutStats.signalsGenerated}`,
                         sub: s.fakeBreakoutStats.auxEnabled
-                          ? `خروج کمکی: ${s.fakeBreakoutStats.auxExitsTriggered ?? 0} · تبدیل ${s.fakeBreakoutStats.signalConversionRate.toFixed(1)}%`
-                          : `تبدیل ${s.fakeBreakoutStats.signalConversionRate.toFixed(1)}% · رد ${s.fakeBreakoutStats.rejectedByFilters}`,
+                          ? `خروج کمکی: ${s.fakeBreakoutStats.auxExitsTriggered ?? 0}${
+                              s.fakeBreakoutStats.multiStageEnabled
+                                ? ` · P1:${s.fakeBreakoutStats.p1Count ?? 0}/P2:${s.fakeBreakoutStats.p2Count ?? 0}/P3:${s.fakeBreakoutStats.p3Count ?? 0}`
+                                : ` · تبدیل ${s.fakeBreakoutStats.signalConversionRate.toFixed(1)}%`
+                            }`
+                          : s.fakeBreakoutStats.multiStageEnabled
+                            ? `P1:${s.fakeBreakoutStats.p1Count ?? 0} · P2:${s.fakeBreakoutStats.p2Count ?? 0} · P3:${s.fakeBreakoutStats.p3Count ?? 0}`
+                            : `تبدیل ${s.fakeBreakoutStats.signalConversionRate.toFixed(1)}% · رد ${s.fakeBreakoutStats.rejectedByFilters}`,
                         tone: s.fakeBreakoutStats.auxEnabled ? 'text-cyan-300' : 'text-amber-300',
                       },
                     ]
@@ -903,7 +936,11 @@ export function StrategyWorkspace({
                     <div dir="ltr" className={`text-base font-mono-tabular font-bold ${kpi.tone} text-right`}>
                       {kpi.value}
                     </div>
-                    <div className="text-[11px] font-mono-tabular text-slate-400 text-right">
+                    <div
+                      dir={kpi.sub.startsWith('P1:') ? 'ltr' : undefined}
+                      className="text-[10.5px] font-mono-tabular text-slate-400 text-right truncate"
+                      title={kpi.sub}
+                    >
                       {kpi.sub}
                     </div>
                   </div>

@@ -10,7 +10,9 @@ import {
   calculateWilderATR,
   computeSignalTargets,
   DEFAULT_FAKE_BREAKOUT_PARAMS,
+  fakeBreakoutStrategyDefinition,
   getTehranDayKey,
+  mergeFakeBreakoutParams,
   runFakeBreakoutBacktest,
   validateAuxTimeframeCompatibility,
 } from './fakeBreakoutStrategy';
@@ -824,4 +826,615 @@ test('validateAuxTimeframeCompatibility rejects incompatible lower timeframes th
   assert.equal(validateAuxTimeframeCompatibility('5m', '15m'), null);
   assert.equal(validateAuxTimeframeCompatibility('5m', '1h'), null);
 });
+
+function buildP1EntrySetup(): {
+  bars: Candle[];
+  baseParams: FakeBreakoutParams;
+  day2: number;
+} {
+  const day1 = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const day2 = Date.UTC(2026, 0, 2, 0, 0, 0);
+  const bars: Candle[] = [];
+  for (let h = 0; h < 6; h++) {
+    bars.push(
+      makeBarAtTime(day1 + h * 3_600_000, 104, h === 2 ? 110 : 106, h === 4 ? 100 : 102, 104, 100)
+    );
+  }
+  // Day 2 Bar 6: breaks below PDL=100 (low=94) and recovers to close=101 -> Long signal
+  bars.push(makeBarAtTime(day2 + 0 * 3_600_000, 104, 105, 94, 101, 900));
+  return {
+    bars,
+    day2,
+    baseParams: makeParams({
+      atrPeriod: 3,
+      rsiPeriod: 3,
+      avgVolPeriod: 3,
+      lookback: 20,
+      rsiLongThreshold: 95,
+      volMultLong: 0.2,
+      breakAtrMultiplierLong: 0.2,
+      breakDetectionMethod: 'Wick',
+      enableBreakLifecycleManagement: true,
+      htfConfirmationSource: 'signalCandleClose',
+      tpLongMult: null,
+      slLongMult: null,
+      longFixedTp: 10,
+      longFixedSl: 5,
+      tpShortMult: null,
+      slShortMult: null,
+      shortFixedTp: 10,
+      shortFixedSl: 5,
+    }),
+  };
+}
+
+test('Nullable TP/SL priority matrix & validation across P1/P2/P3 preserve explicit nulls', () => {
+  const merged = mergeFakeBreakoutParams({
+    tpLongMult: null,
+    slLongMult: null,
+    longFixedTp: 8,
+    longFixedSl: 4,
+    enableP2: true,
+    p2TpLongMult: null,
+    p2LongFixedTp: 6,
+    p2SlLongMult: 3,
+    p2LongFixedSl: null,
+  });
+  assert.equal(merged.tpLongMult, null);
+  assert.equal(merged.slLongMult, null);
+  assert.equal(merged.longFixedTp, 8);
+  assert.equal(merged.p2TpLongMult, null);
+  assert.equal(merged.p2LongFixedTp, 6);
+
+  assert.equal(fakeBreakoutStrategyDefinition.validateParams(merged).valid, true);
+
+  const fixedOnly = computeSignalTargets({
+    direction: 'long',
+    signalPrice: 100,
+    atr: 5,
+    params: { ...merged, tpLongMult: null, longFixedTp: 8, slLongMult: null, longFixedSl: 4 },
+  });
+  assert.ok(Math.abs(fixedOnly.tpPrice - 108) < 1e-9);
+  assert.ok(Math.abs(fixedOnly.slPrice - 96) < 1e-9);
+  assert.equal(fixedOnly.tpSource, 'fixed_pct');
+  assert.equal(fixedOnly.slSource, 'fixed_pct');
+
+  const bothFilled = computeSignalTargets({
+    direction: 'long',
+    signalPrice: 100,
+    atr: 5,
+    params: { ...merged, tpLongMult: 10, longFixedTp: 8, slLongMult: 2, longFixedSl: 4 },
+  });
+  assert.ok(Math.abs(bothFilled.tpPrice - 108) < 1e-9);
+  assert.equal(bothFilled.tpSource, 'fixed_pct');
+
+  const atrOnly = computeSignalTargets({
+    direction: 'short',
+    signalPrice: 100,
+    atr: 2,
+    params: { ...merged, tpShortMult: 5, shortFixedTp: null, slShortMult: 3, shortFixedSl: null },
+  });
+  assert.ok(Math.abs(atrOnly.tpPrice - 90) < 1e-9);
+  assert.ok(Math.abs(atrOnly.slPrice - 106) < 1e-9);
+  assert.equal(atrOnly.tpSource, 'atr_mult');
+  assert.equal(atrOnly.slSource, 'atr_mult');
+
+  // Stage-specific P2 & P3 target evaluation independence
+  const p2Atr = computeSignalTargets({
+    direction: 'long',
+    signalPrice: 200,
+    atr: 4,
+    stage: 2,
+    params: { ...merged, p2TpLongMult: 3, p2LongFixedTp: null, p2SlLongMult: 1, p2LongFixedSl: null },
+  });
+  assert.ok(Math.abs(p2Atr.tpPrice - 212) < 1e-9);
+  assert.ok(Math.abs(p2Atr.slPrice - 196) < 1e-9);
+  assert.equal(p2Atr.tpSource, 'atr_mult');
+
+  // Validation error when both ATR and Fixed null in active P1
+  const invalidP1 = fakeBreakoutStrategyDefinition.validateParams({
+    ...merged,
+    tpLongMult: null,
+    longFixedTp: null,
+  });
+  assert.equal(invalidP1.valid, false);
+  assert.ok(invalidP1.errors.some((e) => e.includes('P1') && e.includes('حد سود لانگ')));
+
+  // Missing P2 target rejected ONLY when enableP2=true
+  const invalidP2 = fakeBreakoutStrategyDefinition.validateParams({
+    ...merged,
+    enableP2: true,
+    p2TpShortMult: null,
+    p2ShortFixedTp: null,
+  });
+  assert.equal(invalidP2.valid, false);
+  assert.ok(invalidP2.errors.some((e) => e.includes('P2') && e.includes('حد سود شورت')));
+
+  const validWhenP2Off = fakeBreakoutStrategyDefinition.validateParams({
+    ...merged,
+    enableP2: false,
+    p2TpShortMult: null,
+    p2ShortFixedTp: null,
+    p3TpLongMult: null,
+    p3LongFixedTp: null,
+  });
+  assert.equal(validWhenP2Off.valid, true);
+
+  // enableP3 without enableP2 rejected
+  const p3WithoutP2 = fakeBreakoutStrategyDefinition.validateParams({
+    ...merged,
+    enableP2: false,
+    enableP3: true,
+  });
+  assert.equal(p3WithoutP2.valid, false);
+  assert.ok(p3WithoutP2.errors.some((e) => e.includes('P3') && e.includes('P2')));
+});
+
+test('Multi-stage P1->P2->P3: P1 TP stops immediately; P1 SL triggers P2; P2 SL triggers P3 with P2-relative direction', () => {
+  const { bars, day2, baseParams } = buildP1EntrySetup();
+
+  // Case A: P1 hits TP -> P2 and P3 NEVER open even when enabled
+  const tpBars = [
+    ...bars,
+    makeBarAtTime(day2 + 1 * 3_600_000, 100, 115, 99, 112, 100),
+  ];
+  const tpRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: tpBars,
+    params: { ...baseParams, enableP2: true, enableP3: true },
+    account: makeAccount(),
+  });
+  assert.equal(tpRes.trades.length, 1);
+  assert.equal(tpRes.trades[0].positionNumber, 1);
+  assert.equal(tpRes.trades[0].exitReason, 'tp');
+  assert.equal(tpRes.cycles.length, 1);
+  assert.equal(tpRes.cycles[0].endReason, 'tp_hit');
+
+  // Case B: P1 SL with enableP2=false stops immediately (backward parity)
+  const p1SlBars = [
+    ...bars,
+    makeBarAtTime(day2 + 1 * 3_600_000, 100, 101, 94, 96, 100),
+  ];
+  const legacyRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: p1SlBars,
+    params: { ...baseParams, enableP2: false, enableP3: false },
+    account: makeAccount(),
+  });
+  assert.equal(legacyRes.trades.length, 1);
+  assert.equal(legacyRes.trades[0].exitReason, 'sl');
+  assert.equal(legacyRes.summary.fakeBreakoutStats?.multiStageEnabled, false);
+
+  // Case C: P1 Long -> SL -> P2 opposite (Short) -> SL -> P3 same (Short, copies P2!) -> TP
+  const slChainBars = [
+    ...bars,
+    makeBarAtTime(day2 + 1 * 3_600_000, 100, 101, 94, 96, 10),
+    makeBarAtTime(day2 + 2 * 3_600_000, 96, 102, 95, 98, 10),
+    makeBarAtTime(day2 + 3 * 3_600_000, 98, 99, 88, 89, 10),
+  ];
+
+  const chainRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: slChainBars,
+    params: {
+      ...baseParams,
+      enableP2: true,
+      p2DirectionMode: 'opposite',
+      p2EntryTiming: 'immediate_on_sl',
+      p2TpShortMult: null,
+      p2SlShortMult: null,
+      p2ShortFixedTp: 10,
+      p2ShortFixedSl: 5,
+      enableP3: true,
+      p3DirectionMode: 'same',
+      p3EntryTiming: 'immediate_on_sl',
+      p3TpShortMult: null,
+      p3SlShortMult: null,
+      p3ShortFixedTp: 10,
+      p3ShortFixedSl: 5,
+    },
+    account: makeAccount({ commissionPct: 0.1, slippagePct: 0.1 }),
+  });
+
+  assert.equal(chainRes.cycles.length, 1);
+  assert.equal(chainRes.cycles[0].positionsOpened, 3);
+  assert.equal(chainRes.cycles[0].endReason, 'tp_hit');
+  assert.equal(chainRes.trades.length, 3);
+
+  const [p1, p2, p3] = chainRes.trades;
+  assert.equal(p1.positionNumber, 1);
+  assert.equal(p1.direction, 'long');
+  assert.equal(p1.exitReason, 'sl');
+  assert.equal(p1.entryTriggerReason, 'initial_signal');
+
+  assert.equal(p2.positionNumber, 2);
+  assert.equal(p2.direction, 'short');
+  assert.equal(p2.cycleId, p1.cycleId);
+  assert.equal(p2.entryBarIdx, 7);
+  assert.equal(p2.entryTriggerReason, 'sl_followup_immediate');
+  assert.equal(p2.triggeredByTradeId, p1.id);
+  assert.equal(p2.exitReason, 'sl');
+
+  assert.equal(p3.positionNumber, 3);
+  assert.equal(p3.direction, 'short');
+  assert.equal(p3.cycleId, p1.cycleId);
+  assert.equal(p3.entryBarIdx, 8);
+  assert.equal(p3.entryTriggerReason, 'sl_followup_immediate');
+  assert.equal(p3.triggeredByTradeId, p2.id);
+  assert.equal(p3.exitReason, 'tp');
+
+  assert.ok(p2.equityAtDecision < p1.equityAtDecision);
+  assert.ok(p3.equityAtDecision < p2.equityAtDecision);
+  assert.equal(chainRes.summary.fakeBreakoutStats?.multiStageEnabled, true);
+  assert.equal(chainRes.summary.fakeBreakoutStats?.p1Count, 1);
+  assert.equal(chainRes.summary.fakeBreakoutStats?.p2Count, 1);
+  assert.equal(chainRes.summary.fakeBreakoutStats?.p3Count, 1);
+  assert.equal(chainRes.summary.fakeBreakoutStats?.p3TpCount, 1);
+});
+
+test('Multi-stage timing next_candle_open vs immediate_on_sl + no_next_bar safety at series end', () => {
+  const { bars, day2, baseParams } = buildP1EntrySetup();
+
+  const mixedTimingBars = [
+    ...bars,
+    makeBarAtTime(day2 + 1 * 3_600_000, 100, 101, 94, 95.5, 100),
+    makeBarAtTime(day2 + 2 * 3_600_000, 96, 97, 90, 92, 100),
+    makeBarAtTime(day2 + 3 * 3_600_000, 92, 93, 81, 83, 100),
+  ];
+
+  const mixedRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: mixedTimingBars,
+    params: {
+      ...baseParams,
+      enableP2: true,
+      p2DirectionMode: 'same',
+      p2EntryTiming: 'next_candle_open',
+      p2TpLongMult: null,
+      p2SlLongMult: null,
+      p2LongFixedTp: 10,
+      p2LongFixedSl: 5,
+      enableP3: true,
+      p3DirectionMode: 'opposite',
+      p3EntryTiming: 'immediate_on_sl',
+      p3TpShortMult: null,
+      p3SlShortMult: null,
+      p3ShortFixedTp: 10,
+      p3ShortFixedSl: 5,
+    },
+    account: makeAccount(),
+  });
+
+  assert.equal(mixedRes.trades.length, 3);
+  const [t1, t2, t3] = mixedRes.trades;
+  assert.equal(t1.exitBarIdx, 7);
+  assert.equal(t2.entryBarIdx, 8);
+  assert.equal(t2.entryPrice, 96);
+  assert.equal(t2.entryTriggerReason, 'sl_followup_next_candle');
+  assert.ok(Math.abs(t2.tpPrice - 96 * 1.1) < 1e-9);
+  assert.ok(Math.abs(t2.slPrice - 96 * 0.95) < 1e-9);
+  assert.equal(t2.exitBarIdx, 8);
+
+  assert.equal(t3.entryBarIdx, 8);
+  assert.equal(t3.direction, 'short');
+  assert.ok(Math.abs(t3.entryPrice - 96 * 0.95) < 1e-9);
+  assert.equal(t3.entryTriggerReason, 'sl_followup_immediate');
+  assert.equal(t3.exitBarIdx, 9);
+  assert.equal(t3.exitReason, 'tp');
+
+  // If P1 hits SL on last candle with p2EntryTiming='next_candle_open', refuses synthetic candle
+  const endSlBars = [
+    ...bars,
+    makeBarAtTime(day2 + 1 * 3_600_000, 100, 101, 94, 95.5, 100),
+  ];
+  const endRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: endSlBars,
+    params: {
+      ...baseParams,
+      enableP2: true,
+      p2EntryTiming: 'next_candle_open',
+      p2TpLongMult: null,
+      p2SlLongMult: null,
+      p2LongFixedTp: 10,
+      p2LongFixedSl: 5,
+    },
+    account: makeAccount(),
+  });
+  assert.equal(endRes.trades.length, 1);
+  assert.equal(endRes.cycles[0].endReason, 'no_next_bar');
+});
+
+test('Auxiliary Fake Breakout exit and net_tv cycle reversal NEVER trigger next stage (P2/P3)', () => {
+  const { primary1h, aux15m } = buildMultiTfScenario();
+
+  const auxExitRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'BTCUSDT',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: primary1h,
+    auxCandles: aux15m,
+    params: makeParams({
+      atrPeriod: 3,
+      rsiPeriod: 3,
+      avgVolPeriod: 3,
+      rsiLongThreshold: 90,
+      volMultLong: 0.2,
+      breakAtrMultiplierLong: 0.8,
+      breakAtrMultiplierShort: 1.2,
+      tpLongMult: 30,
+      slLongMult: 30,
+      enableP2: true,
+      p2DirectionMode: 'opposite',
+      p2EntryTiming: 'immediate_on_sl',
+      enableP3: true,
+      enableAuxExit: true,
+      auxTimeframe: '15m',
+      auxExitPolicy: 'opposite_only',
+      auxAtrPeriod: 3,
+      auxRsiPeriod: 3,
+      auxAvgVolPeriod: 3,
+      auxRsiShortThreshold: 5,
+      auxVolMultShort: 0.2,
+      auxBreakAtrMultiplierLong: 0.1,
+      auxBreakAtrMultiplierShort: 0.1,
+    }),
+    account: makeAccount(),
+  });
+
+  assert.equal(auxExitRes.trades.length, 1);
+  assert.equal(auxExitRes.trades[0].exitReason, 'aux_fake_breakout');
+  assert.equal(auxExitRes.cycles.length, 1);
+  assert.equal(auxExitRes.cycles[0].endReason, 'aux_fake_breakout');
+
+  // Reversal under net_tv also NEVER opens P2
+  const { bars, day2, baseParams } = buildP1EntrySetup();
+  const reversalBars = [
+    ...bars,
+    // Bar 7: enters Long @ 100 (TP=150, SL=50), then spikes above PDH=110 (high=114) and closes <= 110 (109) -> Short primary signal!
+    makeBarAtTime(day2 + 1 * 3_600_000, 100, 114, 99, 109, 950),
+    // Bar 8: opens @ 109 -> reverses Long P1 as reversed_by_cycle and opens new Short P1 cycle!
+    makeBarAtTime(day2 + 2 * 3_600_000, 109, 110, 95, 96, 100),
+  ];
+  const revRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: reversalBars,
+    params: {
+      ...baseParams,
+      rsiShortThreshold: 5,
+      volMultShort: 0.2,
+      breakAtrMultiplierShort: 0.2,
+      longFixedTp: 50,
+      longFixedSl: 50,
+      shortFixedTp: 10,
+      shortFixedSl: 5,
+      enableP2: true,
+      enableP3: true,
+    },
+    account: makeAccount({ executionMode: 'net_tv' }),
+  });
+  assert.equal(revRes.trades.length, 2);
+  assert.equal(revRes.trades[0].exitReason, 'reversed_by_cycle');
+  assert.equal(revRes.trades[1].positionNumber, 1);
+  assert.equal(revRes.trades[1].direction, 'short');
+});
+
+test('Zero-lookahead on immediate_on_sl: P2 opens on sub-bar k SL and starts checking causally from sub-bar k+1 only', () => {
+  const day1 = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const day2 = Date.UTC(2026, 0, 2, 0, 0, 0);
+  const step1h = 3_600_000;
+  const step15m = 900_000;
+
+  const primary: Candle[] = [];
+  const subBars: Candle[] = [];
+  for (let h = 0; h < 6; h++) {
+    const o = 104;
+    const hi = h === 2 ? 110 : 106;
+    const lo = h === 4 ? 100 : 102;
+    const c = 104;
+    primary.push(makeBarAtTime(day1 + h * step1h, o, hi, lo, c, 100, 'complete', step1h));
+    for (let q = 0; q < 4; q++) {
+      subBars.push(
+        makeBarAtTime(
+          day1 + h * step1h + q * step15m,
+          o,
+          q === 1 ? hi : 105,
+          q === 2 ? lo : 103,
+          c,
+          25,
+          'complete',
+          step15m
+        )
+      );
+    }
+  }
+  primary.push(makeBarAtTime(day2, 104, 105, 94, 101, 900, 'complete', step1h));
+  for (let q = 0; q < 4; q++) {
+    subBars.push(
+      makeBarAtTime(
+        day2 + q * step15m,
+        104,
+        105,
+        q === 1 ? 94 : 100,
+        101,
+        225,
+        'complete',
+        step15m
+      )
+    );
+  }
+  // Hour 1 of Day 2: P1 enters Long @ 100 (SL=95).
+  // Sub-bar 0 hits P1 SL=95 (with high=105 on the SAME sub-bar 0 -> must NOT hit P2 SL on sub-bar 0).
+  // Sub-bar 1 drops to 89 -> hits P2 Short TP=90.25 causally!
+  primary.push(makeBarAtTime(day2 + step1h, 100, 105, 89, 90, 200, 'complete', step1h));
+  subBars.push(makeBarAtTime(day2 + step1h + 0 * step15m, 100, 105, 93, 94, 50, 'complete', step15m));
+  subBars.push(makeBarAtTime(day2 + step1h + 1 * step15m, 94, 94.5, 89, 90, 50, 'complete', step15m));
+  subBars.push(makeBarAtTime(day2 + step1h + 2 * step15m, 90, 91, 89.5, 90.5, 50, 'complete', step15m));
+  subBars.push(makeBarAtTime(day2 + step1h + 3 * step15m, 90.5, 91, 90, 90.2, 50, 'complete', step15m));
+
+  // Case A (OHLC-only): P2 opens immediately at Bar 7 closeTime and CANNOT close on the same OHLC Bar 7
+  // even though Bar 7 high=105/low=89 exceeds P2's TP/SL; it closes causally on Bar 8.
+  const ohlcBars = [
+    ...primary,
+    makeBarAtTime(day2 + 2 * step1h, 90, 91, 88, 89, 10, 'complete', step1h),
+  ];
+  const ohlcRes = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: ohlcBars,
+    params: makeParams({
+      atrPeriod: 3,
+      rsiPeriod: 3,
+      avgVolPeriod: 3,
+      rsiLongThreshold: 95,
+      volMultLong: 0.2,
+      tpLongMult: null,
+      slLongMult: null,
+      longFixedTp: 10,
+      longFixedSl: 5,
+      enableP2: true,
+      p2DirectionMode: 'opposite',
+      p2EntryTiming: 'immediate_on_sl',
+      p2TpShortMult: null,
+      p2SlShortMult: null,
+      p2ShortFixedTp: 5,
+      p2ShortFixedSl: 5,
+      enableAuxExit: false,
+    }),
+    account: makeAccount(),
+  });
+  assert.equal(ohlcRes.trades.length, 2);
+  assert.equal(ohlcRes.trades[1].entryBarIdx, 7);
+  assert.equal(ohlcRes.trades[1].exitBarIdx, 8);
+  assert.equal(ohlcRes.trades[1].exitReason, 'tp');
+
+  // Case B (Causal sub-bars): Sub-bar 0 hits P1 SL=95 (with high=105 on sub-bar 0 -> ignored for P2!),
+  // and Sub-bar 1 drops to 89 -> hits P2 Short TP=90.25 causally at sub-bar 1 close!
+  const res = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: primary,
+    auxCandles: subBars,
+    params: makeParams({
+      atrPeriod: 3,
+      rsiPeriod: 3,
+      avgVolPeriod: 3,
+      rsiLongThreshold: 95,
+      volMultLong: 0.2,
+      tpLongMult: null,
+      slLongMult: null,
+      longFixedTp: 10,
+      longFixedSl: 5,
+      enableP2: true,
+      p2DirectionMode: 'opposite',
+      p2EntryTiming: 'immediate_on_sl',
+      p2TpShortMult: null,
+      p2SlShortMult: null,
+      p2ShortFixedTp: 5,
+      p2ShortFixedSl: 5,
+      enableAuxExit: true,
+      auxTimeframe: '15m',
+      auxAtrPeriod: 3,
+      auxRsiPeriod: 3,
+      auxAvgVolPeriod: 3,
+      auxBreakAtrMultiplierLong: 50,
+      auxBreakAtrMultiplierShort: 50,
+    }),
+    account: makeAccount(),
+  });
+
+  assert.equal(res.trades.length, 2);
+  const [p1, p2] = res.trades;
+  assert.equal(p1.exitReason, 'sl');
+  assert.equal(p1.exitTimeMs, subBars[subBars.length - 4].closeTime);
+  assert.equal(p2.direction, 'short');
+  assert.equal(p2.entryTimeMs, subBars[subBars.length - 4].closeTime);
+  assert.equal(p2.exitReason, 'tp');
+  assert.equal(p2.exitTimeMs, subBars[subBars.length - 3].closeTime);
+});
+
+test('Ambiguous TP+SL bar resolution on P1 triggers P2 only under conservative_sl', () => {
+  const { bars, day2, baseParams } = buildP1EntrySetup();
+  // Low volume (10) on Bar 7 ensures Bar 7 does not open a second Primary break signal
+  const ambigBars = [
+    ...bars,
+    makeBarAtTime(day2 + 1 * 3_600_000, 100, 112, 93, 105, 10),
+    makeBarAtTime(day2 + 2 * 3_600_000, 95, 95.5, 84, 85, 10),
+  ];
+
+  const slFirst = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: ambigBars,
+    params: {
+      ...baseParams,
+      enableP2: true,
+      p2DirectionMode: 'opposite',
+      p2EntryTiming: 'immediate_on_sl',
+      p2TpShortMult: null,
+      p2SlShortMult: null,
+      p2ShortFixedTp: 10,
+      p2ShortFixedSl: 5,
+    },
+    account: makeAccount({ ambiguousBarPolicy: 'conservative_sl' }),
+  });
+  assert.equal(slFirst.trades.length, 2);
+  assert.equal(slFirst.trades[0].exitReason, 'sl');
+  assert.equal(slFirst.trades[1].positionNumber, 2);
+  assert.equal(slFirst.trades[1].exitReason, 'tp');
+
+  const tpFirst = runFakeBreakoutBacktest({
+    datasetId: 'ds',
+    symbol: 'TEST',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '1h',
+    candles: ambigBars,
+    params: {
+      ...baseParams,
+      enableP2: true,
+      p2DirectionMode: 'opposite',
+      p2EntryTiming: 'immediate_on_sl',
+    },
+    account: makeAccount({ ambiguousBarPolicy: 'optimistic_tp' }),
+  });
+  assert.equal(tpFirst.trades.length, 1);
+  assert.equal(tpFirst.trades[0].exitReason, 'tp');
+});
+
 

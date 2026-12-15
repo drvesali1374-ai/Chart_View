@@ -189,6 +189,20 @@ export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
                   cls: 'text-slate-200',
                   ltr: true,
                 },
+                ...(fb.multiStageEnabled
+                  ? [
+                      {
+                        label: 'عملکرد پوزیشن‌های چندمرحله‌ای (P1 → P2 → P3)',
+                        val: `P1: ${fb.p1Count ?? 0} (TP ${fb.p1TpCount ?? 0} / SL ${fb.p1SlCount ?? 0}) · P2: ${fb.p2Count ?? 0} (TP ${fb.p2TpCount ?? 0} / SL ${fb.p2SlCount ?? 0})${
+                          fb.p3Enabled || (fb.p3Count ?? 0) > 0
+                            ? ` · P3: ${fb.p3Count ?? 0} (TP ${fb.p3TpCount ?? 0} / SL ${fb.p3SlCount ?? 0})`
+                            : ''
+                        }`,
+                        cls: 'text-sky-300 font-semibold',
+                        ltr: true,
+                      },
+                    ]
+                  : []),
                 {
                   label: 'میانگین مدت نگهداری معامله',
                   val: `${s.avgHoldingBars.toFixed(1)} کندل`,
@@ -322,7 +336,9 @@ export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
       <div className="rounded-xl border border-slate-800 bg-[#0e1420] overflow-x-auto">
         <div className="px-4 py-2.5 border-b border-slate-800 bg-[#111827] text-xs font-semibold text-slate-200">
           {fb
-            ? 'تفکیک عملکرد بر اساس جهت معامله (Long / Short)'
+            ? fb.multiStageEnabled || s.byPositionSlot.p2.count > 0 || s.byPositionSlot.p3.count > 0
+              ? 'تفکیک عملکرد بر اساس مرحله ورود (P1 / P2 / P3) و جهت معامله'
+              : 'تفکیک عملکرد بر اساس جهت معامله (Long / Short)'
             : 'تفکیک عملکرد بر اساس پله ورود، جهت معامله و کلاس کندل تصمیم (A / B / C)'}
         </div>
         <table className="w-full text-right border-collapse min-w-[700px]">
@@ -340,11 +356,13 @@ export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
             </tr>
           </thead>
           <tbody>
-            {!fb && (
+            {(!fb || fb.multiStageEnabled || s.byPositionSlot.p2.count > 0 || s.byPositionSlot.p3.count > 0) && (
               <>
                 <BucketRow bucket={s.byPositionSlot.p1} />
                 <BucketRow bucket={s.byPositionSlot.p2} />
-                <BucketRow bucket={s.byPositionSlot.p3} />
+                {(!fb || fb.p3Enabled || s.byPositionSlot.p3.count > 0) && (
+                  <BucketRow bucket={s.byPositionSlot.p3} />
+                )}
                 <tr className="bg-slate-900/50">
                   <td colSpan={9} className="h-px p-0" />
                 </tr>

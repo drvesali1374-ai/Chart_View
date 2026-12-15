@@ -68,6 +68,22 @@ const DEFAULT_RANGES: Record<string, { min: number; max: number; step: number }>
   longFixedSl: { min: 2, max: 10, step: 2 },
   shortFixedTp: { min: 2, max: 12, step: 2 },
   shortFixedSl: { min: 2, max: 10, step: 2 },
+  p2TpLongMult: { min: 10, max: 35, step: 5 },
+  p2SlLongMult: { min: 3, max: 12, step: 3 },
+  p2TpShortMult: { min: 12, max: 40, step: 6 },
+  p2SlShortMult: { min: 2, max: 10, step: 2 },
+  p2LongFixedTp: { min: 2, max: 12, step: 2 },
+  p2LongFixedSl: { min: 2, max: 10, step: 2 },
+  p2ShortFixedTp: { min: 2, max: 12, step: 2 },
+  p2ShortFixedSl: { min: 2, max: 10, step: 2 },
+  p3TpLongMult: { min: 10, max: 35, step: 5 },
+  p3SlLongMult: { min: 3, max: 12, step: 3 },
+  p3TpShortMult: { min: 12, max: 40, step: 6 },
+  p3SlShortMult: { min: 2, max: 10, step: 2 },
+  p3LongFixedTp: { min: 2, max: 12, step: 2 },
+  p3LongFixedSl: { min: 2, max: 10, step: 2 },
+  p3ShortFixedTp: { min: 2, max: 12, step: 2 },
+  p3ShortFixedSl: { min: 2, max: 10, step: 2 },
   positionSizePct: { min: 10, max: 50, step: 10 },
   // Key Price Levels
   keyLevelLookbackBars: { min: 40, max: 200, step: 40 },
@@ -749,6 +765,13 @@ export function StrategyOptimizerView({
                             ) : (
                               <span className="px-1.5 py-0.5 rounded border bg-slate-900 border-slate-800 text-slate-500">
                                 بدون کمکی
+                              </span>
+                            )}
+                            {(Boolean(fbStats?.multiStageEnabled) || Boolean(run.params?.enableP2)) && (
+                              <span className="px-1.5 py-0.5 rounded border bg-sky-500/15 border-sky-500/35 text-sky-300 font-mono-tabular">
+                                {Boolean(fbStats?.p3Enabled) || Boolean(run.params?.enableP3)
+                                  ? 'P1→P2→P3'
+                                  : 'P1→P2'}
                               </span>
                             )}
                           </div>

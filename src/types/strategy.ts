@@ -35,6 +35,13 @@ export type TrendStagedParams = {
   pos3SizePct: number;
 };
 
+export type StageDirectionMode = 'same' | 'opposite';
+export type StageEntryTiming = 'immediate_on_sl' | 'next_candle_open';
+export type TradeEntryTriggerReason =
+  | 'initial_signal'
+  | 'sl_followup_immediate'
+  | 'sl_followup_next_candle';
+
 export type FakeBreakoutParams = {
   // Primary level source
   levelSourceMode: LevelSourceMode;
@@ -59,15 +66,40 @@ export type FakeBreakoutParams = {
   breakSequenceLifetime: number;
   enableMeaningfulBreakFilter: boolean;
   htfConfirmationSource: HtfConfirmationSource;
-  tpLongMult: number;
-  slLongMult: number;
-  tpShortMult: number;
-  slShortMult: number;
+  tpLongMult: number | null;
+  slLongMult: number | null;
+  tpShortMult: number | null;
+  slShortMult: number | null;
   longFixedTp: number | null;
   longFixedSl: number | null;
   shortFixedTp: number | null;
   shortFixedSl: number | null;
   positionSizePct: number;
+
+  // Multi-stage follow-up management (Primary Fake Breakout only: P1 -> P2 -> P3)
+  enableP2: boolean;
+  p2DirectionMode: StageDirectionMode;
+  p2EntryTiming: StageEntryTiming;
+  p2TpLongMult: number | null;
+  p2SlLongMult: number | null;
+  p2TpShortMult: number | null;
+  p2SlShortMult: number | null;
+  p2LongFixedTp: number | null;
+  p2LongFixedSl: number | null;
+  p2ShortFixedTp: number | null;
+  p2ShortFixedSl: number | null;
+
+  enableP3: boolean;
+  p3DirectionMode: StageDirectionMode;
+  p3EntryTiming: StageEntryTiming;
+  p3TpLongMult: number | null;
+  p3SlLongMult: number | null;
+  p3TpShortMult: number | null;
+  p3SlShortMult: number | null;
+  p3LongFixedTp: number | null;
+  p3LongFixedSl: number | null;
+  p3ShortFixedTp: number | null;
+  p3ShortFixedSl: number | null;
 
   // Auxiliary Fake Breakout (Exit Management)
   enableAuxExit: boolean;
@@ -107,6 +139,8 @@ export interface BacktestAccountConfig {
 export type StrategyParamGroup =
   | 'trend'
   | 'risk'
+  | 'stage_p2'
+  | 'stage_p3'
   | 'sizing'
   | 'indicators'
   | 'key_levels'
@@ -127,6 +161,7 @@ export interface StrategyParamField {
   description?: string;
   options?: Array<{ value: string; label: string }>;
   visibleWhen?: (params: Record<string, unknown>) => boolean;
+  disabledWhen?: (params: Record<string, unknown>) => boolean;
 }
 
 export type CycleEndReason =
@@ -171,6 +206,11 @@ export interface StrategyTrade {
   sizePct: number;
   tpPrice: number;
   slPrice: number;
+  tpSource?: 'fixed_pct' | 'atr_mult';
+  slSource?: 'fixed_pct' | 'atr_mult';
+  entryTriggerReason?: TradeEntryTriggerReason;
+  triggeredByTradeId?: string;
+  triggeredBySlPrice?: number;
   exitBarIdx?: number;
   exitTimeMs?: number;
   exitPrice?: number;
@@ -219,6 +259,7 @@ export interface BreakLifecycleRecord {
   slPrice?: number;
   tpSource?: 'fixed_pct' | 'atr_mult';
   slSource?: 'fixed_pct' | 'atr_mult';
+  cycleId?: string;
   tradeId?: string;
   tradeExitReason?: StrategyTrade['exitReason'];
   tradeNetPnl?: number;
@@ -263,6 +304,23 @@ export interface FakeBreakoutAnalytics {
   detectionMethod: BreakDetectionMethod;
   htfSource: HtfConfirmationSource;
   lifecycleEnabled: boolean;
+
+  // Multi-stage follow-up metrics (P1 -> P2 -> P3)
+  multiStageEnabled?: boolean;
+  p2Enabled?: boolean;
+  p3Enabled?: boolean;
+  p1Count?: number;
+  p1TpCount?: number;
+  p1SlCount?: number;
+  p1AuxCount?: number;
+  p2Count?: number;
+  p2TpCount?: number;
+  p2SlCount?: number;
+  p2AuxCount?: number;
+  p3Count?: number;
+  p3TpCount?: number;
+  p3SlCount?: number;
+  p3AuxCount?: number;
 
   // Level source & Key Levels metrics
   levelSourceMode: LevelSourceMode;

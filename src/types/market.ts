@@ -352,6 +352,9 @@ export interface TradePositionEvent {
   qty?: number;
   cycleId?: string;
   positionNumber?: 1 | 2 | 3;
+  entryTriggerReason?: 'initial_signal' | 'sl_followup_immediate' | 'sl_followup_next_candle';
+  tpSource?: 'fixed_pct' | 'atr_mult';
+  slSource?: 'fixed_pct' | 'atr_mult';
   exitReason?: 'tp' | 'sl' | 'reversed_by_cycle' | 'aux_fake_breakout' | 'open';
   auxExitTimeMs?: number;
   auxSignalCloseTimeMs?: number;

@@ -23,6 +23,7 @@ import type {
   StrategyCycle,
   StrategyDefinition,
   StrategyTrade,
+  TradeEntryTriggerReason,
 } from '../../types/strategy';
 import { getTimeframeMs, isTimeframeCompatible, TIMEFRAME_SPECS } from '../timeframes';
 import { computeStrategyAnalytics } from './analytics';
@@ -63,6 +64,30 @@ export const DEFAULT_FAKE_BREAKOUT_PARAMS: FakeBreakoutParams = {
   shortFixedSl: 6,
   positionSizePct: 20,
 
+  enableP2: false,
+  p2DirectionMode: 'opposite',
+  p2EntryTiming: 'immediate_on_sl',
+  p2TpLongMult: 20,
+  p2SlLongMult: 6,
+  p2TpShortMult: 24,
+  p2SlShortMult: 4,
+  p2LongFixedTp: null,
+  p2LongFixedSl: null,
+  p2ShortFixedTp: null,
+  p2ShortFixedSl: null,
+
+  enableP3: false,
+  p3DirectionMode: 'opposite',
+  p3EntryTiming: 'immediate_on_sl',
+  p3TpLongMult: 20,
+  p3SlLongMult: 6,
+  p3TpShortMult: 24,
+  p3SlShortMult: 4,
+  p3LongFixedTp: null,
+  p3LongFixedSl: null,
+  p3ShortFixedTp: null,
+  p3ShortFixedSl: null,
+
   enableAuxExit: false,
   auxTimeframe: '15m',
   auxExitPolicy: 'opposite_only',
@@ -87,6 +112,56 @@ export const DEFAULT_FAKE_BREAKOUT_PARAMS: FakeBreakoutParams = {
   auxKeyLevelClusterTolerancePct: 0.35,
   auxKeyLevelMaxCount: 6,
 };
+
+const NULLABLE_TARGET_KEYS = new Set<keyof FakeBreakoutParams>([
+  'tpLongMult',
+  'slLongMult',
+  'tpShortMult',
+  'slShortMult',
+  'longFixedTp',
+  'longFixedSl',
+  'shortFixedTp',
+  'shortFixedSl',
+  'p2TpLongMult',
+  'p2SlLongMult',
+  'p2TpShortMult',
+  'p2SlShortMult',
+  'p2LongFixedTp',
+  'p2LongFixedSl',
+  'p2ShortFixedTp',
+  'p2ShortFixedSl',
+  'p3TpLongMult',
+  'p3SlLongMult',
+  'p3TpShortMult',
+  'p3SlShortMult',
+  'p3LongFixedTp',
+  'p3LongFixedSl',
+  'p3ShortFixedTp',
+  'p3ShortFixedSl',
+]);
+
+export function mergeFakeBreakoutParams(
+  raw?: Partial<FakeBreakoutParams> | Record<string, unknown>
+): FakeBreakoutParams {
+  const out: Record<string, unknown> = { ...DEFAULT_FAKE_BREAKOUT_PARAMS };
+  if (!raw) return out as FakeBreakoutParams;
+  for (const key of Object.keys(DEFAULT_FAKE_BREAKOUT_PARAMS) as Array<keyof FakeBreakoutParams>) {
+    if (Object.prototype.hasOwnProperty.call(raw, key) && raw[key] !== undefined) {
+      if (NULLABLE_TARGET_KEYS.has(key)) {
+        const v = raw[key];
+        if (v === null || v === '') {
+          out[key] = null;
+        } else {
+          const n = Number(v);
+          out[key] = Number.isFinite(n) ? n : null;
+        }
+      } else {
+        out[key] = raw[key];
+      }
+    }
+  }
+  return out as FakeBreakoutParams;
+}
 
 export interface PreviousDailyLevelsSeries {
   prevDailyHigh: Array<number | null>;
@@ -310,35 +385,114 @@ function normalizeNullablePositive(val: unknown): number | null {
   return num;
 }
 
-export function computeSignalTargets(input: {
+function normalizeNullableRawNumber(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : null;
+}
+
+export interface StageTargetFields {
+  tpLongMult: unknown;
+  slLongMult: unknown;
+  tpShortMult: unknown;
+  slShortMult: unknown;
+  longFixedTp: unknown;
+  longFixedSl: unknown;
+  shortFixedTp: unknown;
+  shortFixedSl: unknown;
+}
+
+export function getStageTargetFields(
+  params: FakeBreakoutParams,
+  stage: 1 | 2 | 3
+): StageTargetFields {
+  if (stage === 2) {
+    return {
+      tpLongMult: params.p2TpLongMult,
+      slLongMult: params.p2SlLongMult,
+      tpShortMult: params.p2TpShortMult,
+      slShortMult: params.p2SlShortMult,
+      longFixedTp: params.p2LongFixedTp,
+      longFixedSl: params.p2LongFixedSl,
+      shortFixedTp: params.p2ShortFixedTp,
+      shortFixedSl: params.p2ShortFixedSl,
+    };
+  }
+  if (stage === 3) {
+    return {
+      tpLongMult: params.p3TpLongMult,
+      slLongMult: params.p3SlLongMult,
+      tpShortMult: params.p3TpShortMult,
+      slShortMult: params.p3SlShortMult,
+      longFixedTp: params.p3LongFixedTp,
+      longFixedSl: params.p3LongFixedSl,
+      shortFixedTp: params.p3ShortFixedTp,
+      shortFixedSl: params.p3ShortFixedSl,
+    };
+  }
+  return {
+    tpLongMult: params.tpLongMult,
+    slLongMult: params.slLongMult,
+    tpShortMult: params.tpShortMult,
+    slShortMult: params.slShortMult,
+    longFixedTp: params.longFixedTp,
+    longFixedSl: params.longFixedSl,
+    shortFixedTp: params.shortFixedTp,
+    shortFixedSl: params.shortFixedSl,
+  };
+}
+
+export type StageTargetResolution =
+  | {
+      ok: true;
+      tpPrice: number;
+      slPrice: number;
+      tpSource: 'fixed_pct' | 'atr_mult';
+      slSource: 'fixed_pct' | 'atr_mult';
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+export function tryComputeStageTargets(input: {
   direction: SignalDirection;
   signalPrice: number;
   atr: number;
+  stage: 1 | 2 | 3;
   params: FakeBreakoutParams;
-}): {
-  tpPrice: number;
-  slPrice: number;
-  tpSource: 'fixed_pct' | 'atr_mult';
-  slSource: 'fixed_pct' | 'atr_mult';
-} {
-  const { direction, signalPrice, atr, params } = input;
-  const longFixedTp = normalizeNullablePositive(params.longFixedTp);
-  const longFixedSl = normalizeNullablePositive(params.longFixedSl);
-  const shortFixedTp = normalizeNullablePositive(params.shortFixedTp);
-  const shortFixedSl = normalizeNullablePositive(params.shortFixedSl);
+}): StageTargetResolution {
+  const { direction, signalPrice, atr, stage, params } = input;
+  const f = getStageTargetFields(params, stage);
+  const stageTag = `P${stage}`;
 
   if (direction === 'long') {
-    const tpSource: 'fixed_pct' | 'atr_mult' = longFixedTp !== null ? 'fixed_pct' : 'atr_mult';
-    const slSource: 'fixed_pct' | 'atr_mult' = longFixedSl !== null ? 'fixed_pct' : 'atr_mult';
+    const fixedTp = normalizeNullablePositive(f.longFixedTp);
+    const fixedSl = normalizeNullablePositive(f.longFixedSl);
+    const atrTp = normalizeNullablePositive(f.tpLongMult);
+    const atrSl = normalizeNullablePositive(f.slLongMult);
+
+    if (fixedTp === null && atrTp === null) {
+      return {
+        ok: false,
+        error: `برای حد سود لانگ (${stageTag}) باید حداقل یکی از ضریب ATR یا درصد ثابت را وارد کنید.`,
+      };
+    }
+    if (fixedSl === null && atrSl === null) {
+      return {
+        ok: false,
+        error: `برای حد ضرر لانگ (${stageTag}) باید حداقل یکی از ضریب ATR یا درصد ثابت را وارد کنید.`,
+      };
+    }
+
+    const tpSource: 'fixed_pct' | 'atr_mult' = fixedTp !== null ? 'fixed_pct' : 'atr_mult';
+    const slSource: 'fixed_pct' | 'atr_mult' = fixedSl !== null ? 'fixed_pct' : 'atr_mult';
     const rawTp =
-      longFixedTp !== null
-        ? signalPrice * (1 + longFixedTp / 100)
-        : signalPrice + atr * params.tpLongMult;
+      fixedTp !== null ? signalPrice * (1 + fixedTp / 100) : signalPrice + atr * atrTp!;
     const rawSl =
-      longFixedSl !== null
-        ? signalPrice * (1 - longFixedSl / 100)
-        : signalPrice - atr * params.slLongMult;
+      fixedSl !== null ? signalPrice * (1 - fixedSl / 100) : signalPrice - atr * atrSl!;
     return {
+      ok: true,
       tpPrice: Math.max(1e-8, rawTp),
       slPrice: Math.max(1e-8, rawSl),
       tpSource,
@@ -346,22 +500,67 @@ export function computeSignalTargets(input: {
     };
   }
 
-  const tpSource: 'fixed_pct' | 'atr_mult' = shortFixedTp !== null ? 'fixed_pct' : 'atr_mult';
-  const slSource: 'fixed_pct' | 'atr_mult' = shortFixedSl !== null ? 'fixed_pct' : 'atr_mult';
+  const fixedTp = normalizeNullablePositive(f.shortFixedTp);
+  const fixedSl = normalizeNullablePositive(f.shortFixedSl);
+  const atrTp = normalizeNullablePositive(f.tpShortMult);
+  const atrSl = normalizeNullablePositive(f.slShortMult);
+
+  if (fixedTp === null && atrTp === null) {
+    return {
+      ok: false,
+      error: `برای حد سود شورت (${stageTag}) باید حداقل یکی از ضریب ATR یا درصد ثابت را وارد کنید.`,
+    };
+  }
+  if (fixedSl === null && atrSl === null) {
+    return {
+      ok: false,
+      error: `برای حد ضرر شورت (${stageTag}) باید حداقل یکی از ضریب ATR یا درصد ثابت را وارد کنید.`,
+    };
+  }
+
+  const tpSource: 'fixed_pct' | 'atr_mult' = fixedTp !== null ? 'fixed_pct' : 'atr_mult';
+  const slSource: 'fixed_pct' | 'atr_mult' = fixedSl !== null ? 'fixed_pct' : 'atr_mult';
   const rawTp =
-    shortFixedTp !== null
-      ? signalPrice * (1 - shortFixedTp / 100)
-      : signalPrice - atr * params.tpShortMult;
+    fixedTp !== null ? signalPrice * (1 - fixedTp / 100) : signalPrice - atr * atrTp!;
   const rawSl =
-    shortFixedSl !== null
-      ? signalPrice * (1 + shortFixedSl / 100)
-      : signalPrice + atr * params.slShortMult;
+    fixedSl !== null ? signalPrice * (1 + fixedSl / 100) : signalPrice + atr * atrSl!;
 
   return {
+    ok: true,
     tpPrice: Math.max(1e-8, rawTp),
     slPrice: Math.max(1e-8, rawSl),
     tpSource,
     slSource,
+  };
+}
+
+export function computeSignalTargets(input: {
+  direction: SignalDirection;
+  signalPrice: number;
+  atr: number;
+  params: FakeBreakoutParams;
+  stage?: 1 | 2 | 3;
+}): {
+  tpPrice: number;
+  slPrice: number;
+  tpSource: 'fixed_pct' | 'atr_mult';
+  slSource: 'fixed_pct' | 'atr_mult';
+} {
+  const res = tryComputeStageTargets({
+    direction: input.direction,
+    signalPrice: input.signalPrice,
+    atr: input.atr,
+    stage: input.stage ?? 1,
+    params: input.params,
+  });
+  if (!res.ok) {
+    throw new Error(res.error);
+  }
+  return {
+    tpPrice: res.tpPrice,
+    slPrice: res.slPrice,
+    tpSource: res.tpSource,
+    slSource: res.slSource,
   };
 }
 
@@ -404,6 +603,7 @@ export interface FakeBreakoutSignalEngineResult {
   breakLifecycles: BreakLifecycleRecord[];
   dailyLevels: StrategyDailyLevelSegment[];
   keyLevels: StrategyKeyLevelSegment[];
+  atrSeries: Array<number | null>;
   keyLevelsDetectedCount: number;
   avgKeyLevelTouches: number;
   formingBarsSkipped: number;
@@ -482,6 +682,7 @@ export function generateFakeBreakoutSignals(input: {
       breakLifecycles: [],
       dailyLevels: [],
       keyLevels: [],
+      atrSeries: [],
       keyLevelsDetectedCount: 0,
       avgKeyLevelTouches: 0,
       formingBarsSkipped: 0,
@@ -667,23 +868,32 @@ export function generateFakeBreakoutSignals(input: {
     atrVal: number
   ) => {
     const signalPrice = bar.close;
-    record.status = 'signal_generated';
-    record.endBarIdx = barIdx;
-    record.endTimeMs = bar.closeTime;
-    record.signalPrice = signalPrice;
-
     if (targetParamsForPrimary) {
-      const targets = computeSignalTargets({
+      const targets = tryComputeStageTargets({
         direction: record.direction,
         signalPrice,
         atr: atrVal,
+        stage: 1,
         params: targetParamsForPrimary,
       });
+      if (!targets.ok) {
+        record.status = 'rejected_filters';
+        record.endBarIdx = barIdx;
+        record.endTimeMs = bar.closeTime;
+        record.rejectionReasons = [...record.rejectionReasons, targets.error];
+        warnings.push(targets.error);
+        return;
+      }
       record.tpPrice = targets.tpPrice;
       record.slPrice = targets.slPrice;
       record.tpSource = targets.tpSource;
       record.slSource = targets.slSource;
     }
+
+    record.status = 'signal_generated';
+    record.endBarIdx = barIdx;
+    record.endTimeMs = bar.closeTime;
+    record.signalPrice = signalPrice;
 
     signals.push({
       signalBarIdx: barIdx,
@@ -1171,6 +1381,7 @@ export function generateFakeBreakoutSignals(input: {
     breakLifecycles,
     dailyLevels: useDailyLevels && dailySeries ? dailySeries.segments : [],
     keyLevels: keySeries ? keySeries.segments : [],
+    atrSeries,
     keyLevelsDetectedCount: keySeries ? keySeries.uniqueLevelsDetectedCount : 0,
     avgKeyLevelTouches: keySeries ? keySeries.avgLevelTouches : 0,
     formingBarsSkipped,
@@ -1181,16 +1392,23 @@ export function generateFakeBreakoutSignals(input: {
 interface PendingFakeBreakoutOrder {
   cycleId: string;
   breakRecordId: string;
+  positionNumber: 1 | 2 | 3;
   direction: SignalDirection;
+  entryTriggerReason: TradeEntryTriggerReason;
+  triggeredByTradeId?: string;
+  triggeredBySlPrice?: number;
   signalBarIdx: number;
   signalTimeMs: number;
   signalPrice: number;
+  atrAtDecision: number;
   targetOpenBarIdx: number;
-  tpPrice: number;
-  slPrice: number;
+  tpPrice?: number;
+  slPrice?: number;
+  tpSource?: 'fixed_pct' | 'atr_mult';
+  slSource?: 'fixed_pct' | 'atr_mult';
   sizePct: number;
-  qty: number;
-  equityAtDecision: number;
+  qty?: number;
+  equityAtDecision?: number;
 }
 
 interface PendingAuxExitOrder {
@@ -1225,7 +1443,7 @@ export function runFakeBreakoutBacktest(input: {
 }): StrategyBacktestResult {
   const tStartPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const { datasetId, symbol, exchange, marketType, timeframe, candles, account } = input;
-  const params: FakeBreakoutParams = { ...DEFAULT_FAKE_BREAKOUT_PARAMS, ...input.params };
+  const params = mergeFakeBreakoutParams(input.params);
   const warnings: string[] = [];
 
   if (candles.length === 0) {
@@ -1290,6 +1508,21 @@ export function runFakeBreakoutBacktest(input: {
           detectionMethod: params.breakDetectionMethod,
           htfSource: params.htfConfirmationSource,
           lifecycleEnabled: params.enableBreakLifecycleManagement,
+          multiStageEnabled: Boolean(params.enableP2),
+          p2Enabled: Boolean(params.enableP2),
+          p3Enabled: Boolean(params.enableP2) && Boolean(params.enableP3),
+          p1Count: 0,
+          p1TpCount: 0,
+          p1SlCount: 0,
+          p1AuxCount: 0,
+          p2Count: 0,
+          p2TpCount: 0,
+          p2SlCount: 0,
+          p2AuxCount: 0,
+          p3Count: 0,
+          p3TpCount: 0,
+          p3SlCount: 0,
+          p3AuxCount: 0,
           levelSourceMode: params.levelSourceMode,
           keyLevelsDetectedCount: 0,
           avgKeyLevelTouches: 0,
@@ -1464,21 +1697,229 @@ export function runFakeBreakoutBacktest(input: {
     // Drop any other stale pending aux exits referencing this now-closed trade
     pendingAuxExits = pendingAuxExits.filter((p) => p.tradeId !== trade.id);
 
-    const brkRec = breakLifecycles.find((b) => b.tradeId === trade.id);
+    const brkRec = breakLifecycles.find(
+      (b) => b.cycleId === trade.cycleId || b.tradeId === trade.id
+    );
     if (brkRec) {
       brkRec.tradeExitReason = trade.exitReason;
-      brkRec.tradeNetPnl = trade.netPnl;
+      brkRec.tradeNetPnl = cycle ? cycle.totalNetPnl : trade.netPnl;
     }
+  };
+
+  const getCausalAtrAtBar = (barIdx: number, preferPrevBarForIntrabar: boolean): number => {
+    const atrArr = primarySignalResult.atrSeries;
+    if (preferPrevBarForIntrabar) {
+      const prev = barIdx > 0 ? atrArr[barIdx - 1] : null;
+      if (prev !== null && prev > 0) return prev;
+    }
+    const curr = atrArr[barIdx];
+    if (curr !== null && curr > 0) return curr;
+    const prev = barIdx > 0 ? atrArr[barIdx - 1] : null;
+    if (prev !== null && prev > 0) return prev;
+    const b = candles[barIdx];
+    return Math.max(1e-8, b.high - b.low);
+  };
+
+  const handleStopLossStageFollowUp = (
+    closedTrade: StrategyTrade,
+    cycle: StrategyCycle,
+    primaryBarIdx: number,
+    closeStampMs: number
+  ) => {
+    const p2Active = Boolean(params.enableP2);
+    const p3Active = p2Active && Boolean(params.enableP3);
+    const nextStage: 2 | 3 | null =
+      closedTrade.positionNumber === 1 && p2Active
+        ? 2
+        : closedTrade.positionNumber === 2 && p3Active
+          ? 3
+          : null;
+
+    if (nextStage === null) {
+      cycle.status = 'completed';
+      cycle.endReason = 'sl_3_failed';
+      cycle.endTimeMs = closeStampMs;
+      return;
+    }
+
+    const dirMode = nextStage === 2 ? params.p2DirectionMode : params.p3DirectionMode;
+    const nextDir: SignalDirection =
+      dirMode === 'same'
+        ? closedTrade.direction
+        : closedTrade.direction === 'long'
+          ? 'short'
+          : 'long';
+    const timing = nextStage === 2 ? params.p2EntryTiming : params.p3EntryTiming;
+
+    const pBar = candles[primaryBarIdx];
+    const slMarker: StrategyDecisionMarker = {
+      id: `fb_slm_${cycle.cycleNumber}_p${closedTrade.positionNumber}`,
+      cycleId: cycle.id,
+      timeMs: pBar.openTime,
+      price: closedTrade.slPrice,
+      high: pBar.high,
+      low: pBar.low,
+      candleClass: 'B',
+      purpose: 'sl_trigger',
+      evaluatedSide: closedTrade.direction === 'long' ? 'lower' : 'upper',
+      resultingDirection: nextDir,
+    };
+    allMarkers.push(slMarker);
+    cycle.decisionMarkers.push(slMarker);
+
+    const brkRec = breakLifecycles.find((b) => b.cycleId === cycle.id);
+
+    if (timing === 'immediate_on_sl') {
+      const refTriggerPrice = closedTrade.slPrice;
+
+      if (account.executionMode === 'net_tv') {
+        const opposing = openTrades.filter((ot) => ot.direction !== nextDir);
+        for (const opp of opposing) {
+          closeTrade(opp, primaryBarIdx, closeStampMs, refTriggerPrice, 'reversed_by_cycle', false, cycle.id);
+          const oppCycle = cycleById.get(opp.cycleId);
+          if (oppCycle && oppCycle.status === 'active') {
+            oppCycle.status = 'completed';
+            oppCycle.endReason = 'reversed_by_cycle';
+            oppCycle.endTimeMs = closeStampMs;
+            oppCycle.pnlAttributable = true;
+          }
+        }
+      }
+
+      const fillPrice =
+        nextDir === 'long'
+          ? refTriggerPrice * (1 + slippageRate)
+          : refTriggerPrice * (1 - slippageRate);
+      const causalAtr = getCausalAtrAtBar(primaryBarIdx, true);
+      const stageTargets = tryComputeStageTargets({
+        direction: nextDir,
+        signalPrice: fillPrice,
+        atr: causalAtr,
+        stage: nextStage,
+        params,
+      });
+
+      if (!stageTargets.ok) {
+        warnings.push(stageTargets.error);
+        cycle.status = 'completed';
+        cycle.endReason = 'sl_3_failed';
+        cycle.endTimeMs = closeStampMs;
+        return;
+      }
+
+      const { equity } = computeMarkEquity(refTriggerPrice);
+      const alloc = Math.max(0, equity) * (params.positionSizePct / 100);
+      const qty = roundQtyToStep(alloc / Math.max(1e-12, fillPrice), account.qtyStep);
+      if (qty <= 0) {
+        warnings.push(
+          `موجودی کافی برای باز کردن پوزیشن P${nextStage} در چرخه #${cycle.cycleNumber} وجود نداشت.`
+        );
+        cycle.status = 'completed';
+        cycle.endReason = 'sl_3_failed';
+        cycle.endTimeMs = closeStampMs;
+        return;
+      }
+
+      const notionalValue = qty * fillPrice;
+      const entryComm = notionalValue * commissionRate;
+      cash -= entryComm;
+
+      tradeCounter++;
+      const newTrade: StrategyTrade = {
+        id: `fb_tr_${tradeCounter}`,
+        cycleId: cycle.id,
+        cycleNumber: cycle.cycleNumber,
+        positionNumber: nextStage,
+        direction: nextDir,
+        signalBarIdx: primaryBarIdx,
+        signalTimeMs: closeStampMs,
+        signalPrice: refTriggerPrice,
+        signalCandleClass: 'B',
+        entryBarIdx: primaryBarIdx,
+        entryTimeMs: closeStampMs,
+        entryPrice: fillPrice,
+        qty,
+        notionalValue,
+        equityAtDecision: equity,
+        sizePct: params.positionSizePct,
+        tpPrice: stageTargets.tpPrice,
+        slPrice: stageTargets.slPrice,
+        tpSource: stageTargets.tpSource,
+        slSource: stageTargets.slSource,
+        entryTriggerReason: 'sl_followup_immediate',
+        triggeredByTradeId: closedTrade.id,
+        triggeredBySlPrice: closedTrade.slPrice,
+        exitReason: 'open',
+        grossPnl: 0,
+        commissionPaid: entryComm,
+        netPnl: -entryComm,
+        pnlPercentOnNotional: 0,
+        pnlPercentOnEquity: 0,
+        holdingBars: 1,
+      };
+
+      cycle.positionsOpened += 1;
+      cycle.totalNetPnl -= entryComm;
+      cycle.totalCommission += entryComm;
+      cycle.trades.push(newTrade);
+      allTrades.push(newTrade);
+      openTrades.push(newTrade);
+
+      if (brkRec) {
+        brkRec.tradeExitReason = 'open';
+        brkRec.tradeNetPnl = cycle.totalNetPnl;
+      }
+      return;
+    }
+
+    // timing === 'next_candle_open'
+    const nextBarIdx = primaryBarIdx + 1;
+    if (nextBarIdx >= candles.length) {
+      unfilledNoNextBar++;
+      warnings.push(
+        `چرخه #${cycle.cycleNumber}: پس از حد ضرر P${closedTrade.positionNumber} کندل بعدی برای ورود P${nextStage} وجود نداشت.`
+      );
+      cycle.status = 'completed';
+      cycle.endReason = 'no_next_bar';
+      cycle.endTimeMs = closeStampMs;
+      return;
+    }
+
+    pendingOrders.push({
+      cycleId: cycle.id,
+      breakRecordId: brkRec?.id ?? '',
+      positionNumber: nextStage,
+      direction: nextDir,
+      entryTriggerReason: 'sl_followup_next_candle',
+      triggeredByTradeId: closedTrade.id,
+      triggeredBySlPrice: closedTrade.slPrice,
+      signalBarIdx: primaryBarIdx,
+      signalTimeMs: closeStampMs,
+      signalPrice: closedTrade.slPrice,
+      atrAtDecision: getCausalAtrAtBar(primaryBarIdx, false),
+      targetOpenBarIdx: nextBarIdx,
+      sizePct: params.positionSizePct,
+    });
   };
 
   const evaluateTpSlOnBar = (
     checkBar: Candle,
     primaryBarIdx: number,
-    closeStampMs: number
+    closeStampMs: number,
+    isPrimaryFullBar: boolean
   ): Set<string> => {
     const closedHere = new Set<string>();
     const snapshotOpen = [...openTrades];
     for (const trade of snapshotOpen) {
+      if (trade.entryTimeMs >= closeStampMs) continue;
+      if (
+        isPrimaryFullBar &&
+        trade.entryBarIdx === primaryBarIdx &&
+        trade.entryTimeMs > checkBar.openTime
+      ) {
+        continue;
+      }
+
       const tpTouched =
         trade.direction === 'long' ? checkBar.high >= trade.tpPrice : checkBar.low <= trade.tpPrice;
       const slTouched =
@@ -1511,9 +1952,7 @@ export function runFakeBreakoutBacktest(input: {
             ? trade.slPrice * (1 - slippageRate * 0.5)
             : trade.slPrice * (1 + slippageRate * 0.5);
         closeTrade(trade, primaryBarIdx, closeStampMs, slFill, 'sl', bothTouched);
-        cycle.status = 'completed';
-        cycle.endReason = 'sl_3_failed';
-        cycle.endTimeMs = closeStampMs;
+        handleStopLossStageFollowUp(trade, cycle, primaryBarIdx, closeStampMs);
       }
       closedHere.add(trade.id);
     }
@@ -1712,7 +2151,8 @@ export function runFakeBreakoutBacktest(input: {
       for (const order of dueOrders) {
         const cycle = cycleById.get(order.cycleId);
         if (!cycle || cycle.status !== 'active') continue;
-        if (order.qty <= 0) {
+
+        if (order.positionNumber === 1 && (order.qty ?? 0) <= 0) {
           cycle.status = 'completed';
           cycle.endReason = 'no_next_bar';
           cycle.endTimeMs = bar.openTime;
@@ -1737,7 +2177,50 @@ export function runFakeBreakoutBacktest(input: {
           order.direction === 'long'
             ? bar.open * (1 + slippageRate)
             : bar.open * (1 - slippageRate);
-        const notionalValue = order.qty * fillPrice;
+
+        let qty = order.qty ?? 0;
+        let equityAtDecision = order.equityAtDecision ?? 0;
+        let tpPrice = order.tpPrice ?? fillPrice;
+        let slPrice = order.slPrice ?? fillPrice;
+        let tpSource = order.tpSource;
+        let slSource = order.slSource;
+
+        if (order.positionNumber > 1) {
+          const stageTargets = tryComputeStageTargets({
+            direction: order.direction,
+            signalPrice: fillPrice,
+            atr: order.atrAtDecision,
+            stage: order.positionNumber,
+            params,
+          });
+          if (!stageTargets.ok) {
+            warnings.push(stageTargets.error);
+            cycle.status = 'completed';
+            cycle.endReason = 'sl_3_failed';
+            cycle.endTimeMs = bar.openTime;
+            continue;
+          }
+          tpPrice = stageTargets.tpPrice;
+          slPrice = stageTargets.slPrice;
+          tpSource = stageTargets.tpSource;
+          slSource = stageTargets.slSource;
+
+          const mark = computeMarkEquity(bar.open);
+          equityAtDecision = mark.equity;
+          const alloc = Math.max(0, equityAtDecision) * (order.sizePct / 100);
+          qty = roundQtyToStep(alloc / Math.max(1e-12, fillPrice), account.qtyStep);
+          if (qty <= 0) {
+            warnings.push(
+              `موجودی کافی برای باز کردن پوزیشن P${order.positionNumber} در چرخه #${cycle.cycleNumber} وجود نداشت.`
+            );
+            cycle.status = 'completed';
+            cycle.endReason = 'sl_3_failed';
+            cycle.endTimeMs = bar.openTime;
+            continue;
+          }
+        }
+
+        const notionalValue = qty * fillPrice;
         const entryComm = notionalValue * commissionRate;
         cash -= entryComm;
 
@@ -1746,7 +2229,7 @@ export function runFakeBreakoutBacktest(input: {
           id: `fb_tr_${tradeCounter}`,
           cycleId: cycle.id,
           cycleNumber: cycle.cycleNumber,
-          positionNumber: 1,
+          positionNumber: order.positionNumber,
           direction: order.direction,
           signalBarIdx: order.signalBarIdx,
           signalTimeMs: order.signalTimeMs,
@@ -1755,12 +2238,17 @@ export function runFakeBreakoutBacktest(input: {
           entryBarIdx: i,
           entryTimeMs: bar.openTime,
           entryPrice: fillPrice,
-          qty: order.qty,
+          qty,
           notionalValue,
-          equityAtDecision: order.equityAtDecision,
+          equityAtDecision,
           sizePct: order.sizePct,
-          tpPrice: order.tpPrice,
-          slPrice: order.slPrice,
+          tpPrice,
+          slPrice,
+          tpSource,
+          slSource,
+          entryTriggerReason: order.entryTriggerReason,
+          triggeredByTradeId: order.triggeredByTradeId,
+          triggeredBySlPrice: order.triggeredBySlPrice,
           exitReason: 'open',
           grossPnl: 0,
           commissionPaid: entryComm,
@@ -1770,20 +2258,23 @@ export function runFakeBreakoutBacktest(input: {
           holdingBars: 1,
         };
 
-        const brkRec = breakById.get(order.breakRecordId);
-        if (brkRec) {
-          brkRec.entryPrice = fillPrice;
-          brkRec.tradeId = newTrade.id;
-          brkRec.tradeExitReason = 'open';
-          brkRec.tradeNetPnl = newTrade.netPnl;
-        }
-
-        cycle.positionsOpened = 1;
+        cycle.positionsOpened += 1;
         cycle.totalNetPnl -= entryComm;
         cycle.totalCommission += entryComm;
         cycle.trades.push(newTrade);
         allTrades.push(newTrade);
         openTrades.push(newTrade);
+
+        const brkRec = breakById.get(order.breakRecordId) ?? breakLifecycles.find((b) => b.cycleId === cycle.id);
+        if (brkRec) {
+          if (order.positionNumber === 1) {
+            brkRec.entryPrice = fillPrice;
+            brkRec.tradeId = newTrade.id;
+            brkRec.cycleId = cycle.id;
+          }
+          brkRec.tradeExitReason = 'open';
+          brkRec.tradeNetPnl = cycle.totalNetPnl;
+        }
       }
     }
 
@@ -1791,7 +2282,7 @@ export function runFakeBreakoutBacktest(input: {
     // STEP B: Intrabar TP/SL & Sub-bar Auxiliary Fake Breakout timeline
     // ---------------------------------------------------------
     if (!auxActive) {
-      evaluateTpSlOnBar(bar, i, bar.closeTime);
+      evaluateTpSlOnBar(bar, i, bar.closeTime, true);
     } else {
       while (
         auxCursor < effectiveAuxCandles.length &&
@@ -1824,7 +2315,7 @@ export function runFakeBreakoutBacktest(input: {
           executeDuePendingAuxExitsAtTime(aBar.openTime, aBar.open, i);
 
           // 2. Check intrabar Primary TP/SL before bar-close aux signal
-          const closedOnSub = evaluateTpSlOnBar(aBar, i, aBar.closeTime);
+          const closedOnSub = evaluateTpSlOnBar(aBar, i, aBar.closeTime, false);
 
           // 3. Evaluate aux signal at closed sub-bar close
           const auxSig = auxSignalsByBarIdx.get(aIdx);
@@ -1838,12 +2329,12 @@ export function runFakeBreakoutBacktest(input: {
           const priMs = getTimeframeMs(timeframe);
           const expectedSubCount = priMs > auxMs ? Math.floor(priMs / Math.max(1, auxMs)) : 1;
           if (subAuxIndices.length < expectedSubCount) {
-            evaluateTpSlOnBar(bar, i, bar.closeTime);
+            evaluateTpSlOnBar(bar, i, bar.closeTime, true);
           }
         }
       } else {
         // auxTimeframe > primary timeframe OR gap over this primary bar
-        const closedOnPrimary = evaluateTpSlOnBar(bar, i, bar.closeTime);
+        const closedOnPrimary = evaluateTpSlOnBar(bar, i, bar.closeTime, true);
         const auxSigAtClose = auxSignalsByCloseTime.get(bar.closeTime);
         if (auxSigAtClose) {
           evaluateAuxSignalAtClose(
@@ -1937,6 +2428,7 @@ export function runFakeBreakoutBacktest(input: {
 
         cycles.push(cycle);
         cycleById.set(cycleId, cycle);
+        record.cycleId = cycleId;
 
         if (hasNextBar) {
           const { equity } = computeMarkEquity(sig.signalPrice);
@@ -1946,13 +2438,18 @@ export function runFakeBreakoutBacktest(input: {
           pendingOrders.push({
             cycleId,
             breakRecordId: record.id,
+            positionNumber: 1,
             direction: record.direction,
+            entryTriggerReason: 'initial_signal',
             signalBarIdx: i,
             signalTimeMs: bar.openTime,
             signalPrice: sig.signalPrice,
+            atrAtDecision: sig.atrVal,
             targetOpenBarIdx: i + 1,
             tpPrice: record.tpPrice ?? sig.signalPrice,
             slPrice: record.slPrice ?? sig.signalPrice,
+            tpSource: record.tpSource,
+            slSource: record.slSource,
             sizePct: params.positionSizePct,
             qty,
             equityAtDecision: equity,
@@ -2008,10 +2505,13 @@ export function runFakeBreakoutBacktest(input: {
     ot.pnlPercentOnEquity = ot.equityAtDecision > 0 ? (ot.netPnl / ot.equityAtDecision) * 100 : 0;
     ot.holdingBars = Math.max(1, candles.length - ot.entryBarIdx);
 
-    const brkRec = breakLifecycles.find((b) => b.tradeId === ot.id);
+    const cycle = cycleById.get(ot.cycleId);
+    const brkRec = breakLifecycles.find((b) => b.cycleId === ot.cycleId || b.tradeId === ot.id);
     if (brkRec) {
       brkRec.tradeExitReason = 'open';
-      brkRec.tradeNetPnl = ot.netPnl;
+      brkRec.tradeNetPnl = cycle
+        ? cycle.totalNetPnl + ot.grossPnl
+        : ot.netPnl;
     }
   }
 
@@ -2076,6 +2576,9 @@ export function runFakeBreakoutBacktest(input: {
 
   const totalBreaks = sortedBreaks.length;
   const auxExitCount = allTrades.filter((t) => t.exitReason === 'aux_fake_breakout').length;
+  const p1Trades = allTrades.filter((t) => t.positionNumber === 1);
+  const p2Trades = allTrades.filter((t) => t.positionNumber === 2);
+  const p3Trades = allTrades.filter((t) => t.positionNumber === 3);
   const fakeBreakoutStats: FakeBreakoutAnalytics = {
     totalMeaningfulBreaks: totalBreaks,
     longBreaks,
@@ -2104,6 +2607,21 @@ export function runFakeBreakoutBacktest(input: {
     detectionMethod: params.breakDetectionMethod,
     htfSource: params.htfConfirmationSource,
     lifecycleEnabled: params.enableBreakLifecycleManagement,
+    multiStageEnabled: Boolean(params.enableP2),
+    p2Enabled: Boolean(params.enableP2),
+    p3Enabled: Boolean(params.enableP2) && Boolean(params.enableP3),
+    p1Count: p1Trades.length,
+    p1TpCount: p1Trades.filter((t) => t.exitReason === 'tp').length,
+    p1SlCount: p1Trades.filter((t) => t.exitReason === 'sl').length,
+    p1AuxCount: p1Trades.filter((t) => t.exitReason === 'aux_fake_breakout').length,
+    p2Count: p2Trades.length,
+    p2TpCount: p2Trades.filter((t) => t.exitReason === 'tp').length,
+    p2SlCount: p2Trades.filter((t) => t.exitReason === 'sl').length,
+    p2AuxCount: p2Trades.filter((t) => t.exitReason === 'aux_fake_breakout').length,
+    p3Count: p3Trades.length,
+    p3TpCount: p3Trades.filter((t) => t.exitReason === 'tp').length,
+    p3SlCount: p3Trades.filter((t) => t.exitReason === 'sl').length,
+    p3AuxCount: p3Trades.filter((t) => t.exitReason === 'aux_fake_breakout').length,
     levelSourceMode: params.levelSourceMode,
     keyLevelsDetectedCount: primarySignalResult.keyLevelsDetectedCount,
     avgKeyLevelTouches: primarySignalResult.avgKeyLevelTouches,
@@ -2425,50 +2943,55 @@ export const fakeBreakoutStrategyDefinition: StrategyDefinition<FakeBreakoutPara
       description: 'مبنای قیمتی جهت تایید قرارگیری بالاتر از حمایت یا پایین‌تر از مقاومت',
     },
 
-    // Group: risk
+    // Group: risk (P1 TP/SL — ATR multipliers and Fixed % are both optional/nullable, Fixed % wins if both filled)
     {
       key: 'tpLongMult',
-      label: 'ضریب ATR حد سود لانگ',
+      label: 'ضریب ATR حد سود لانگ (P1)',
       group: 'risk',
-      type: 'number',
+      type: 'nullable_number',
       min: 0.1,
       max: 200,
       step: 0.5,
       suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
+      description: 'در صورت پر بودن حد سود ثابت (%)، مقدار درصد ثابت اولویت دارد. برای استفاده انحصاری از درصد ثابت می‌توانید این فیلد را خالی بگذارید.',
     },
     {
       key: 'slLongMult',
-      label: 'ضریب ATR حد ضرر لانگ',
+      label: 'ضریب ATR حد ضرر لانگ (P1)',
       group: 'risk',
-      type: 'number',
+      type: 'nullable_number',
       min: 0.1,
       max: 200,
       step: 0.5,
       suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
     },
     {
       key: 'tpShortMult',
-      label: 'ضریب ATR حد سود شورت',
+      label: 'ضریب ATR حد سود شورت (P1)',
       group: 'risk',
-      type: 'number',
+      type: 'nullable_number',
       min: 0.1,
       max: 200,
       step: 0.5,
       suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
     },
     {
       key: 'slShortMult',
-      label: 'ضریب ATR حد ضرر شورت',
+      label: 'ضریب ATR حد ضرر شورت (P1)',
       group: 'risk',
-      type: 'number',
+      type: 'nullable_number',
       min: 0.1,
       max: 200,
       step: 0.5,
       suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
     },
     {
       key: 'longFixedTp',
-      label: 'حد سود ثابت لانگ (%)',
+      label: 'حد سود ثابت لانگ P1 (%)',
       group: 'risk',
       type: 'nullable_number',
       min: 0.05,
@@ -2479,18 +3002,18 @@ export const fakeBreakoutStrategyDefinition: StrategyDefinition<FakeBreakoutPara
     },
     {
       key: 'longFixedSl',
-      label: 'حد ضرر ثابت لانگ (%)',
+      label: 'حد ضرر ثابت لانگ P1 (%)',
       group: 'risk',
       type: 'nullable_number',
       min: 0.05,
-      max: 100,
+      max: 99.9,
       step: 0.1,
       suffix: '%',
       nullablePlaceholder: 'ATR',
     },
     {
       key: 'shortFixedTp',
-      label: 'حد سود ثابت شورت (%)',
+      label: 'حد سود ثابت شورت P1 (%)',
       group: 'risk',
       type: 'nullable_number',
       min: 0.05,
@@ -2501,14 +3024,269 @@ export const fakeBreakoutStrategyDefinition: StrategyDefinition<FakeBreakoutPara
     },
     {
       key: 'shortFixedSl',
-      label: 'حد ضرر ثابت شورت (%)',
+      label: 'حد ضرر ثابت شورت P1 (%)',
       group: 'risk',
       type: 'nullable_number',
       min: 0.05,
-      max: 100,
+      max: 500,
       step: 0.1,
       suffix: '%',
       nullablePlaceholder: 'ATR',
+    },
+
+    // Group: stage_p2 (Multi-stage P2 after P1 Stop Loss)
+    {
+      key: 'enableP2',
+      label: 'فعال‌سازی پوزیشن دوم (P2) پس از حد ضرر P1',
+      group: 'stage_p2',
+      type: 'boolean',
+      description: 'تنها در صورتی که پوزیشن اول (P1) با حد ضرر بسته شود، پوزیشن دوم در همین چرخه باز می‌شود.',
+    },
+    {
+      key: 'p2DirectionMode',
+      label: 'جهت پوزیشن دوم (P2)',
+      group: 'stage_p2',
+      type: 'select',
+      visibleWhen: (p) => Boolean(p.enableP2),
+      options: [
+        { value: 'same', label: 'هم‌جهت با پوزیشن اول (P1)' },
+        { value: 'opposite', label: 'معکوس پوزیشن اول (P1)' },
+      ],
+    },
+    {
+      key: 'p2EntryTiming',
+      label: 'زمان ورود پوزیشن دوم (P2)',
+      group: 'stage_p2',
+      type: 'select',
+      visibleWhen: (p) => Boolean(p.enableP2),
+      options: [
+        { value: 'immediate_on_sl', label: 'بلافاصله پس از فعال شدن حد ضرر P1' },
+        { value: 'next_candle_open', label: 'پس از بسته شدن کندل (Open کندل بعدی)' },
+      ],
+    },
+    {
+      key: 'p2TpLongMult',
+      label: 'ضریب ATR حد سود لانگ (P2)',
+      group: 'stage_p2',
+      type: 'nullable_number',
+      min: 0.1,
+      max: 200,
+      step: 0.5,
+      suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
+      visibleWhen: (p) => Boolean(p.enableP2),
+    },
+    {
+      key: 'p2SlLongMult',
+      label: 'ضریب ATR حد ضرر لانگ (P2)',
+      group: 'stage_p2',
+      type: 'nullable_number',
+      min: 0.1,
+      max: 200,
+      step: 0.5,
+      suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
+      visibleWhen: (p) => Boolean(p.enableP2),
+    },
+    {
+      key: 'p2TpShortMult',
+      label: 'ضریب ATR حد سود شورت (P2)',
+      group: 'stage_p2',
+      type: 'nullable_number',
+      min: 0.1,
+      max: 200,
+      step: 0.5,
+      suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
+      visibleWhen: (p) => Boolean(p.enableP2),
+    },
+    {
+      key: 'p2SlShortMult',
+      label: 'ضریب ATR حد ضرر شورت (P2)',
+      group: 'stage_p2',
+      type: 'nullable_number',
+      min: 0.1,
+      max: 200,
+      step: 0.5,
+      suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
+      visibleWhen: (p) => Boolean(p.enableP2),
+    },
+    {
+      key: 'p2LongFixedTp',
+      label: 'حد سود ثابت لانگ P2 (%)',
+      group: 'stage_p2',
+      type: 'nullable_number',
+      min: 0.05,
+      max: 500,
+      step: 0.1,
+      suffix: '%',
+      nullablePlaceholder: 'ATR',
+      visibleWhen: (p) => Boolean(p.enableP2),
+    },
+    {
+      key: 'p2LongFixedSl',
+      label: 'حد ضرر ثابت لانگ P2 (%)',
+      group: 'stage_p2',
+      type: 'nullable_number',
+      min: 0.05,
+      max: 99.9,
+      step: 0.1,
+      suffix: '%',
+      nullablePlaceholder: 'ATR',
+      visibleWhen: (p) => Boolean(p.enableP2),
+    },
+    {
+      key: 'p2ShortFixedTp',
+      label: 'حد سود ثابت شورت P2 (%)',
+      group: 'stage_p2',
+      type: 'nullable_number',
+      min: 0.05,
+      max: 500,
+      step: 0.1,
+      suffix: '%',
+      nullablePlaceholder: 'ATR',
+      visibleWhen: (p) => Boolean(p.enableP2),
+    },
+    {
+      key: 'p2ShortFixedSl',
+      label: 'حد ضرر ثابت شورت P2 (%)',
+      group: 'stage_p2',
+      type: 'nullable_number',
+      min: 0.05,
+      max: 500,
+      step: 0.1,
+      suffix: '%',
+      nullablePlaceholder: 'ATR',
+      visibleWhen: (p) => Boolean(p.enableP2),
+    },
+
+    // Group: stage_p3 (Multi-stage P3 after P2 Stop Loss)
+    {
+      key: 'enableP3',
+      label: 'فعال‌سازی پوزیشن سوم (P3) پس از حد ضرر P2',
+      group: 'stage_p3',
+      type: 'boolean',
+      disabledWhen: (p) => !p.enableP2,
+      description: 'فقط زمانی فعال می‌شود که P2 فعال باشد و P2 با حد ضرر بسته شود.',
+    },
+    {
+      key: 'p3DirectionMode',
+      label: 'جهت پوزیشن سوم (P3)',
+      group: 'stage_p3',
+      type: 'select',
+      visibleWhen: (p) => Boolean(p.enableP2) && Boolean(p.enableP3),
+      options: [
+        { value: 'same', label: 'هم‌جهت با پوزیشن دوم (P2)' },
+        { value: 'opposite', label: 'معکوس پوزیشن دوم (P2)' },
+      ],
+    },
+    {
+      key: 'p3EntryTiming',
+      label: 'زمان ورود پوزیشن سوم (P3)',
+      group: 'stage_p3',
+      type: 'select',
+      visibleWhen: (p) => Boolean(p.enableP2) && Boolean(p.enableP3),
+      options: [
+        { value: 'immediate_on_sl', label: 'بلافاصله پس از فعال شدن حد ضرر P2' },
+        { value: 'next_candle_open', label: 'پس از بسته شدن کندل (Open کندل بعدی)' },
+      ],
+    },
+    {
+      key: 'p3TpLongMult',
+      label: 'ضریب ATR حد سود لانگ (P3)',
+      group: 'stage_p3',
+      type: 'nullable_number',
+      min: 0.1,
+      max: 200,
+      step: 0.5,
+      suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
+      visibleWhen: (p) => Boolean(p.enableP2) && Boolean(p.enableP3),
+    },
+    {
+      key: 'p3SlLongMult',
+      label: 'ضریب ATR حد ضرر لانگ (P3)',
+      group: 'stage_p3',
+      type: 'nullable_number',
+      min: 0.1,
+      max: 200,
+      step: 0.5,
+      suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
+      visibleWhen: (p) => Boolean(p.enableP2) && Boolean(p.enableP3),
+    },
+    {
+      key: 'p3TpShortMult',
+      label: 'ضریب ATR حد سود شورت (P3)',
+      group: 'stage_p3',
+      type: 'nullable_number',
+      min: 0.1,
+      max: 200,
+      step: 0.5,
+      suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
+      visibleWhen: (p) => Boolean(p.enableP2) && Boolean(p.enableP3),
+    },
+    {
+      key: 'p3SlShortMult',
+      label: 'ضریب ATR حد ضرر شورت (P3)',
+      group: 'stage_p3',
+      type: 'nullable_number',
+      min: 0.1,
+      max: 200,
+      step: 0.5,
+      suffix: '×ATR',
+      nullablePlaceholder: 'خالی',
+      visibleWhen: (p) => Boolean(p.enableP2) && Boolean(p.enableP3),
+    },
+    {
+      key: 'p3LongFixedTp',
+      label: 'حد سود ثابت لانگ P3 (%)',
+      group: 'stage_p3',
+      type: 'nullable_number',
+      min: 0.05,
+      max: 500,
+      step: 0.1,
+      suffix: '%',
+      nullablePlaceholder: 'ATR',
+      visibleWhen: (p) => Boolean(p.enableP2) && Boolean(p.enableP3),
+    },
+    {
+      key: 'p3LongFixedSl',
+      label: 'حد ضرر ثابت لانگ P3 (%)',
+      group: 'stage_p3',
+      type: 'nullable_number',
+      min: 0.05,
+      max: 99.9,
+      step: 0.1,
+      suffix: '%',
+      nullablePlaceholder: 'ATR',
+      visibleWhen: (p) => Boolean(p.enableP2) && Boolean(p.enableP3),
+    },
+    {
+      key: 'p3ShortFixedTp',
+      label: 'حد سود ثابت شورت P3 (%)',
+      group: 'stage_p3',
+      type: 'nullable_number',
+      min: 0.05,
+      max: 500,
+      step: 0.1,
+      suffix: '%',
+      nullablePlaceholder: 'ATR',
+      visibleWhen: (p) => Boolean(p.enableP2) && Boolean(p.enableP3),
+    },
+    {
+      key: 'p3ShortFixedSl',
+      label: 'حد ضرر ثابت شورت P3 (%)',
+      group: 'stage_p3',
+      type: 'nullable_number',
+      min: 0.05,
+      max: 500,
+      step: 0.1,
+      suffix: '%',
+      nullablePlaceholder: 'ATR',
+      visibleWhen: (p) => Boolean(p.enableP2) && Boolean(p.enableP3),
     },
 
     // Group: sizing
@@ -2762,7 +3540,7 @@ export const fakeBreakoutStrategyDefinition: StrategyDefinition<FakeBreakoutPara
     },
   ],
   validateParams(rawParams) {
-    const params = { ...DEFAULT_FAKE_BREAKOUT_PARAMS, ...rawParams };
+    const params = mergeFakeBreakoutParams(rawParams);
     const errors: string[] = [];
     if (params.atrPeriod < 2) errors.push('دوره ATR باید حداقل ۲ باشد.');
     if (params.rsiPeriod < 2) errors.push('دوره RSI باید حداقل ۲ باشد.');
@@ -2781,26 +3559,57 @@ export const fakeBreakoutStrategyDefinition: StrategyDefinition<FakeBreakoutPara
     if (params.rsiShortThreshold < 0 || params.rsiShortThreshold >= 100) {
       errors.push('حد RSI شورت باید بین ۰ تا ۹۹ باشد.');
     }
-    if (
-      params.tpLongMult <= 0 ||
-      params.slLongMult <= 0 ||
-      params.tpShortMult <= 0 ||
-      params.slShortMult <= 0
-    ) {
-      errors.push('ضرایب ATR حد سود و ضرر باید بزرگ‌تر از صفر باشند.');
+
+    const validateStageTargets = (stage: 1 | 2 | 3) => {
+      const f = getStageTargetFields(params, stage);
+      const stageTag = `P${stage}`;
+      const pairs: Array<{
+        title: string;
+        atrRaw: unknown;
+        fixedRaw: unknown;
+        isLongSl?: boolean;
+      }> = [
+        { title: 'حد سود لانگ', atrRaw: f.tpLongMult, fixedRaw: f.longFixedTp },
+        { title: 'حد ضرر لانگ', atrRaw: f.slLongMult, fixedRaw: f.longFixedSl, isLongSl: true },
+        { title: 'حد سود شورت', atrRaw: f.tpShortMult, fixedRaw: f.shortFixedTp },
+        { title: 'حد ضرر شورت', atrRaw: f.slShortMult, fixedRaw: f.shortFixedSl },
+      ];
+
+      for (const pair of pairs) {
+        const atrNum = normalizeNullableRawNumber(pair.atrRaw);
+        const fixedNum = normalizeNullableRawNumber(pair.fixedRaw);
+
+        if (atrNum !== null && atrNum <= 0) {
+          errors.push(`ضریب ATR ${pair.title} (${stageTag}) در صورت وارد شدن باید بزرگ‌تر از صفر باشد.`);
+        }
+        if (fixedNum !== null) {
+          if (pair.isLongSl) {
+            if (fixedNum <= 0 || fixedNum >= 100) {
+              errors.push(`درصد ثابت ${pair.title} (${stageTag}) باید بین ۰ تا ۱۰۰ درصد باشد.`);
+            }
+          } else if (fixedNum <= 0) {
+            errors.push(`درصد ثابت ${pair.title} (${stageTag}) در صورت وارد شدن باید بزرگ‌تر از صفر باشد.`);
+          }
+        }
+        if (atrNum === null && fixedNum === null) {
+          errors.push(
+            `برای ${pair.title} (${stageTag}) باید حداقل یکی از ضریب ATR یا درصد ثابت را وارد کنید.`
+          );
+        }
+      }
+    };
+
+    validateStageTargets(1);
+    if (params.enableP3 && !params.enableP2) {
+      errors.push('فعال‌سازی پوزیشن سوم (P3) نیازمند فعال بودن پوزیشن دوم (P2) است.');
     }
-    if (params.longFixedTp !== null && params.longFixedTp <= 0) {
-      errors.push('حد سود ثابت لانگ در صورت وارد شدن باید بزرگ‌تر از صفر باشد.');
+    if (params.enableP2) {
+      validateStageTargets(2);
     }
-    if (params.longFixedSl !== null && (params.longFixedSl <= 0 || params.longFixedSl >= 100)) {
-      errors.push('حد ضرر ثابت لانگ باید بین ۰ تا ۱۰۰ درصد باشد.');
+    if (params.enableP2 && params.enableP3) {
+      validateStageTargets(3);
     }
-    if (params.shortFixedTp !== null && params.shortFixedTp <= 0) {
-      errors.push('حد سود ثابت شورت در صورت وارد شدن باید بزرگ‌تر از صفر باشد.');
-    }
-    if (params.shortFixedSl !== null && params.shortFixedSl <= 0) {
-      errors.push('حد ضرر ثابت شورت باید بزرگ‌تر از صفر باشد.');
-    }
+
     if (params.positionSizePct <= 0 || params.positionSizePct > 100) {
       errors.push('درصد حجم معامله باید بین ۱ تا ۱۰۰ باشد.');
     }

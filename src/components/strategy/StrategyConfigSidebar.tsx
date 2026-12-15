@@ -105,7 +105,15 @@ export function StrategyConfigSidebar({
     { group: 'breakout', title: 'منطق شکست معنادار و چرخه بازیابی' },
     { group: 'filters', title: 'فیلترهای تایید سیگنال (حجم / RSI / HTF)' },
     { group: 'trend', title: 'شناسایی روند' },
-    { group: 'risk', title: 'مدیریت حد سود و حد ضرر' },
+    {
+      group: 'risk',
+      title:
+        selectedStrategyId === 'fake_breakout_v1'
+          ? 'مدیریت حد سود و حد ضرر (پوزیشن اول P1)'
+          : 'مدیریت حد سود و حد ضرر',
+    },
+    { group: 'stage_p2', title: 'پوزیشن دوم (P2 — پس از حد ضرر P1)' },
+    { group: 'stage_p3', title: 'پوزیشن سوم (P3 — پس از حد ضرر P2)' },
     {
       group: 'sizing',
       title:
@@ -115,6 +123,46 @@ export function StrategyConfigSidebar({
     },
     { group: 'aux_breakout', title: 'فیک بریک‌اوت کمکی (مدیریت خروج)' },
   ];
+
+  const isTargetPairMissing = (key: string): boolean => {
+    if (selectedStrategyId !== 'fake_breakout_v1') return false;
+    const isEmpty = (k: string) => {
+      const val = params[k];
+      return val === null || val === undefined || val === '';
+    };
+    const p1Pairs: Array<[string, string]> = [
+      ['tpLongMult', 'longFixedTp'],
+      ['slLongMult', 'longFixedSl'],
+      ['tpShortMult', 'shortFixedTp'],
+      ['slShortMult', 'shortFixedSl'],
+    ];
+    const p2Pairs: Array<[string, string]> = [
+      ['p2TpLongMult', 'p2LongFixedTp'],
+      ['p2SlLongMult', 'p2LongFixedSl'],
+      ['p2TpShortMult', 'p2ShortFixedTp'],
+      ['p2SlShortMult', 'p2ShortFixedSl'],
+    ];
+    const p3Pairs: Array<[string, string]> = [
+      ['p3TpLongMult', 'p3LongFixedTp'],
+      ['p3SlLongMult', 'p3LongFixedSl'],
+      ['p3TpShortMult', 'p3ShortFixedTp'],
+      ['p3SlShortMult', 'p3ShortFixedSl'],
+    ];
+    for (const [a, b] of p1Pairs) {
+      if ((key === a || key === b) && isEmpty(a) && isEmpty(b)) return true;
+    }
+    if (Boolean(params.enableP2)) {
+      for (const [a, b] of p2Pairs) {
+        if ((key === a || key === b) && isEmpty(a) && isEmpty(b)) return true;
+      }
+    }
+    if (Boolean(params.enableP2) && Boolean(params.enableP3)) {
+      for (const [a, b] of p3Pairs) {
+        if ((key === a || key === b) && isEmpty(a) && isEmpty(b)) return true;
+      }
+    }
+    return false;
+  };
 
   const handleSavePresetClick = async () => {
     const trimmed = presetName.trim();
@@ -355,35 +403,50 @@ export function StrategyConfigSidebar({
 
                     if (field.type === 'boolean') {
                       const checked = Boolean(value);
+                      const isDisabled = Boolean(field.disabledWhen?.(params));
                       return (
-                        <label
-                          key={field.key}
-                          htmlFor={`param-${field.key}`}
-                          title={field.description}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/90 bg-[#0b0f17]/70 px-2.5 py-1.5 cursor-pointer hover:border-slate-700"
-                        >
-                          <span className="text-[11px] text-slate-300 leading-tight">
-                            {field.label}
-                          </span>
-                          <input
-                            id={`param-${field.key}`}
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => onChangeParam(field.key, e.target.checked)}
-                            className="h-4 w-4 accent-sky-500 cursor-pointer shrink-0"
-                          />
-                        </label>
+                        <div key={field.key} className="space-y-1">
+                          <label
+                            htmlFor={`param-${field.key}`}
+                            title={field.description}
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                              isDisabled
+                                ? 'border-slate-800/60 bg-[#0b0f17]/40 opacity-55 cursor-not-allowed'
+                                : 'border-slate-800/90 bg-[#0b0f17]/70 cursor-pointer hover:border-slate-700'
+                            }`}
+                          >
+                            <span className="text-[11px] text-slate-300 leading-tight">
+                              {field.label}
+                            </span>
+                            <input
+                              id={`param-${field.key}`}
+                              type="checkbox"
+                              checked={isDisabled ? false : checked}
+                              disabled={isDisabled}
+                              onChange={(e) => onChangeParam(field.key, e.target.checked)}
+                              className="h-4 w-4 accent-sky-500 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                            />
+                          </label>
+                          {isDisabled && field.key === 'enableP3' && (
+                            <p className="text-[10.5px] text-slate-400 px-1">
+                              برای فعال‌سازی پوزیشن سوم (P3)، ابتدا پوزیشن دوم (P2) را فعال کنید.
+                            </p>
+                          )}
+                        </div>
                       );
                     }
 
                     if (field.type === 'nullable_number') {
                       const isNull = value === null || value === undefined || value === '';
+                      const pairMissing = isTargetPairMissing(field.key);
                       return (
                         <div key={field.key} className="flex items-center justify-between gap-2">
                           <label
                             htmlFor={`param-${field.key}`}
                             title={field.description}
-                            className="text-[11px] text-slate-300 leading-tight"
+                            className={`text-[11px] leading-tight ${
+                              pairMissing ? 'text-rose-300' : 'text-slate-300'
+                            }`}
                           >
                             {field.label}
                           </label>
@@ -395,7 +458,7 @@ export function StrategyConfigSidebar({
                               min={field.min}
                               max={field.max}
                               step={field.step ?? 0.1}
-                              placeholder={field.nullablePlaceholder ?? 'ATR'}
+                              placeholder={field.nullablePlaceholder ?? 'خالی'}
                               value={isNull ? '' : Number(value)}
                               onChange={(e) => {
                                 const raw = e.target.value.trim();
@@ -409,23 +472,31 @@ export function StrategyConfigSidebar({
                                   Number.isFinite(parsed) ? parsed : null
                                 );
                               }}
-                              className="w-24 rounded border border-slate-700 bg-[#0b0f17] px-2 py-1 text-xs font-mono-tabular text-slate-100 text-right placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                              className={`w-[88px] rounded border px-2 py-1 text-xs font-mono-tabular text-slate-100 text-right placeholder:text-slate-500 focus:outline-none ${
+                                pairMissing
+                                  ? 'border-rose-500/70 bg-rose-950/20 focus:border-rose-400'
+                                  : 'border-slate-700 bg-[#0b0f17] focus:border-sky-500'
+                              }`}
                             />
                             {!isNull ? (
                               <button
                                 type="button"
-                                title="پاک کردن (استفاده از ATR)"
+                                aria-label={`پاک کردن ${field.label}`}
+                                title="پاک کردن مقدار"
                                 onClick={() => onChangeParam(field.key, null)}
-                                className="text-[10px] text-slate-400 hover:text-rose-300 w-4 text-center cursor-pointer"
+                                className="text-[10px] text-slate-400 hover:text-rose-300 w-8 text-center cursor-pointer"
                               >
                                 ×
                               </button>
+                            ) : field.suffix ? (
+                              <span
+                                dir="ltr"
+                                className="text-[10.5px] font-mono-tabular text-slate-500 w-8 text-left whitespace-nowrap"
+                              >
+                                {field.suffix}
+                              </span>
                             ) : (
-                              field.suffix && (
-                                <span className="text-[11px] font-mono-tabular text-slate-500 w-4">
-                                  {field.suffix}
-                                </span>
-                              )
+                              <span className="w-8" />
                             )}
                           </div>
                         </div>
@@ -454,10 +525,13 @@ export function StrategyConfigSidebar({
                               const parsed = Number(e.target.value);
                               onChangeParam(field.key, Number.isFinite(parsed) ? parsed : 0);
                             }}
-                            className="w-24 rounded border border-slate-700 bg-[#0b0f17] px-2 py-1 text-xs font-mono-tabular text-slate-100 text-right focus:outline-none focus:border-sky-500"
+                            className="w-[88px] rounded border border-slate-700 bg-[#0b0f17] px-2 py-1 text-xs font-mono-tabular text-slate-100 text-right focus:outline-none focus:border-sky-500"
                           />
                           {field.suffix && (
-                            <span className="text-[11px] font-mono-tabular text-slate-400 w-4">
+                            <span
+                              dir="ltr"
+                              className="text-[10.5px] font-mono-tabular text-slate-400 w-8 text-left whitespace-nowrap"
+                            >
                               {field.suffix}
                             </span>
                           )}

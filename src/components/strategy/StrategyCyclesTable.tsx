@@ -62,6 +62,17 @@ const TRADE_EXIT_LABELS: Record<StrategyTrade['exitReason'], string> = {
   open: 'OPEN',
 };
 
+const TRADE_TRIGGER_LABELS: Record<NonNullable<StrategyTrade['entryTriggerReason']>, string> = {
+  initial_signal: 'سیگنال اولیه',
+  sl_followup_immediate: 'حد ضرر قبلی · فوری',
+  sl_followup_next_candle: 'حد ضرر قبلی · کندل بعد',
+};
+
+const TRADE_SOURCE_TAG: Record<NonNullable<StrategyTrade['tpSource']>, string> = {
+  atr_mult: 'ATR',
+  fixed_pct: '%',
+};
+
 export function StrategyCyclesTable({
   result,
   timezone = 'UTC',
@@ -139,19 +150,38 @@ export function StrategyCyclesTable({
     });
   }, [auxBreakLifecycles, directionFilter, breakStatusFilter, searchQuery, timezone]);
 
+  const tradeById = useMemo(
+    () => new Map(result.trades.map((t) => [t.id, t])),
+    [result.trades]
+  );
+  const cycleById = useMemo(
+    () => new Map(result.cycles.map((c) => [c.id, c])),
+    [result.cycles]
+  );
+
   const filteredTrades = useMemo(() => {
     if (isFakeBreakout) {
-      const allowedTradeIds = new Set(filteredBreaks.map((b) => b.tradeId).filter(Boolean));
-      if (breakStatusFilter === 'all' && !searchQuery.trim() && directionFilter === 'all' && outcomeFilter === 'all') {
+      if (
+        breakStatusFilter === 'all' &&
+        !searchQuery.trim() &&
+        directionFilter === 'all' &&
+        outcomeFilter === 'all'
+      ) {
         return result.trades;
       }
-      return result.trades.filter((t) => allowedTradeIds.has(t.id));
+      const allowedCycleIds = new Set<string>();
+      for (const b of filteredBreaks) {
+        const cid = b.cycleId ?? (b.tradeId ? tradeById.get(b.tradeId)?.cycleId : undefined);
+        if (cid) allowedCycleIds.add(cid);
+      }
+      return result.trades.filter((t) => allowedCycleIds.has(t.cycleId));
     }
     const allowedCycleIds = new Set(filteredCycles.map((c) => c.id));
     return result.trades.filter((t) => allowedCycleIds.has(t.cycleId));
   }, [
     isFakeBreakout,
     result.trades,
+    tradeById,
     filteredCycles,
     filteredBreaks,
     breakStatusFilter,
@@ -172,6 +202,7 @@ export function StrategyCyclesTable({
           'TradeID',
           'CycleNumber',
           'Position',
+          'EntryTriggerReason',
           'Direction',
           'SignalTimeUTC',
           'SignalPrice',
@@ -180,7 +211,9 @@ export function StrategyCyclesTable({
           'Qty',
           'EquityAtDecision',
           'TP',
+          'TpSource',
           'SL',
+          'SlSource',
           'ExitTimeUTC',
           'ExitPrice',
           'ExitReason',
@@ -197,7 +230,8 @@ export function StrategyCyclesTable({
           [
             t.id,
             t.cycleNumber,
-            isFakeBreakout ? 'FB' : `P${t.positionNumber}`,
+            `P${t.positionNumber}`,
+            t.entryTriggerReason ?? 'initial_signal',
             t.direction,
             new Date(t.signalTimeMs).toISOString(),
             t.signalPrice ?? '',
@@ -206,7 +240,9 @@ export function StrategyCyclesTable({
             t.qty,
             t.equityAtDecision.toFixed(2),
             t.tpPrice,
+            t.tpSource ?? '',
             t.slPrice,
+            t.slSource ?? '',
             t.exitTimeMs ? new Date(t.exitTimeMs).toISOString() : '',
             t.exitPrice ?? '',
             t.exitReason,
@@ -649,10 +685,15 @@ export function StrategyCyclesTable({
               ) : (
                 filteredBreaks.map((brk) => {
                   const isExpanded = Boolean(expandedCycleIds[brk.id]);
-                  const trade = brk.tradeId ? result.trades.find((t) => t.id === brk.tradeId) : undefined;
-                  const focusId = trade?.cycleId ?? brk.id;
+                  const trade = brk.tradeId ? tradeById.get(brk.tradeId) : undefined;
+                  const cycleId = brk.cycleId ?? trade?.cycleId;
+                  const cycle = cycleId ? cycleById.get(cycleId) : undefined;
+                  const cycleTrades = cycle?.trades ?? (trade ? [trade] : []);
+                  const focusId = cycleId ?? brk.id;
                   const isSelected = selectedCycleId === focusId || selectedCycleId === brk.id;
                   const isKeyLvl = brk.levelSourceMode === 'key_price_levels';
+                  const auxClosedTrade = cycleTrades.find((ct) => ct.auxExitDetails);
+                  const lastCycleTrade = cycleTrades[cycleTrades.length - 1];
                   return (
                     <React.Fragment key={brk.id}>
                       <tr
@@ -669,6 +710,14 @@ export function StrategyCyclesTable({
                               <ChevronLeft className="w-3.5 h-3.5 text-slate-500" />
                             )}
                             <span dir="ltr">#B{brk.breakNumber}</span>
+                            {cycleTrades.length > 1 && (
+                              <span
+                                dir="ltr"
+                                className="px-1 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px] font-semibold"
+                              >
+                                P1→P{cycleTrades.length}
+                              </span>
+                            )}
                           </span>
                         </td>
                         <td className="px-3 py-2 text-xs">
@@ -722,19 +771,28 @@ export function StrategyCyclesTable({
                           )}
                         </td>
                         <td className="px-3 py-2 text-xs">
-                          <span
-                            className={
-                              brk.status === 'signal_generated'
-                                ? 'text-emerald-400 font-semibold'
-                                : brk.status === 'rejected_filters'
-                                  ? 'text-amber-300'
-                                  : brk.status === 'replaced_opposite'
-                                    ? 'text-purple-300'
-                                    : 'text-slate-400'
-                            }
-                          >
-                            {BREAK_STATUS_LABELS[brk.status]}
-                          </span>
+                          <div className="space-y-0.5">
+                            <span
+                              className={
+                                brk.status === 'signal_generated'
+                                  ? 'text-emerald-400 font-semibold'
+                                  : brk.status === 'rejected_filters'
+                                    ? 'text-amber-300'
+                                    : brk.status === 'replaced_opposite'
+                                      ? 'text-purple-300'
+                                      : 'text-slate-400'
+                              }
+                            >
+                              {BREAK_STATUS_LABELS[brk.status]}
+                            </span>
+                            {lastCycleTrade && (
+                              <div dir="ltr" className="text-[10px] font-mono-tabular text-slate-400">
+                                {cycleTrades
+                                  .map((ct) => `P${ct.positionNumber}:${TRADE_EXIT_LABELS[ct.exitReason]}`)
+                                  .join(' → ')}
+                              </div>
+                            )}
+                          </div>
                         </td>
                         <td
                           dir="ltr"
@@ -849,19 +907,97 @@ export function StrategyCyclesTable({
                                 </span>
                               )}
                             </div>
-                            {trade?.auxExitDetails && (
+                            {cycleTrades.length > 0 && (
+                              <div className="rounded-lg border border-slate-800 overflow-x-auto">
+                                <table className="w-full text-right border-collapse">
+                                  <thead>
+                                    <tr className="text-[10px] text-slate-400 bg-[#111827]">
+                                      <th className="px-2.5 py-1.5">مرحله</th>
+                                      <th className="px-2.5 py-1.5">محرک ورود</th>
+                                      <th className="px-2.5 py-1.5">جهت</th>
+                                      <th className="px-2.5 py-1.5 text-left">زمان ورود</th>
+                                      <th className="px-2.5 py-1.5 text-left">قیمت ورود</th>
+                                      <th className="px-2.5 py-1.5 text-left">TP / SL</th>
+                                      <th className="px-2.5 py-1.5 text-left">قیمت خروج</th>
+                                      <th className="px-2.5 py-1.5 text-center">وضعیت</th>
+                                      <th className="px-2.5 py-1.5 text-left">PnL خالص</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {cycleTrades.map((ct) => (
+                                      <tr key={ct.id} className="border-t border-slate-800/60 text-[11px]">
+                                        <td className="px-2.5 py-1.5 font-mono-tabular font-bold text-sky-300">
+                                          P{ct.positionNumber}
+                                        </td>
+                                        <td className="px-2.5 py-1.5 text-slate-300">
+                                          {TRADE_TRIGGER_LABELS[ct.entryTriggerReason ?? 'initial_signal']}
+                                        </td>
+                                        <td
+                                          className={`px-2.5 py-1.5 font-semibold ${
+                                            ct.direction === 'long' ? 'text-emerald-400' : 'text-rose-400'
+                                          }`}
+                                        >
+                                          {ct.direction === 'long' ? 'Long' : 'Short'}
+                                        </td>
+                                        <td dir="ltr" className="px-2.5 py-1.5 font-mono-tabular text-slate-300 text-left">
+                                          {formatTimestamp(ct.entryTimeMs, timezone)}
+                                        </td>
+                                        <td dir="ltr" className="px-2.5 py-1.5 font-mono-tabular text-slate-100 text-left">
+                                          {formatPrice(ct.entryPrice)}
+                                        </td>
+                                        <td dir="ltr" className="px-2.5 py-1.5 font-mono-tabular text-slate-300 text-left">
+                                          {formatPrice(ct.tpPrice)}
+                                          {ct.tpSource && ` (${TRADE_SOURCE_TAG[ct.tpSource]})`} /{' '}
+                                          {formatPrice(ct.slPrice)}
+                                          {ct.slSource && ` (${TRADE_SOURCE_TAG[ct.slSource]})`}
+                                        </td>
+                                        <td dir="ltr" className="px-2.5 py-1.5 font-mono-tabular text-slate-200 text-left">
+                                          {ct.exitPrice !== undefined ? formatPrice(ct.exitPrice) : '—'}
+                                        </td>
+                                        <td className="px-2.5 py-1.5 font-mono-tabular text-center">
+                                          <span
+                                            className={
+                                              ct.exitReason === 'tp'
+                                                ? 'text-emerald-400 font-semibold'
+                                                : ct.exitReason === 'sl'
+                                                  ? 'text-rose-400 font-semibold'
+                                                  : ct.exitReason === 'aux_fake_breakout'
+                                                    ? 'text-cyan-300 font-semibold'
+                                                    : 'text-amber-300'
+                                            }
+                                          >
+                                            {TRADE_EXIT_LABELS[ct.exitReason]}
+                                          </span>
+                                        </td>
+                                        <td
+                                          dir="ltr"
+                                          className={`px-2.5 py-1.5 font-mono-tabular font-semibold text-left ${
+                                            ct.netPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                          }`}
+                                        >
+                                          {ct.netPnl >= 0 ? '+' : '-'}${Math.abs(ct.netPnl).toFixed(2)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                            {auxClosedTrade?.auxExitDetails && (
                               <div className="rounded-md border border-cyan-500/30 bg-cyan-950/20 px-3 py-2 text-[11px] text-cyan-200 flex flex-wrap items-center gap-3">
-                                <span className="font-semibold text-cyan-300">خروج با فیک بریک‌اوت کمکی:</span>
-                                <span dir="ltr" className="font-mono-tabular">
-                                  Aux TF: {trade.auxExitDetails.auxTimeframe} ·{' '}
-                                  {trade.auxExitDetails.auxSignalDirection.toUpperCase()} @{' '}
-                                  {formatPrice(trade.auxExitDetails.auxBrokenLevel)}
+                                <span className="font-semibold text-cyan-300">
+                                  خروج پوزیشن P{auxClosedTrade.positionNumber} با فیک بریک‌اوت کمکی:
                                 </span>
                                 <span dir="ltr" className="font-mono-tabular">
-                                  بسته شدن سیگنال کمکی: {formatTimestamp(trade.auxExitDetails.auxSignalCloseTimeMs, timezone)} ({formatPrice(trade.auxExitDetails.auxSignalPrice)})
+                                  Aux TF: {auxClosedTrade.auxExitDetails.auxTimeframe} ·{' '}
+                                  {auxClosedTrade.auxExitDetails.auxSignalDirection.toUpperCase()} @{' '}
+                                  {formatPrice(auxClosedTrade.auxExitDetails.auxBrokenLevel)}
                                 </span>
                                 <span dir="ltr" className="font-mono-tabular">
-                                  اجرا (Next Open): {formatTimestamp(trade.auxExitDetails.auxExecutionTimeMs, timezone)} ({formatPrice(trade.auxExitDetails.auxExecutionPrice)})
+                                  بسته شدن سیگنال کمکی: {formatTimestamp(auxClosedTrade.auxExitDetails.auxSignalCloseTimeMs, timezone)} ({formatPrice(auxClosedTrade.auxExitDetails.auxSignalPrice)})
+                                </span>
+                                <span dir="ltr" className="font-mono-tabular">
+                                  اجرا (Next Open): {formatTimestamp(auxClosedTrade.auxExitDetails.auxExecutionTimeMs, timezone)} ({formatPrice(auxClosedTrade.auxExitDetails.auxExecutionPrice)})
                                 </span>
                               </div>
                             )}
@@ -1140,12 +1276,12 @@ export function StrategyCyclesTable({
           <table className="w-full text-right border-collapse min-w-[880px]">
             <thead>
               <tr className="text-[11px] text-slate-400 bg-[#0b0f17]/80 border-b border-slate-800">
-                <th className="px-3 py-2.5 font-medium">{isFakeBreakout ? 'سیگنال' : 'چرخه / پله'}</th>
+                <th className="px-3 py-2.5 font-medium">{isFakeBreakout ? 'چرخه / مرحله' : 'چرخه / پله'}</th>
                 {!isFakeBreakout && <th className="px-3 py-2.5 font-medium">کلاس</th>}
                 <th className="px-3 py-2.5 font-medium">جهت</th>
                 <th className="px-3 py-2.5 font-medium text-left">زمان ورود</th>
                 <th className="px-3 py-2.5 font-medium text-left">
-                  {isFakeBreakout ? 'ورود (Next Open) / سیگنال' : 'قیمت ورود'}
+                  {isFakeBreakout ? 'قیمت ورود / مرجع' : 'قیمت ورود'}
                 </th>
                 <th className="px-3 py-2.5 font-medium text-left">TP / SL</th>
                 <th className="px-3 py-2.5 font-medium text-left">زمان خروج</th>
@@ -1164,8 +1300,23 @@ export function StrategyCyclesTable({
               ) : (
                 filteredTrades.map((t) => (
                   <tr key={t.id} className="border-t border-slate-800/70 hover:bg-slate-800/30 text-xs">
-                    <td dir="ltr" className="px-3 py-2 font-mono-tabular font-semibold text-slate-200 text-right">
-                      {isFakeBreakout ? `#S${t.cycleNumber}` : `#T${t.cycleNumber} · P${t.positionNumber}`}
+                    <td className="px-3 py-2 font-mono-tabular font-semibold text-slate-200 text-right">
+                      {isFakeBreakout ? (
+                        <div className="inline-flex flex-col items-start gap-0.5">
+                          <span dir="ltr">
+                            #B{t.cycleNumber} · P{t.positionNumber}
+                          </span>
+                          {t.positionNumber > 1 && t.entryTriggerReason && (
+                            <span className="text-[10px] font-normal text-sky-300">
+                              {TRADE_TRIGGER_LABELS[t.entryTriggerReason]}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span dir="ltr">
+                          #T{t.cycleNumber} · P{t.positionNumber}
+                        </span>
+                      )}
                     </td>
                     {!isFakeBreakout && (
                       <td className="px-3 py-2 font-mono-tabular text-amber-300">{t.signalCandleClass}</td>
@@ -1178,12 +1329,26 @@ export function StrategyCyclesTable({
                     </td>
                     <td dir="ltr" className="px-3 py-2 font-mono-tabular text-slate-100 text-left">
                       {formatPrice(t.entryPrice)}
-                      {isFakeBreakout && t.signalPrice !== undefined && (
-                        <span className="text-[10px] text-slate-400"> (sig {formatPrice(t.signalPrice)})</span>
+                      {isFakeBreakout && t.triggeredBySlPrice !== undefined ? (
+                        <span className="text-[10px] text-amber-300">
+                          {' '}
+                          (SL {formatPrice(t.triggeredBySlPrice)})
+                        </span>
+                      ) : (
+                        isFakeBreakout &&
+                        t.signalPrice !== undefined && (
+                          <span className="text-[10px] text-slate-400">
+                            {' '}
+                            (sig {formatPrice(t.signalPrice)})
+                          </span>
+                        )
                       )}
                     </td>
                     <td dir="ltr" className="px-3 py-2 text-[11px] font-mono-tabular text-slate-300 text-left">
-                      {formatPrice(t.tpPrice)} / {formatPrice(t.slPrice)}
+                      {formatPrice(t.tpPrice)}
+                      {t.tpSource ? ` (${TRADE_SOURCE_TAG[t.tpSource]})` : ''} /{' '}
+                      {formatPrice(t.slPrice)}
+                      {t.slSource ? ` (${TRADE_SOURCE_TAG[t.slSource]})` : ''}
                     </td>
                     <td dir="ltr" className="px-3 py-2 text-[11px] font-mono-tabular text-slate-400 text-left">
                       {t.exitTimeMs ? formatTimestamp(t.exitTimeMs, timezone) : '—'}

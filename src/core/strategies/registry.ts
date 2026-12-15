@@ -5,7 +5,10 @@ import type {
   StrategyDefinition,
 } from '../../types/strategy';
 import { trendStagedStrategyDefinition } from './trendStagedStrategy';
-import { fakeBreakoutStrategyDefinition } from './fakeBreakoutStrategy';
+import {
+  fakeBreakoutStrategyDefinition,
+  mergeFakeBreakoutParams,
+} from './fakeBreakoutStrategy';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const STRATEGY_REGISTRY: Array<StrategyDefinition<any>> = [
@@ -36,9 +39,13 @@ export function executeRegisteredStrategy(input: {
   account: BacktestAccountConfig;
 }): StrategyBacktestResult {
   const def = getStrategyDefinition(input.strategyId);
+  const resolvedParams =
+    def.id === 'fake_breakout_v1'
+      ? mergeFakeBreakoutParams(input.params)
+      : { ...def.defaultParams, ...input.params };
   return def.runBacktest({
     ...input,
-    params: { ...def.defaultParams, ...input.params },
+    params: resolvedParams,
   });
 }
 
@@ -60,6 +67,8 @@ export function backtestResultToOverlayDataset(
   }
 ): StrategyOverlayDataset {
   const isFakeBreakout = result.strategyId === 'fake_breakout_v1';
+  const hasMultiStageFakeBreakout =
+    isFakeBreakout && result.trades.some((t) => (t.positionNumber ?? 1) > 1);
   return {
     strategyId: result.strategyId,
     strategyName: result.strategyName,
@@ -96,7 +105,13 @@ export function backtestResultToOverlayDataset(
       executionFillPrice: t.entryPrice,
       tpPrice: t.tpPrice,
       slPrice: t.slPrice,
-      label: isFakeBreakout ? (t.direction === 'long' ? 'FB-L' : 'FB-S') : `P${t.positionNumber}`,
+      label: isFakeBreakout
+        ? hasMultiStageFakeBreakout
+          ? `P${t.positionNumber}·${t.direction === 'long' ? 'L' : 'S'}`
+          : t.direction === 'long'
+            ? 'FB-L'
+            : 'FB-S'
+        : `P${t.positionNumber}`,
       cycleId: t.cycleId,
       positionNumber: t.positionNumber,
     })),
@@ -130,6 +145,9 @@ export function backtestResultToOverlayDataset(
       cycleId: t.cycleId,
       positionNumber: t.positionNumber,
       exitReason: t.exitReason,
+      entryTriggerReason: t.entryTriggerReason,
+      tpSource: t.tpSource,
+      slSource: t.slSource,
       auxExitTimeMs: t.auxExitDetails?.auxExecutionTimeMs,
       auxSignalCloseTimeMs: t.auxExitDetails?.auxSignalCloseTimeMs,
       auxSignalPrice: t.auxExitDetails?.auxSignalPrice,
