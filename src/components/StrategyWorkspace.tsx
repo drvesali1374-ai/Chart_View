@@ -24,7 +24,14 @@ import {
   getStrategyDefinition,
   listRegisteredStrategies,
 } from '../core/strategies/registry';
-import { DEFAULT_ACCOUNT_CONFIG } from '../core/strategies/trendStagedStrategy';
+import {
+  DEFAULT_ACCOUNT_CONFIG,
+  mergeTrendStagedParams,
+} from '../core/strategies/trendStagedStrategy';
+import type {
+  SweepCandidateResult,
+  WalkForwardWindowResult,
+} from '../core/strategies/optimizer';
 import {
   deletePinnedRunRemote,
   deleteStrategyPresetRemote,
@@ -44,10 +51,13 @@ import type {
 import type {
   BacktestAccountConfig,
   BreakLifecycleRecord,
+  PersistedOptimizerConfig,
   PinnedStrategyRun,
+  StrategyActiveConfig,
   StrategyBacktestResult,
   StrategyCycle,
   StrategyPreset,
+  WorkspacePersistedState,
 } from '../types/strategy';
 import {
   TradingChartCanvas,
@@ -59,7 +69,10 @@ import { StrategyConfigSidebar } from './strategy/StrategyConfigSidebar';
 import { EquityCurveChart } from './strategy/EquityCurveChart';
 import { StrategyAnalyticsView } from './strategy/StrategyAnalyticsView';
 import { StrategyCyclesTable } from './strategy/StrategyCyclesTable';
-import { StrategyOptimizerView } from './strategy/StrategyOptimizerView';
+import {
+  createDefaultOptimizerConfig,
+  StrategyOptimizerView,
+} from './strategy/StrategyOptimizerView';
 
 type StrategySubTab = 'overview' | 'analytics' | 'cycles' | 'optimizer';
 
@@ -76,6 +89,16 @@ interface StrategyWorkspaceProps {
     } | null
   ) => void;
   onOpenInMainChart: (focus?: Omit<ChartFocusRequest, 'nonce'>) => void;
+  initialWorkspaceState?: WorkspacePersistedState;
+  initialStrategyConfigs?: Record<string, StrategyActiveConfig>;
+  initialPresets?: StrategyPreset[];
+  initialPinnedRuns?: PinnedStrategyRun[];
+  onWorkspaceStateChange?: (patch: WorkspacePersistedState) => void;
+  onStrategyConfigChange?: (config: StrategyActiveConfig) => void;
+  onPresetSaved?: (preset: StrategyPreset) => void;
+  onPresetDeleted?: (id: string) => void;
+  onPinnedRunSaved?: (run: PinnedStrategyRun) => void;
+  onPinnedRunDeleted?: (id: string) => void;
 }
 
 function toUtcDatetimeLocal(ms: number): string {
@@ -113,6 +136,66 @@ function compactEquitySample(
   return out;
 }
 
+function resolveParamsForStrategy(
+  strategyId: string,
+  rawParams: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  if (strategyId === 'fake_breakout_v1') {
+    return mergeFakeBreakoutParams(rawParams);
+  }
+  if (strategyId === 'trend_staged_v1') {
+    return mergeTrendStagedParams(rawParams);
+  }
+  const def = getStrategyDefinition(strategyId);
+  return { ...def.defaultParams, ...(rawParams ?? {}) };
+}
+
+function buildDefaultStrategyConfig(strategyId: string): StrategyActiveConfig {
+  const def = getStrategyDefinition(strategyId);
+  return {
+    strategyId,
+    params: { ...def.defaultParams },
+    account: { ...DEFAULT_ACCOUNT_CONFIG },
+    selectedPresetId: null,
+    optimizerConfig: createDefaultOptimizerConfig(def),
+    updatedAt: Date.now(),
+  };
+}
+
+function buildInitialConfigsMap(
+  initialConfigs?: Record<string, StrategyActiveConfig>
+): Record<string, StrategyActiveConfig> {
+  const map: Record<string, StrategyActiveConfig> = {};
+  for (const st of listRegisteredStrategies()) {
+    const saved = initialConfigs?.[st.id];
+    const baseOpt = createDefaultOptimizerConfig(st);
+    map[st.id] = {
+      strategyId: st.id,
+      params: resolveParamsForStrategy(st.id, saved?.params),
+      account: { ...DEFAULT_ACCOUNT_CONFIG, ...(saved?.account ?? {}) },
+      selectedPresetId: saved?.selectedPresetId ?? null,
+      optimizerConfig: saved?.optimizerConfig
+        ? { ...baseOpt, ...saved.optimizerConfig }
+        : baseOpt,
+      updatedAt: saved?.updatedAt ?? Date.now(),
+    };
+  }
+  return map;
+}
+
+const DEFAULT_OVERLAY_VISIBILITY: StrategyOverlayVisibility = {
+  showTrends: true,
+  showDecisionCandles: true,
+  showPositions: true,
+  showTpSl: true,
+  showDailyLevels: true,
+  showBreaks: true,
+  showRecoveriesAndFilters: true,
+  showKeyLevels: true,
+  showAuxSignals: true,
+  showAuxExits: true,
+};
+
 export function StrategyWorkspace({
   datasets,
   selectedDatasetId,
@@ -120,6 +203,16 @@ export function StrategyWorkspace({
   onGoToDataManager,
   onSyncOverlay,
   onOpenInMainChart,
+  initialWorkspaceState,
+  initialStrategyConfigs,
+  initialPresets = [],
+  initialPinnedRuns = [],
+  onWorkspaceStateChange,
+  onStrategyConfigChange,
+  onPresetSaved,
+  onPresetDeleted,
+  onPinnedRunSaved,
+  onPinnedRunDeleted,
 }: StrategyWorkspaceProps) {
   const strategies = useMemo(() => listRegisteredStrategies(), []);
   const readyDatasets = useMemo(
@@ -135,15 +228,23 @@ export function StrategyWorkspace({
     [readyDatasets, selectedDatasetId]
   );
 
-  const [selectedStrategyId, setSelectedStrategyId] = useState<string>(strategies[0].id);
+  const [selectedStrategyId, setSelectedStrategyId] = useState<string>(() => {
+    const savedId = initialWorkspaceState?.selectedStrategyId;
+    if (savedId && strategies.some((s) => s.id === savedId)) return savedId;
+    return strategies[0].id;
+  });
   const strategyDef = useMemo(
     () => getStrategyDefinition(selectedStrategyId),
     [selectedStrategyId]
   );
 
-  const [timeframe, setTimeframe] = useState<TimeframeId>(
-    activeDataset?.baseTimeframe ?? '5m'
-  );
+  const [timeframe, setTimeframe] = useState<TimeframeId>(() => {
+    const savedTf = initialWorkspaceState?.strategyWorkspace?.timeframe;
+    if (savedTf && activeDataset?.compatibleTimeframes.includes(savedTf)) {
+      return savedTf;
+    }
+    return activeDataset?.baseTimeframe ?? '5m';
+  });
   const [rawCandles, setRawCandles] = useState<Candle[]>([]);
   const [candlesLoading, setCandlesLoading] = useState(false);
   const [candlesError, setCandlesError] = useState<string | null>(null);
@@ -153,36 +254,93 @@ export function StrategyWorkspace({
   const [auxCandlesLoading, setAuxCandlesLoading] = useState(false);
   const [auxCandlesError, setAuxCandlesError] = useState<string | null>(null);
 
-  const [rangeStartLocal, setRangeStartLocal] = useState('');
-  const [rangeEndLocal, setRangeEndLocal] = useState('');
+  const [rangeStartLocal, setRangeStartLocal] = useState(() => {
+    const ms = initialWorkspaceState?.strategyWorkspace?.rangeStartMs;
+    return typeof ms === 'number' && Number.isFinite(ms) ? toUtcDatetimeLocal(ms) : '';
+  });
+  const [rangeEndLocal, setRangeEndLocal] = useState(() => {
+    const ms = initialWorkspaceState?.strategyWorkspace?.rangeEndMs;
+    return typeof ms === 'number' && Number.isFinite(ms) ? toUtcDatetimeLocal(ms) : '';
+  });
+  const rangeLocalRef = useRef({ start: rangeStartLocal, end: rangeEndLocal });
+  rangeLocalRef.current = { start: rangeStartLocal, end: rangeEndLocal };
+  const lastDatasetIdForRangeRef = useRef<string | null>(activeDataset?.id ?? null);
 
-  const [params, setParams] = useState<Record<string, unknown>>(() => ({
-    ...strategyDef.defaultParams,
-  }));
-  const [account, setAccount] = useState<BacktestAccountConfig>(() => ({
-    ...DEFAULT_ACCOUNT_CONFIG,
-  }));
+  const [strategyConfigsMap, setStrategyConfigsMap] = useState<
+    Record<string, StrategyActiveConfig>
+  >(() => buildInitialConfigsMap(initialStrategyConfigs));
 
-  const [presets, setPresets] = useState<StrategyPreset[]>([]);
-  const [pinnedRuns, setPinnedRuns] = useState<PinnedStrategyRun[]>([]);
+  const currentConfig = useMemo(
+    () =>
+      strategyConfigsMap[selectedStrategyId] ??
+      buildDefaultStrategyConfig(selectedStrategyId),
+    [strategyConfigsMap, selectedStrategyId]
+  );
+  const params = currentConfig.params;
+  const account = currentConfig.account;
+  const selectedPresetId = currentConfig.selectedPresetId ?? '';
+  const optimizerConfig: PersistedOptimizerConfig =
+    currentConfig.optimizerConfig ?? createDefaultOptimizerConfig(strategyDef);
 
-  const [activeTab, setActiveTab] = useState<StrategySubTab>('overview');
+  const updateCurrentStrategyConfig = useCallback(
+    (updater: (prev: StrategyActiveConfig) => StrategyActiveConfig) => {
+      setStrategyConfigsMap((prevMap) => {
+        const prevCfg =
+          prevMap[selectedStrategyId] ?? buildDefaultStrategyConfig(selectedStrategyId);
+        const nextCfg = {
+          ...updater(prevCfg),
+          strategyId: selectedStrategyId,
+          updatedAt: Date.now(),
+        };
+        onStrategyConfigChange?.(nextCfg);
+        return {
+          ...prevMap,
+          [selectedStrategyId]: nextCfg,
+        };
+      });
+    },
+    [selectedStrategyId, onStrategyConfigChange]
+  );
+
+  const [optimizerResultsMap, setOptimizerResultsMap] = useState<
+    Record<
+      string,
+      {
+        sweepResults: SweepCandidateResult[];
+        wfResults: WalkForwardWindowResult[];
+      }
+    >
+  >({});
+
+  const currentOptimizerResults = optimizerResultsMap[selectedStrategyId] ?? {
+    sweepResults: [],
+    wfResults: [],
+  };
+
+  const [allPresets, setAllPresets] = useState<StrategyPreset[]>(initialPresets);
+  const [allPinnedRuns, setAllPinnedRuns] = useState<PinnedStrategyRun[]>(initialPinnedRuns);
+  const [storageError, setStorageError] = useState<string | null>(null);
+
+  const presets = useMemo(
+    () => allPresets.filter((p) => p.strategyId === selectedStrategyId),
+    [allPresets, selectedStrategyId]
+  );
+  const pinnedRuns = useMemo(
+    () => allPinnedRuns.filter((r) => r.strategyId === selectedStrategyId),
+    [allPinnedRuns, selectedStrategyId]
+  );
+
+  const [activeTab, setActiveTab] = useState<StrategySubTab>(
+    () => initialWorkspaceState?.strategyWorkspace?.activeTab ?? 'overview'
+  );
   const [isRunning, setIsRunning] = useState(false);
   const [backtestResult, setBacktestResult] = useState<StrategyBacktestResult | null>(null);
   const [highlightedCycleId, setHighlightedCycleId] = useState<string | null>(null);
   const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
-  const [overlayVisibility, setOverlayVisibility] = useState<StrategyOverlayVisibility>({
-    showTrends: true,
-    showDecisionCandles: true,
-    showPositions: true,
-    showTpSl: true,
-    showDailyLevels: true,
-    showBreaks: true,
-    showRecoveriesAndFilters: true,
-    showKeyLevels: true,
-    showAuxSignals: true,
-    showAuxExits: true,
-  });
+  const [overlayVisibility, setOverlayVisibility] = useState<StrategyOverlayVisibility>(() => ({
+    ...DEFAULT_OVERLAY_VISIBILITY,
+    ...(initialWorkspaceState?.strategyWorkspace?.overlayVisibility ?? {}),
+  }));
 
   const previewChartRef = useRef<TradingChartHandle | null>(null);
   const [hoveredCandle, setHoveredCandle] = useState<HoveredCandleInfo>({
@@ -191,14 +349,73 @@ export function StrategyWorkspace({
     pointerPrice: null,
   });
 
-  // Load presets & pinned runs on mount / strategy change
+  // Sync strategy workspace UI preferences to SQLite & IndexedDB
+  const didMountPersistRef = useRef(false);
   useEffect(() => {
+    if (!didMountPersistRef.current) {
+      didMountPersistRef.current = true;
+      return;
+    }
+    onWorkspaceStateChange?.({
+      selectedStrategyId,
+      strategyWorkspace: {
+        activeTab,
+        timeframe,
+        rangeStartMs: fromUtcDatetimeLocal(rangeStartLocal),
+        rangeEndMs: fromUtcDatetimeLocal(rangeEndLocal),
+        overlayVisibility: { ...overlayVisibility } as unknown as Record<string, boolean>,
+      },
+    });
+  }, [
+    selectedStrategyId,
+    activeTab,
+    timeframe,
+    rangeStartLocal,
+    rangeEndLocal,
+    overlayVisibility,
+    onWorkspaceStateChange,
+  ]);
+
+  // Refresh presets & pinned runs on strategy change without wiping existing items on error
+  useEffect(() => {
+    let cancelled = false;
+    setStorageError(null);
+
     fetchStrategyPresets(selectedStrategyId)
-      .then(setPresets)
-      .catch(() => setPresets([]));
+      .then((list) => {
+        if (cancelled) return;
+        setAllPresets((prev) => [
+          ...list,
+          ...prev.filter((p) => p.strategyId !== selectedStrategyId),
+        ]);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setStorageError(
+            err instanceof Error ? err.message : 'خطا در بازیابی پریست‌های ذخیره‌شده'
+          );
+        }
+      });
+
     fetchPinnedRuns(selectedStrategyId)
-      .then(setPinnedRuns)
-      .catch(() => setPinnedRuns([]));
+      .then((list) => {
+        if (cancelled) return;
+        setAllPinnedRuns((prev) => [
+          ...list,
+          ...prev.filter((r) => r.strategyId !== selectedStrategyId),
+        ]);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setStorageError(
+            err instanceof Error ? err.message : 'خطا در بازیابی اجراهای ذخیره‌شده'
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedStrategyId]);
 
   // Keep timeframe valid when dataset changes
@@ -230,9 +447,27 @@ export function StrategyWorkspace({
       .then((res) => {
         if (cancelled) return;
         setRawCandles(res.candles);
+        const datasetChanged =
+          lastDatasetIdForRangeRef.current !== null &&
+          lastDatasetIdForRangeRef.current !== activeDataset.id;
+        lastDatasetIdForRangeRef.current = activeDataset.id;
+
         if (res.candles.length > 0) {
-          setRangeStartLocal(toUtcDatetimeLocal(res.candles[0].openTime));
-          setRangeEndLocal(toUtcDatetimeLocal(res.candles[res.candles.length - 1].closeTime));
+          const dataMin = res.candles[0].openTime;
+          const dataMax = res.candles[res.candles.length - 1].closeTime;
+          const curStart = fromUtcDatetimeLocal(rangeLocalRef.current.start);
+          const curEnd = fromUtcDatetimeLocal(rangeLocalRef.current.end);
+          const hasValidOverlappingRange =
+            !datasetChanged &&
+            curStart !== null &&
+            curEnd !== null &&
+            curEnd >= dataMin &&
+            curStart <= dataMax;
+
+          if (!hasValidOverlappingRange) {
+            setRangeStartLocal(toUtcDatetimeLocal(dataMin));
+            setRangeEndLocal(toUtcDatetimeLocal(dataMax));
+          }
         } else {
           setRangeStartLocal('');
           setRangeEndLocal('');
@@ -506,12 +741,19 @@ export function StrategyWorkspace({
       updatedAt: now,
     };
     const saved = await saveStrategyPresetRemote(preset);
-    setPresets((prev) => [saved, ...prev]);
+    setAllPresets((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
+    updateCurrentStrategyConfig((prev) => ({ ...prev, selectedPresetId: saved.id }));
+    onPresetSaved?.(saved);
   };
 
   const handleDeletePreset = async (id: string) => {
     await deleteStrategyPresetRemote(id);
-    setPresets((prev) => prev.filter((p) => p.id !== id));
+    setAllPresets((prev) => prev.filter((p) => p.id !== id));
+    updateCurrentStrategyConfig((prev) => ({
+      ...prev,
+      selectedPresetId: prev.selectedPresetId === id ? null : prev.selectedPresetId,
+    }));
+    onPresetDeleted?.(id);
   };
 
   const handlePinRun = async () => {
@@ -522,6 +764,7 @@ export function StrategyWorkspace({
         ? ' + P2/P3'
         : ' + P2'
       : '';
+    const mult = Number(backtestResult.params.entryWindowMultiplier ?? 2);
     const label =
       backtestResult.strategyId === 'fake_breakout_v1'
         ? `${backtestResult.symbol} ${backtestResult.timeframe} · ${
@@ -535,7 +778,7 @@ export function StrategyWorkspace({
             backtestResult.params.tpPercentM ?? ''
           )}/K${String(backtestResult.params.slPercentK ?? '')} · N${String(
             backtestResult.params.minMovePercent ?? ''
-          )}%`;
+          )}% · ${mult}×L`;
     const run: PinnedStrategyRun = {
       id: `run_${now}_${Math.random().toString(36).slice(2, 6)}`,
       label,
@@ -554,13 +797,25 @@ export function StrategyWorkspace({
       compactEquity: compactEquitySample(backtestResult.equityCurve),
       createdAt: now,
     };
-    const saved = await savePinnedRunRemote(run);
-    setPinnedRuns((prev) => [saved, ...prev]);
+    setStorageError(null);
+    try {
+      const saved = await savePinnedRunRemote(run);
+      setAllPinnedRuns((prev) => [saved, ...prev.filter((r) => r.id !== saved.id)]);
+      onPinnedRunSaved?.(saved);
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : 'خطا در ذخیره‌سازی اجرای پین‌شده');
+    }
   };
 
   const handleDeletePinnedRun = async (id: string) => {
-    await deletePinnedRunRemote(id);
-    setPinnedRuns((prev) => prev.filter((r) => r.id !== id));
+    setStorageError(null);
+    try {
+      await deletePinnedRunRemote(id);
+      setAllPinnedRuns((prev) => prev.filter((r) => r.id !== id));
+      onPinnedRunDeleted?.(id);
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : 'خطا در حذف اجرای پین‌شده');
+    }
   };
 
   const handleFocusCycleInPreview = (cycle: StrategyCycle) => {
@@ -651,9 +906,7 @@ export function StrategyWorkspace({
         strategies={strategies}
         selectedStrategyId={selectedStrategyId}
         onSelectStrategy={(id) => {
-          const def = getStrategyDefinition(id);
           setSelectedStrategyId(id);
-          setParams({ ...def.defaultParams });
           setBacktestResult(null);
         }}
         datasets={readyDatasets}
@@ -674,27 +927,47 @@ export function StrategyWorkspace({
         onApplyRangePreset={handleApplyRangePreset}
         params={params}
         onChangeParam={(k, v) =>
-          setParams((prev) => {
+          updateCurrentStrategyConfig((prev) => {
             if (selectedStrategyId === 'fake_breakout_v1' && k === 'enableP2' && !v) {
-              return { ...prev, enableP2: false, enableP3: false };
+              return {
+                ...prev,
+                params: { ...prev.params, enableP2: false, enableP3: false },
+              };
             }
-            return { ...prev, [k]: v };
+            return { ...prev, params: { ...prev.params, [k]: v } };
           })
         }
-        onResetParams={() => setParams({ ...strategyDef.defaultParams })}
+        onResetParams={() =>
+          updateCurrentStrategyConfig((prev) => ({
+            ...prev,
+            params: { ...strategyDef.defaultParams },
+            selectedPresetId: null,
+          }))
+        }
         account={account}
-        onChangeAccount={setAccount}
+        onChangeAccount={(nextAccount) =>
+          updateCurrentStrategyConfig((prev) => ({ ...prev, account: nextAccount }))
+        }
         presets={presets}
+        selectedPresetId={selectedPresetId}
+        onSelectPresetId={(id) =>
+          updateCurrentStrategyConfig((prev) => ({
+            ...prev,
+            selectedPresetId: id || null,
+          }))
+        }
         onSavePreset={handleSavePreset}
         onLoadPreset={(p) => {
-          const resolved =
-            strategyDef.id === 'fake_breakout_v1'
-              ? mergeFakeBreakoutParams(p.params)
-              : { ...strategyDef.defaultParams, ...p.params };
-          setParams(resolved);
-          setAccount({ ...DEFAULT_ACCOUNT_CONFIG, ...p.account });
+          const resolved = resolveParamsForStrategy(strategyDef.id, p.params);
+          updateCurrentStrategyConfig((prev) => ({
+            ...prev,
+            params: resolved,
+            account: { ...DEFAULT_ACCOUNT_CONFIG, ...p.account },
+            selectedPresetId: p.id,
+          }));
         }}
         onDeletePreset={handleDeletePreset}
+        storageError={storageError}
         validationErrors={validation.errors}
         isRunning={isRunning || candlesLoading || auxCandlesLoading}
         hasResult={Boolean(backtestResult)}
@@ -780,7 +1053,14 @@ export function StrategyWorkspace({
             </div>
           )}
 
-          {activeTab === 'optimizer' ? (
+          {storageError && (
+            <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+              {storageError}
+            </div>
+          )}
+
+          {/* Keep Optimizer always mounted while on Strategy workspace so sweeps & config never reset */}
+          <div className={activeTab === 'optimizer' ? '' : 'hidden'}>
             <StrategyOptimizerView
               strategyDef={strategyDef}
               datasetId={activeDataset?.id ?? ''}
@@ -795,24 +1075,59 @@ export function StrategyWorkspace({
               account={account}
               currentResult={backtestResult}
               pinnedRuns={pinnedRuns}
+              config={optimizerConfig}
+              onChangeConfig={(nextOpt) =>
+                updateCurrentStrategyConfig((prev) => ({
+                  ...prev,
+                  optimizerConfig: nextOpt,
+                }))
+              }
+              sweepResults={currentOptimizerResults.sweepResults}
+              onChangeSweepResults={(nextResults) =>
+                setOptimizerResultsMap((prev) => ({
+                  ...prev,
+                  [selectedStrategyId]: {
+                    ...(prev[selectedStrategyId] ?? { sweepResults: [], wfResults: [] }),
+                    sweepResults: nextResults,
+                  },
+                }))
+              }
+              wfResults={currentOptimizerResults.wfResults}
+              onChangeWfResults={(nextWf) =>
+                setOptimizerResultsMap((prev) => ({
+                  ...prev,
+                  [selectedStrategyId]: {
+                    ...(prev[selectedStrategyId] ?? { sweepResults: [], wfResults: [] }),
+                    wfResults: nextWf,
+                  },
+                }))
+              }
               onApplyParams={(nextParams) => {
-                setParams(nextParams);
-                void runWithParams(nextParams, account);
+                const resolved = resolveParamsForStrategy(strategyDef.id, nextParams);
+                updateCurrentStrategyConfig((prev) => ({
+                  ...prev,
+                  params: resolved,
+                  selectedPresetId: null,
+                }));
+                void runWithParams(resolved, account);
                 setActiveTab('overview');
               }}
               onLoadPinnedRun={(run) => {
-                const resolved =
-                  strategyDef.id === 'fake_breakout_v1'
-                    ? mergeFakeBreakoutParams(run.params)
-                    : { ...strategyDef.defaultParams, ...run.params };
-                setParams(resolved);
-                setAccount({ ...DEFAULT_ACCOUNT_CONFIG, ...run.account });
-                void runWithParams(resolved, run.account);
+                const resolved = resolveParamsForStrategy(strategyDef.id, run.params);
+                const resolvedAccount = { ...DEFAULT_ACCOUNT_CONFIG, ...run.account };
+                updateCurrentStrategyConfig((prev) => ({
+                  ...prev,
+                  params: resolved,
+                  account: resolvedAccount,
+                }));
+                void runWithParams(resolved, resolvedAccount);
                 setActiveTab('overview');
               }}
               onDeletePinnedRun={handleDeletePinnedRun}
             />
-          ) : !backtestResult ? (
+          </div>
+
+          {activeTab === 'optimizer' ? null : !backtestResult ? (
             <div className="rounded-xl border border-slate-800 bg-[#0e1420] p-8 text-center space-y-4">
               <h3 className="text-base font-semibold text-slate-100">
                 آماده اجرای بک‌تست استراتژی «{strategyDef.shortName}»

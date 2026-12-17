@@ -50,6 +50,11 @@ import {
 import { DRAWING_TOOL_NAMES, DrawingInspectorPanel } from './DrawingInspectorPanel';
 import { DrawingSettingsPanel } from './DrawingSettingsPanel';
 
+import type {
+  BacktestAccountConfig,
+  WorkspacePersistedState,
+} from '../types/strategy';
+
 export interface ChartFocusRequest {
   datasetId: string;
   timeframe: TimeframeId;
@@ -72,6 +77,9 @@ interface ChartWorkspaceProps {
   focusRequest?: ChartFocusRequest | null;
   onHighlightCycle?: (cycleId: string | null) => void;
   onGoToStrategy?: () => void;
+  initialChartState?: WorkspacePersistedState['chartWorkspace'];
+  onChartStateChange?: (patch: NonNullable<WorkspacePersistedState['chartWorkspace']>) => void;
+  onDrawingsSynced?: (datasetId: string, drawings: DrawingObject[]) => void;
 }
 
 const DRAWING_TOOLS: Array<{
@@ -97,6 +105,9 @@ export function ChartWorkspace({
   strategyOverlay = null,
   focusRequest = null,
   onGoToStrategy,
+  initialChartState,
+  onChartStateChange,
+  onDrawingsSynced,
 }: ChartWorkspaceProps) {
   const chartRef = useRef<TradingChartHandle | null>(null);
 
@@ -105,8 +116,10 @@ export function ChartWorkspace({
     [datasets, selectedDatasetId]
   );
 
-  const [strategyLayerEnabled, setStrategyLayerEnabled] = useState(true);
-  const [strategyVisibility, setStrategyVisibility] = useState<StrategyOverlayVisibility>({
+  const [strategyLayerEnabled, setStrategyLayerEnabled] = useState(
+    () => initialChartState?.strategyLayerEnabled ?? true
+  );
+  const [strategyVisibility, setStrategyVisibility] = useState<StrategyOverlayVisibility>(() => ({
     showTrends: true,
     showDecisionCandles: true,
     showPositions: true,
@@ -117,9 +130,16 @@ export function ChartWorkspace({
     showKeyLevels: true,
     showAuxSignals: true,
     showAuxExits: true,
-  });
+    ...(initialChartState?.strategyVisibility ?? {}),
+  }));
 
-  const [timeframe, setTimeframe] = useState<TimeframeId>('5m');
+  const [timeframe, setTimeframe] = useState<TimeframeId>(() => {
+    const saved = initialChartState?.timeframe;
+    if (saved && selectedDataset?.compatibleTimeframes.includes(saved)) {
+      return saved;
+    }
+    return selectedDataset?.baseTimeframe ?? '5m';
+  });
   const [candles, setCandles] = useState<Candle[]>([]);
   const [candlesLoading, setCandlesLoading] = useState(false);
   const [candlesError, setCandlesError] = useState<string | null>(null);
@@ -130,11 +150,19 @@ export function ChartWorkspace({
   const loadedSeriesKeyRef = useRef<string>('');
   const loadingOlderRef = useRef(false);
 
-  const [displayMode, setDisplayMode] = useState<ChartDisplayMode>('candles');
-  const [timezone, setTimezone] = useState<DisplayTimezone>('UTC');
+  const [displayMode, setDisplayMode] = useState<ChartDisplayMode>(
+    () => initialChartState?.displayMode ?? 'candles'
+  );
+  const [timezone, setTimezone] = useState<DisplayTimezone>(
+    () => initialChartState?.timezone ?? 'UTC'
+  );
   const [activeTool, setActiveTool] = useState<DrawingToolType>('cursor');
-  const [snapEnabled, setSnapEnabled] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [snapEnabled, setSnapEnabled] = useState(
+    () => initialChartState?.snapEnabled ?? false
+  );
+  const [inspectorOpen, setInspectorOpen] = useState(
+    () => initialChartState?.inspectorOpen ?? false
+  );
   const [isChartFullscreen, setIsChartFullscreen] = useState(false);
 
   // Persistent drawings + Undo/Redo stacks + decoupled selection vs settings target
@@ -145,12 +173,39 @@ export function ChartWorkspace({
   });
 
   const [drawings, setDrawings] = useState<DrawingObject[]>([]);
+  const [drawingsError, setDrawingsError] = useState<string | null>(null);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [settingsDrawingId, setSettingsDrawingId] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<DrawingObject[][]>([]);
   const [redoStack, setRedoStack] = useState<DrawingObject[][]>([]);
   const drawingsRef = useRef<DrawingObject[]>([]);
   drawingsRef.current = drawings;
+
+  const didMountChartPersistRef = useRef(false);
+  useEffect(() => {
+    if (!didMountChartPersistRef.current) {
+      didMountChartPersistRef.current = true;
+      return;
+    }
+    onChartStateChange?.({
+      timeframe,
+      displayMode,
+      timezone,
+      snapEnabled,
+      strategyLayerEnabled,
+      strategyVisibility: { ...strategyVisibility } as unknown as Record<string, boolean>,
+      inspectorOpen,
+    });
+  }, [
+    timeframe,
+    displayMode,
+    timezone,
+    snapEnabled,
+    strategyLayerEnabled,
+    strategyVisibility,
+    inspectorOpen,
+    onChartStateChange,
+  ]);
 
   // Keep timeframe valid when dataset changes (or apply focusRequest timeframe)
   useEffect(() => {
@@ -358,6 +413,7 @@ export function ChartWorkspace({
   useEffect(() => {
     if (!selectedDataset) {
       setDrawings([]);
+      setDrawingsError(null);
       setUndoStack([]);
       setRedoStack([]);
       setSelectedDrawingId(null);
@@ -365,6 +421,7 @@ export function ChartWorkspace({
       return;
     }
     let cancelled = false;
+    setDrawingsError(null);
     fetchDrawings(selectedDataset.id)
       .then((list) => {
         if (!cancelled) {
@@ -375,8 +432,12 @@ export function ChartWorkspace({
           setSettingsDrawingId(null);
         }
       })
-      .catch(() => {
-        if (!cancelled) setDrawings([]);
+      .catch((err) => {
+        if (!cancelled) {
+          setDrawingsError(
+            err instanceof Error ? err.message : 'خطا در بازیابی ترسیم‌های نمودار'
+          );
+        }
       });
     return () => {
       cancelled = true;
@@ -385,9 +446,18 @@ export function ChartWorkspace({
 
   const persistDrawings = useCallback(
     (dsId: string, list: DrawingObject[]) => {
-      void saveDrawingsRemote(dsId, list).catch(() => {});
+      setDrawingsError(null);
+      void saveDrawingsRemote(dsId, list)
+        .then(() => {
+          onDrawingsSynced?.(dsId, list);
+        })
+        .catch((err) => {
+          setDrawingsError(
+            err instanceof Error ? err.message : 'خطا در ذخیره‌سازی ترسیم‌ها روی پایگاه داده'
+          );
+        });
     },
-    []
+    [onDrawingsSynced]
   );
 
   const commitDrawingsChange = useCallback(
@@ -1001,6 +1071,22 @@ export function ChartWorkspace({
           {candlesLoading && (
             <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0b0f17]/60 text-sm text-slate-300">
               در حال پردازش و بارگذاری کندل‌های {timeframe}...
+            </div>
+          )}
+
+          {drawingsError && (
+            <div
+              role="alert"
+              className="absolute bottom-3 right-24 z-30 flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-950/90 px-3 py-1.5 text-xs text-rose-200 shadow-lg"
+            >
+              <span>{drawingsError}</span>
+              <button
+                type="button"
+                onClick={() => setDrawingsError(null)}
+                className="text-rose-300 hover:text-white cursor-pointer"
+              >
+                ×
+              </button>
             </div>
           )}
 

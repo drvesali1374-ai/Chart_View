@@ -4,7 +4,10 @@ import type {
   StrategyBacktestResult,
   StrategyDefinition,
 } from '../../types/strategy';
-import { trendStagedStrategyDefinition } from './trendStagedStrategy';
+import {
+  mergeTrendStagedParams,
+  trendStagedStrategyDefinition,
+} from './trendStagedStrategy';
 import {
   fakeBreakoutStrategyDefinition,
   mergeFakeBreakoutParams,
@@ -42,7 +45,9 @@ export function executeRegisteredStrategy(input: {
   const resolvedParams =
     def.id === 'fake_breakout_v1'
       ? mergeFakeBreakoutParams(input.params)
-      : { ...def.defaultParams, ...input.params };
+      : def.id === 'trend_staged_v1'
+        ? mergeTrendStagedParams(input.params)
+        : { ...def.defaultParams, ...input.params };
   return def.runBacktest({
     ...input,
     params: resolvedParams,

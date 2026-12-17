@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Check, Play, Square, Trash2 } from 'lucide-react';
 import {
   buildNumericSweepRange,
@@ -11,6 +11,7 @@ import {
 import type { Candle, MarketType, TimeframeId } from '../../types/market';
 import type {
   BacktestAccountConfig,
+  PersistedOptimizerConfig,
   PinnedStrategyRun,
   StrategyBacktestResult,
   StrategyDefinition,
@@ -32,17 +33,24 @@ interface StrategyOptimizerViewProps {
   account: BacktestAccountConfig;
   currentResult: StrategyBacktestResult | null;
   pinnedRuns: PinnedStrategyRun[];
+  config: PersistedOptimizerConfig;
+  onChangeConfig: (next: PersistedOptimizerConfig) => void;
+  sweepResults: SweepCandidateResult[];
+  onChangeSweepResults: (next: SweepCandidateResult[]) => void;
+  wfResults: WalkForwardWindowResult[];
+  onChangeWfResults: (next: WalkForwardWindowResult[]) => void;
   onApplyParams: (nextParams: Record<string, unknown>) => void;
   onLoadPinnedRun: (run: PinnedStrategyRun) => void;
   onDeletePinnedRun: (id: string) => Promise<void>;
 }
 
-const DEFAULT_RANGES: Record<string, { min: number; max: number; step: number }> = {
+export const DEFAULT_OPTIMIZER_RANGES: Record<string, { min: number; max: number; step: number }> = {
   // Trend-Staged
   minBars: { min: 6, max: 24, step: 3 },
   maxBars: { min: 25, max: 70, step: 15 },
   minMovePercent: { min: 1.0, max: 4.5, step: 0.5 },
   gapBars: { min: 2, max: 14, step: 3 },
+  entryWindowMultiplier: { min: 1, max: 5, step: 0.5 },
   tpPercentM: { min: 30, max: 110, step: 20 },
   slPercentK: { min: 15, max: 55, step: 10 },
   pos1SizePct: { min: 10, max: 30, step: 5 },
@@ -107,6 +115,43 @@ const OBJECTIVE_LABELS: Record<OptimizationMetricKey, string> = {
   expectancyPerTrade: 'امید ریاضی هر معامله ($)',
 };
 
+export function createDefaultOptimizerConfig(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  strategyDef: StrategyDefinition<any>
+): PersistedOptimizerConfig {
+  const numericFields = strategyDef.parameterSchema.filter(
+    (f) => f.type === 'number' || f.type === 'nullable_number'
+  );
+  const param1Key =
+    strategyDef.id === 'fake_breakout_v1'
+      ? 'breakAtrMultiplierLong'
+      : numericFields.some((f) => f.key === 'tpPercentM')
+        ? 'tpPercentM'
+        : numericFields[0]?.key ?? 'tpPercentM';
+  const param2Key =
+    strategyDef.id === 'fake_breakout_v1'
+      ? 'rsiLongThreshold'
+      : numericFields.some((f) => f.key === 'slPercentK')
+        ? 'slPercentK'
+        : numericFields[1]?.key ?? 'slPercentK';
+  const r1 = DEFAULT_OPTIMIZER_RANGES[param1Key] ?? { min: 1, max: 10, step: 1 };
+  const r2 = DEFAULT_OPTIMIZER_RANGES[param2Key] ?? { min: 1, max: 10, step: 1 };
+  return {
+    param1Key,
+    p1Min: r1.min,
+    p1Max: r1.max,
+    p1Step: r1.step,
+    useParam2: true,
+    param2Key,
+    p2Min: r2.min,
+    p2Max: r2.max,
+    p2Step: r2.step,
+    objective: 'netProfitPercent',
+    wfSegments: 4,
+    updatedAt: Date.now(),
+  };
+}
+
 export function StrategyOptimizerView({
   strategyDef,
   datasetId,
@@ -121,6 +166,12 @@ export function StrategyOptimizerView({
   account,
   currentResult,
   pinnedRuns,
+  config,
+  onChangeConfig,
+  sweepResults,
+  onChangeSweepResults,
+  wfResults,
+  onChangeWfResults,
   onApplyParams,
   onLoadPinnedRun,
   onDeletePinnedRun,
@@ -133,75 +184,53 @@ export function StrategyOptimizerView({
     [strategyDef]
   );
 
-  const defaultP1Key =
-    strategyDef.id === 'fake_breakout_v1' ? 'breakAtrMultiplierLong' : 'tpPercentM';
-  const defaultP2Key =
-    strategyDef.id === 'fake_breakout_v1' ? 'rsiLongThreshold' : 'slPercentK';
+  const {
+    param1Key,
+    p1Min,
+    p1Max,
+    p1Step,
+    useParam2,
+    param2Key,
+    p2Min,
+    p2Max,
+    p2Step,
+    wfSegments,
+  } = config;
+  const objective = (config.objective as OptimizationMetricKey) || 'netProfitPercent';
 
-  const [param1Key, setParam1Key] = useState<string>(defaultP1Key);
-  const [p1Min, setP1Min] = useState<number>(DEFAULT_RANGES[defaultP1Key].min);
-  const [p1Max, setP1Max] = useState<number>(DEFAULT_RANGES[defaultP1Key].max);
-  const [p1Step, setP1Step] = useState<number>(DEFAULT_RANGES[defaultP1Key].step);
-
-  const [useParam2, setUseParam2] = useState<boolean>(true);
-  const [param2Key, setParam2Key] = useState<string>(defaultP2Key);
-  const [p2Min, setP2Min] = useState<number>(DEFAULT_RANGES[defaultP2Key].min);
-  const [p2Max, setP2Max] = useState<number>(DEFAULT_RANGES[defaultP2Key].max);
-  const [p2Step, setP2Step] = useState<number>(DEFAULT_RANGES[defaultP2Key].step);
-
-  const [objective, setObjective] = useState<OptimizationMetricKey>('netProfitPercent');
   const [sweeping, setSweeping] = useState(false);
   const [sweepProgress, setSweepProgress] = useState<{ done: number; total: number }>({
     done: 0,
     total: 0,
   });
-  const [sweepResults, setSweepResults] = useState<SweepCandidateResult[]>([]);
   const abortRef = useRef<AbortController | null>(null);
 
-  const [wfSegments, setWfSegments] = useState<number>(4);
-  const [wfResults, setWfResults] = useState<WalkForwardWindowResult[]>([]);
-
-  useEffect(() => {
-    const nextP1 =
-      strategyDef.id === 'fake_breakout_v1'
-        ? 'breakAtrMultiplierLong'
-        : numericFields[0]?.key ?? 'tpPercentM';
-    const nextP2 =
-      strategyDef.id === 'fake_breakout_v1'
-        ? 'rsiLongThreshold'
-        : numericFields[1]?.key ?? 'slPercentK';
-    const r1 = DEFAULT_RANGES[nextP1] ?? { min: 1, max: 10, step: 1 };
-    const r2 = DEFAULT_RANGES[nextP2] ?? { min: 1, max: 10, step: 1 };
-    setParam1Key(nextP1);
-    setP1Min(r1.min);
-    setP1Max(r1.max);
-    setP1Step(r1.step);
-    setParam2Key(nextP2);
-    setP2Min(r2.min);
-    setP2Max(r2.max);
-    setP2Step(r2.step);
-    setSweepResults([]);
-    setWfResults([]);
-  }, [strategyDef.id, numericFields]);
+  const patchConfig = (patch: Partial<PersistedOptimizerConfig>) => {
+    onChangeConfig({
+      ...config,
+      ...patch,
+      updatedAt: Date.now(),
+    });
+  };
 
   const handleParam1Change = (key: string) => {
-    setParam1Key(key);
-    const defRange = DEFAULT_RANGES[key];
-    if (defRange) {
-      setP1Min(defRange.min);
-      setP1Max(defRange.max);
-      setP1Step(defRange.step);
-    }
+    const defRange = DEFAULT_OPTIMIZER_RANGES[key];
+    patchConfig({
+      param1Key: key,
+      ...(defRange
+        ? { p1Min: defRange.min, p1Max: defRange.max, p1Step: defRange.step }
+        : {}),
+    });
   };
 
   const handleParam2Change = (key: string) => {
-    setParam2Key(key);
-    const defRange = DEFAULT_RANGES[key];
-    if (defRange) {
-      setP2Min(defRange.min);
-      setP2Max(defRange.max);
-      setP2Step(defRange.step);
-    }
+    const defRange = DEFAULT_OPTIMIZER_RANGES[key];
+    patchConfig({
+      param2Key: key,
+      ...(defRange
+        ? { p2Min: defRange.min, p2Max: defRange.max, p2Step: defRange.step }
+        : {}),
+    });
   };
 
   const handleRunSweep = async () => {
@@ -237,7 +266,7 @@ export function StrategyOptimizerView({
         signal: controller.signal,
         onProgress: (done, total) => setSweepProgress({ done, total }),
       });
-      setSweepResults(results);
+      onChangeSweepResults(results);
     } finally {
       setSweeping(false);
       abortRef.current = null;
@@ -259,7 +288,7 @@ export function StrategyOptimizerView({
       account,
       segmentsCount: wfSegments,
     });
-    setWfResults(windows);
+    onChangeWfResults(windows);
   };
 
   // Build 2D Heatmap structure if sweepResults has param2
@@ -300,7 +329,7 @@ export function StrategyOptimizerView({
             <select
               aria-label="شاخص هدف بهینه‌سازی"
               value={objective}
-              onChange={(e) => setObjective(e.target.value as OptimizationMetricKey)}
+              onChange={(e) => patchConfig({ objective: e.target.value as OptimizationMetricKey })}
               className="rounded-lg border border-slate-700 bg-[#0b0f17] px-2.5 py-1.5 text-xs text-slate-100"
             >
               {Object.entries(OBJECTIVE_LABELS).map(([k, lbl]) => (
@@ -362,7 +391,7 @@ export function StrategyOptimizerView({
                   dir="ltr"
                   step="any"
                   value={p1Min}
-                  onChange={(e) => setP1Min(Number(e.target.value))}
+                  onChange={(e) => patchConfig({ p1Min: Number(e.target.value) })}
                   className="w-full rounded border border-slate-700 bg-[#0e1420] px-2 py-1 text-xs font-mono-tabular text-slate-100"
                 />
               </label>
@@ -373,7 +402,7 @@ export function StrategyOptimizerView({
                   dir="ltr"
                   step="any"
                   value={p1Max}
-                  onChange={(e) => setP1Max(Number(e.target.value))}
+                  onChange={(e) => patchConfig({ p1Max: Number(e.target.value) })}
                   className="w-full rounded border border-slate-700 bg-[#0e1420] px-2 py-1 text-xs font-mono-tabular text-slate-100"
                 />
               </label>
@@ -384,7 +413,7 @@ export function StrategyOptimizerView({
                   dir="ltr"
                   step="any"
                   value={p1Step}
-                  onChange={(e) => setP1Step(Number(e.target.value))}
+                  onChange={(e) => patchConfig({ p1Step: Number(e.target.value) })}
                   className="w-full rounded border border-slate-700 bg-[#0e1420] px-2 py-1 text-xs font-mono-tabular text-slate-100"
                 />
               </label>
@@ -397,7 +426,7 @@ export function StrategyOptimizerView({
                 <input
                   type="checkbox"
                   checked={useParam2}
-                  onChange={(e) => setUseParam2(e.target.checked)}
+                  onChange={(e) => patchConfig({ useParam2: e.target.checked })}
                   className="accent-sky-500"
                 />
                 <span>پارامتر دوم (Heatmap ۲ بعدی)</span>
@@ -427,7 +456,7 @@ export function StrategyOptimizerView({
                     dir="ltr"
                     step="any"
                     value={p2Min}
-                    onChange={(e) => setP2Min(Number(e.target.value))}
+                    onChange={(e) => patchConfig({ p2Min: Number(e.target.value) })}
                     className="w-full rounded border border-slate-700 bg-[#0e1420] px-2 py-1 text-xs font-mono-tabular text-slate-100"
                   />
                 </label>
@@ -438,7 +467,7 @@ export function StrategyOptimizerView({
                     dir="ltr"
                     step="any"
                     value={p2Max}
-                    onChange={(e) => setP2Max(Number(e.target.value))}
+                    onChange={(e) => patchConfig({ p2Max: Number(e.target.value) })}
                     className="w-full rounded border border-slate-700 bg-[#0e1420] px-2 py-1 text-xs font-mono-tabular text-slate-100"
                   />
                 </label>
@@ -449,7 +478,7 @@ export function StrategyOptimizerView({
                     dir="ltr"
                     step="any"
                     value={p2Step}
-                    onChange={(e) => setP2Step(Number(e.target.value))}
+                    onChange={(e) => patchConfig({ p2Step: Number(e.target.value) })}
                     className="w-full rounded border border-slate-700 bg-[#0e1420] px-2 py-1 text-xs font-mono-tabular text-slate-100"
                   />
                 </label>
@@ -608,7 +637,7 @@ export function StrategyOptimizerView({
             <select
               aria-label="تعداد زیربازه‌ها"
               value={wfSegments}
-              onChange={(e) => setWfSegments(Number(e.target.value))}
+              onChange={(e) => patchConfig({ wfSegments: Number(e.target.value) })}
               className="rounded-lg border border-slate-700 bg-[#0b0f17] px-2 py-1.5 text-xs text-slate-200"
             >
               {[3, 4, 5, 6].map((n) => (

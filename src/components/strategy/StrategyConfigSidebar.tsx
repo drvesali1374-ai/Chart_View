@@ -46,9 +46,12 @@ interface StrategyConfigSidebarProps {
   onChangeAccount: (next: BacktestAccountConfig) => void;
 
   presets: StrategyPreset[];
+  selectedPresetId: string;
+  onSelectPresetId: (id: string) => void;
   onSavePreset: (name: string) => Promise<void>;
   onLoadPreset: (preset: StrategyPreset) => void;
   onDeletePreset: (id: string) => Promise<void>;
+  storageError?: string | null;
 
   validationErrors: string[];
   isRunning: boolean;
@@ -78,9 +81,12 @@ export function StrategyConfigSidebar({
   account,
   onChangeAccount,
   presets,
+  selectedPresetId,
+  onSelectPresetId,
   onSavePreset,
   onLoadPreset,
   onDeletePreset,
+  storageError = null,
   validationErrors,
   isRunning,
   hasResult,
@@ -90,8 +96,8 @@ export function StrategyConfigSidebar({
 }: StrategyConfigSidebarProps) {
   const [showAccountSection, setShowAccountSection] = useState(true);
   const [presetName, setPresetName] = useState('');
-  const [selectedPresetId, setSelectedPresetId] = useState('');
   const [savingPreset, setSavingPreset] = useState(false);
+  const [presetActionError, setPresetActionError] = useState<string | null>(null);
 
   const strategyDef = strategies.find((s) => s.id === selectedStrategyId) ?? strategies[0];
   const selectedDataset = datasets.find((d) => d.id === selectedDatasetId) ?? null;
@@ -168,9 +174,12 @@ export function StrategyConfigSidebar({
     const trimmed = presetName.trim();
     if (!trimmed || savingPreset) return;
     setSavingPreset(true);
+    setPresetActionError(null);
     try {
       await onSavePreset(trimmed);
       setPresetName('');
+    } catch (err) {
+      setPresetActionError(err instanceof Error ? err.message : 'خطا در ذخیره‌سازی پریست');
     } finally {
       setSavingPreset(false);
     }
@@ -698,10 +707,10 @@ export function StrategyConfigSidebar({
             <div className="flex items-center gap-1.5">
               <select
                 aria-label="انتخاب پریست ذخیره‌شده"
-                value={selectedPresetId}
+                value={presets.some((p) => p.id === selectedPresetId) ? selectedPresetId : ''}
                 onChange={(e) => {
                   const id = e.target.value;
-                  setSelectedPresetId(id);
+                  onSelectPresetId(id);
                   const found = presets.find((p) => p.id === id);
                   if (found) onLoadPreset(found);
                 }}
@@ -714,14 +723,22 @@ export function StrategyConfigSidebar({
                   </option>
                 ))}
               </select>
-              {selectedPresetId && (
+              {selectedPresetId && presets.some((p) => p.id === selectedPresetId) && (
                 <button
                   type="button"
                   title="حذف پریست"
                   onClick={() => {
                     const id = selectedPresetId;
-                    setSelectedPresetId('');
-                    void onDeletePreset(id);
+                    setPresetActionError(null);
+                    void onDeletePreset(id)
+                      .then(() => {
+                        onSelectPresetId('');
+                      })
+                      .catch((err) => {
+                        setPresetActionError(
+                          err instanceof Error ? err.message : 'خطا در حذف پریست'
+                        );
+                      });
                   }}
                   className="p-1.5 rounded border border-slate-700 text-slate-400 hover:text-rose-400 hover:border-rose-500/40 cursor-pointer"
                 >
@@ -749,6 +766,12 @@ export function StrategyConfigSidebar({
               <span>ذخیره</span>
             </button>
           </div>
+
+          {(presetActionError || storageError) && (
+            <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200">
+              {presetActionError || storageError}
+            </div>
+          )}
         </section>
 
         {validationErrors.length > 0 && (

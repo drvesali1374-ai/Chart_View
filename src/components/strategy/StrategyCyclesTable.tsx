@@ -30,7 +30,7 @@ interface StrategyCyclesTableProps {
 const CYCLE_REASON_LABELS: Record<CycleEndReason, string> = {
   tp_hit: 'حد سود (TP)',
   sl_3_failed: '۳ حد ضرر (3×SL)',
-  time_expired: 'اتمام مهلت ۲×L',
+  time_expired: 'اتمام مهلت ورود',
   reversed_by_cycle: 'معکوس با چرخه جدید',
   aux_fake_breakout: 'خروج کمکی (Aux)',
   open_at_end: 'باز در انتهای داده',
@@ -490,7 +490,9 @@ export function StrategyCyclesTable({
                 <option value="all">همه وضعیت‌ها</option>
                 <option value="tp_hit">حد سود (TP)</option>
                 <option value="sl_3_failed">۳ حد ضرر (3×SL)</option>
-                <option value="time_expired">اتمام مهلت ۲×L</option>
+                <option value="time_expired">
+                  اتمام مهلت ({Number(result.params?.entryWindowMultiplier ?? 2)}×L)
+                </option>
                 <option value="reversed_by_cycle">معکوس با چرخه جدید</option>
                 <option value="open_at_end">باز در انتها</option>
               </select>
@@ -1166,7 +1168,7 @@ export function StrategyCyclesTable({
                                 </strong>
                               </span>
                               <span>
-                                پنجره مجاز ۲×L:{' '}
+                                پنجره مجاز ورود ({cycle.entryWindowMultiplier ?? Number(result.params?.entryWindowMultiplier ?? 2)}×L):{' '}
                                 <strong className="font-mono-tabular text-slate-200">
                                   {cycle.windowBarsAllowed} کندل (ایندکس {cycle.windowStartBarIdx} تا{' '}
                                   {cycle.windowEndBarIdx})

@@ -23,12 +23,45 @@ export const DEFAULT_TREND_STAGED_PARAMS: TrendStagedParams = {
   minMovePercent: 2.5,
   trendSearchMethod: 'no_overlap',
   gapBars: 5,
+  entryWindowMultiplier: 2,
   tpPercentM: 60,
   slPercentK: 30,
   pos1SizePct: 15,
   pos2SizePct: 25,
   pos3SizePct: 40,
 };
+
+export function mergeTrendStagedParams(raw?: Record<string, unknown> | null): TrendStagedParams {
+  const src = raw ?? {};
+  const numOrDefault = (key: keyof TrendStagedParams, def: number): number => {
+    const val = src[key];
+    if (val === undefined || val === null || val === '') return def;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : def;
+  };
+  const methodRaw = src.trendSearchMethod;
+  const trendSearchMethod =
+    methodRaw === 'gap_overlap' || methodRaw === 'no_overlap'
+      ? methodRaw
+      : DEFAULT_TREND_STAGED_PARAMS.trendSearchMethod;
+
+  return {
+    minBars: numOrDefault('minBars', DEFAULT_TREND_STAGED_PARAMS.minBars),
+    maxBars: numOrDefault('maxBars', DEFAULT_TREND_STAGED_PARAMS.maxBars),
+    minMovePercent: numOrDefault('minMovePercent', DEFAULT_TREND_STAGED_PARAMS.minMovePercent),
+    trendSearchMethod,
+    gapBars: numOrDefault('gapBars', DEFAULT_TREND_STAGED_PARAMS.gapBars),
+    entryWindowMultiplier: numOrDefault(
+      'entryWindowMultiplier',
+      DEFAULT_TREND_STAGED_PARAMS.entryWindowMultiplier
+    ),
+    tpPercentM: numOrDefault('tpPercentM', DEFAULT_TREND_STAGED_PARAMS.tpPercentM),
+    slPercentK: numOrDefault('slPercentK', DEFAULT_TREND_STAGED_PARAMS.slPercentK),
+    pos1SizePct: numOrDefault('pos1SizePct', DEFAULT_TREND_STAGED_PARAMS.pos1SizePct),
+    pos2SizePct: numOrDefault('pos2SizePct', DEFAULT_TREND_STAGED_PARAMS.pos2SizePct),
+    pos3SizePct: numOrDefault('pos3SizePct', DEFAULT_TREND_STAGED_PARAMS.pos3SizePct),
+  };
+}
 
 export const DEFAULT_ACCOUNT_CONFIG: BacktestAccountConfig = {
   initialCapital: 10000,
@@ -264,7 +297,8 @@ export function runTrendStagedBacktest(input: {
   account: BacktestAccountConfig;
 }): StrategyBacktestResult {
   const tStartPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const { datasetId, symbol, exchange, marketType, timeframe, candles, params, account } = input;
+  const { datasetId, symbol, exchange, marketType, timeframe, candles, account } = input;
+  const params = mergeTrendStagedParams(input.params);
   const warnings: string[] = [];
 
   if (candles.length === 0) {
@@ -400,7 +434,7 @@ export function runTrendStagedBacktest(input: {
         const cycle = cycleById.get(order.cycleId);
         if (!cycle || cycle.status !== 'active') continue;
 
-        // Enforce 2 * L entry window strictly
+        // Enforce configurable entry window (entryWindowMultiplier * L) strictly
         if (t > cycle.windowEndBarIdx) {
           cycle.status = 'completed';
           cycle.endReason = 'time_expired';
@@ -636,7 +670,11 @@ export function runTrendStagedBacktest(input: {
           const endCandleClass = classifyDecisionCandle(bar, threshold25, evalSide);
           const p1Direction = resolveP1Direction(detected.direction, endCandleClass);
 
-          const windowBarsAllowed = 2 * detected.L;
+          const entryMult =
+            Number.isFinite(params.entryWindowMultiplier) && params.entryWindowMultiplier > 0
+              ? params.entryWindowMultiplier
+              : DEFAULT_TREND_STAGED_PARAMS.entryWindowMultiplier;
+          const windowBarsAllowed = Math.max(1, Math.floor(entryMult * detected.L));
           const windowStartBarIdx = t + 1;
           const windowEndBarIdx = t + windowBarsAllowed;
 
@@ -687,6 +725,7 @@ export function runTrendStagedBacktest(input: {
             windowStartBarIdx,
             windowEndBarIdx,
             windowBarsAllowed,
+            entryWindowMultiplier: entryMult,
             positionsOpened: 0,
             trades: [],
             decisionMarkers: [startMarker],
@@ -808,7 +847,7 @@ export const trendStagedStrategyDefinition: StrategyDefinition<TrendStagedParams
   shortName: 'روند + ۳ ورود مرحله‌ای',
   version: '1.0.0',
   description:
-    'شناسایی علّی کوتاه‌ترین بازه معتبر روندهای صعودی/نزولی با کنترل حدود قیمتی، طبقه‌بندی کندل‌های اسپایک/شدو (A/B/C)، ورود تا ۳ پوزیشن مبتنی بر Equity جاری، مهلت زمانی ۲×L و مدیریت هم‌زمان چرخه‌ها مطابق مدل خالص TradingView.',
+    'شناسایی علّی کوتاه‌ترین بازه معتبر روندهای صعودی/نزولی با کنترل حدود قیمتی، طبقه‌بندی کندل‌های اسپایک/شدو (A/B/C)، ورود تا ۳ پوزیشن مبتنی بر Equity جاری، مهلت زمانی قابل‌تنظیم از طول روند (پیش‌فرض ۲×L) و مدیریت هم‌زمان چرخه‌ها مطابق مدل خالص TradingView.',
   defaultParams: DEFAULT_TREND_STAGED_PARAMS,
   parameterSchema: [
     {
@@ -863,6 +902,18 @@ export const trendStagedStrategyDefinition: StrategyDefinition<TrendStagedParams
       step: 1,
       visibleWhen: (p) => p.trendSearchMethod === 'gap_overlap',
       description: 'تعداد کندل فاصله از انتهای روند قبلی در روش دوم',
+    },
+    {
+      key: 'entryWindowMultiplier',
+      label: 'ضریب مهلت ورود از طول روند',
+      group: 'trend',
+      type: 'number',
+      min: 0.1,
+      max: 100,
+      step: 0.1,
+      suffix: '×L',
+      description:
+        'حداکثر مهلت مجاز ورود (برای P1، P2 و P3) برابر است با این ضریب × تعداد کندل‌های روند شناسایی‌شده (L). مقدار پیش‌فرض ۲ است.',
     },
     {
       key: 'tpPercentM',
@@ -920,7 +971,9 @@ export const trendStagedStrategyDefinition: StrategyDefinition<TrendStagedParams
       description: 'درصد تخصیص از Equity لحظه‌ای برای پوزیشن سوم (P3)',
     },
   ],
-  validateParams(params) {
+  validateParams(rawParams) {
+    const rawMap = (rawParams ?? {}) as Record<string, unknown>;
+    const params = mergeTrendStagedParams(rawMap);
     const errors: string[] = [];
     if (params.minBars < 2) errors.push('حداقل طول روند باید حداقل ۲ کندل باشد.');
     if (params.maxBars < params.minBars) {
@@ -929,6 +982,16 @@ export const trendStagedStrategyDefinition: StrategyDefinition<TrendStagedParams
     if (params.minMovePercent <= 0) errors.push('درصد نوسان N باید بزرگ‌تر از صفر باشد.');
     if (params.trendSearchMethod === 'gap_overlap' && params.gapBars < 0) {
       errors.push('مقدار Gap Bars نمی‌تواند منفی باشد.');
+    }
+    const rawMult = rawMap.entryWindowMultiplier;
+    const multVal =
+      rawMult === undefined
+        ? DEFAULT_TREND_STAGED_PARAMS.entryWindowMultiplier
+        : rawMult === null || rawMult === ''
+          ? NaN
+          : Number(rawMult);
+    if (!Number.isFinite(multVal) || multVal <= 0 || multVal > 100) {
+      errors.push('ضریب مهلت ورود باید بزرگ‌تر از صفر و حداکثر ۱۰۰ باشد.');
     }
     if (params.tpPercentM <= 0 || params.slPercentK <= 0) {
       errors.push('ضرایب M و K باید بزرگ‌تر از صفر باشند.');

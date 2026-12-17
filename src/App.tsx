@@ -1,16 +1,51 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { IngestionJob, StrategyOverlayDataset, TimeframeId } from './types/market';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, X } from 'lucide-react';
+import type {
+  DrawingObject,
+  IngestionJob,
+  StrategyOverlayDataset,
+  TimeframeId,
+} from './types/market';
+import type {
+  PinnedStrategyRun,
+  StrategyActiveConfig,
+  StrategyPreset,
+  WorkspacePersistedState,
+} from './types/strategy';
 import {
+  fetchDatasetCandles,
   fetchDatasets,
   fetchExchanges,
   fetchJobs,
+  fetchWorkspaceBootstrap,
+  patchWorkspaceStateRemote,
+  restoreStorageCandlesRemote,
+  restoreStorageMetadataRemote,
+  saveStrategyActiveConfigRemote,
   type DatasetWithCompat,
   type ExchangeInfo,
 } from './services/api';
+import {
+  getVaultDatasetCandleVersion,
+  mirrorDatasetCandles,
+  mirrorDrawings,
+  mirrorPinnedRun,
+  mirrorPreset,
+  mirrorStrategyConfig,
+  mirrorWorkspaceState,
+  readVaultRestorePayloadIfNeeded,
+  removeVaultDataset,
+  removeVaultPinnedRun,
+  removeVaultPreset,
+  setVaultEpoch,
+  syncVaultFromServerSnapshot,
+} from './services/localVault';
 import { TopNav, type ActiveSection } from './components/TopNav';
 import { DataManagerView } from './components/DataManagerView';
 import { ChartWorkspace, type ChartFocusRequest } from './components/ChartWorkspace';
 import { StrategyWorkspace } from './components/StrategyWorkspace';
+
+const RESTORE_CANDLE_CHUNK_SIZE = 2000;
 
 export default function App() {
   const [activeSection, setActiveSection] = useState<ActiveSection>('data');
@@ -20,12 +55,50 @@ export default function App() {
   const [selectedDatasetId, setSelectedDatasetId] = useState<string | null>(null);
   const [initialLoaded, setInitialLoaded] = useState(false);
 
+  const [initialWorkspaceState, setInitialWorkspaceState] = useState<WorkspacePersistedState>({});
+  const [initialStrategyConfigs, setInitialStrategyConfigs] = useState<
+    Record<string, StrategyActiveConfig>
+  >({});
+  const [initialPresets, setInitialPresets] = useState<StrategyPreset[]>([]);
+  const [initialPinnedRuns, setInitialPinnedRuns] = useState<PinnedStrategyRun[]>([]);
+  const [persistenceAlert, setPersistenceAlert] = useState<string | null>(null);
+
   const [activeStrategyOverlay, setActiveStrategyOverlay] = useState<{
     datasetId: string;
     timeframe: TimeframeId;
     overlay: StrategyOverlayDataset;
   } | null>(null);
   const [chartFocusRequest, setChartFocusRequest] = useState<ChartFocusRequest | null>(null);
+
+  const workspaceStateRef = useRef<WorkspacePersistedState>({});
+  const workspaceSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingWorkspacePatchRef = useRef<WorkspacePersistedState>({});
+  const strategyConfigTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const mirroredDatasetVersionsRef = useRef<Map<string, number>>(new Map());
+
+  const mirrorCompletedDatasetsToVault = useCallback(async (dsList: DatasetWithCompat[]) => {
+    for (const ds of dsList) {
+      if (ds.candleCount <= 0) continue;
+      if (ds.status === 'fetching') continue;
+      if (mirroredDatasetVersionsRef.current.get(ds.id) === ds.version) continue;
+      try {
+        const cachedVer = await getVaultDatasetCandleVersion(ds.id);
+        if (cachedVer === ds.version) {
+          mirroredDatasetVersionsRef.current.set(ds.id, ds.version);
+          continue;
+        }
+        const series = await fetchDatasetCandles({
+          datasetId: ds.id,
+          timeframe: ds.baseTimeframe,
+          order: 'asc',
+        });
+        await mirrorDatasetCandles(ds.id, ds.version, series.candles);
+        mirroredDatasetVersionsRef.current.set(ds.id, ds.version);
+      } catch {
+        // Vault mirror failure is non-fatal
+      }
+    }
+  }, []);
 
   const refreshAll = useCallback(async () => {
     const [dsList, jobList] = await Promise.all([fetchDatasets(), fetchJobs()]);
@@ -35,59 +108,303 @@ export default function App() {
       if (prev && dsList.some((d) => d.id === prev)) return prev;
       return dsList[0]?.id ?? null;
     });
-  }, []);
+    void mirrorCompletedDatasetsToVault(dsList);
+    return { dsList, jobList };
+  }, [mirrorCompletedDatasetsToVault]);
 
   useEffect(() => {
-    Promise.all([fetchExchanges(), refreshAll()])
-      .then(([exList]) => {
+    let cancelled = false;
+
+    async function bootstrap() {
+      try {
+        const [exList, boot, dsList, jobList] = await Promise.all([
+          fetchExchanges(),
+          fetchWorkspaceBootstrap(),
+          fetchDatasets(),
+          fetchJobs(),
+        ]);
+
+        if (cancelled) return;
+
+        let activeBoot = boot;
+        let activeDatasets = dsList;
+
+        // Check if container disk was reset while browser IndexedDB vault holds user data
+        const restorePayload = await readVaultRestorePayloadIfNeeded({
+          serverDbEpoch: boot.dbEpoch,
+          serverDatasets: dsList,
+          serverPresets: boot.presets,
+          serverPinnedRuns: boot.pinnedRuns,
+          serverStrategyConfigs: boot.strategyConfigs,
+          serverDrawingsByDataset: boot.drawingsByDataset,
+        });
+
+        if (restorePayload) {
+          const restoreRes = await restoreStorageMetadataRemote({
+            datasets: restorePayload.datasets,
+            drawingsByDataset: restorePayload.drawingsByDataset,
+            presets: restorePayload.presets,
+            pinnedRuns: restorePayload.pinnedRuns,
+            strategyConfigs: restorePayload.strategyConfigs,
+            workspaceState: restorePayload.workspaceState,
+          });
+          for (const [dsId, candles] of Object.entries(restorePayload.candlesByDataset)) {
+            for (let i = 0; i < candles.length; i += RESTORE_CANDLE_CHUNK_SIZE) {
+              await restoreStorageCandlesRemote(
+                dsId,
+                candles.slice(i, i + RESTORE_CANDLE_CHUNK_SIZE)
+              );
+            }
+          }
+          await setVaultEpoch(restoreRes.dbEpoch);
+          const [refreshedBoot, refreshedDs] = await Promise.all([
+            fetchWorkspaceBootstrap(),
+            fetchDatasets(),
+          ]);
+          activeBoot = refreshedBoot;
+          activeDatasets = refreshedDs;
+        }
+
+        if (cancelled) return;
+
         setExchanges(exList);
+        setDatasets(activeDatasets);
+        setJobs(jobList);
+
+        const ws = activeBoot.workspaceState ?? {};
+        workspaceStateRef.current = ws;
+        setInitialWorkspaceState(ws);
+        setInitialStrategyConfigs(activeBoot.strategyConfigs ?? {});
+        setInitialPresets(activeBoot.presets ?? []);
+        setInitialPinnedRuns(activeBoot.pinnedRuns ?? []);
+
+        if (ws.activeSection === 'data' || ws.activeSection === 'chart' || ws.activeSection === 'strategy') {
+          setActiveSection(ws.activeSection);
+        }
+
+        const preferredDataset =
+          ws.selectedDatasetId && activeDatasets.some((d) => d.id === ws.selectedDatasetId)
+            ? ws.selectedDatasetId
+            : activeDatasets[0]?.id ?? null;
+        setSelectedDatasetId(preferredDataset);
+
+        if (activeBoot.warnings.length > 0) {
+          setPersistenceAlert(activeBoot.warnings.join(' | '));
+        }
+
         setInitialLoaded(true);
-      })
-      .catch(() => {
+
+        // Keep IndexedDB mirror aligned with server SQLite snapshot
+        void syncVaultFromServerSnapshot({
+          dbEpoch: activeBoot.dbEpoch,
+          datasets: activeDatasets,
+          drawingsByDataset: activeBoot.drawingsByDataset ?? {},
+          presets: activeBoot.presets ?? [],
+          pinnedRuns: activeBoot.pinnedRuns ?? [],
+          strategyConfigs: activeBoot.strategyConfigs ?? {},
+          workspaceState: ws,
+        }).then(() => mirrorCompletedDatasetsToVault(activeDatasets));
+      } catch (err) {
+        if (cancelled) return;
+        setPersistenceAlert(
+          err instanceof Error
+            ? `خطا در بازیابی وضعیت از پایگاه داده: ${err.message}`
+            : 'خطا در بازیابی وضعیت از پایگاه داده'
+        );
         setInitialLoaded(true);
-      });
-  }, [refreshAll]);
+      }
+    }
+
+    void bootstrap();
+    return () => {
+      cancelled = true;
+      if (workspaceSaveTimerRef.current) clearTimeout(workspaceSaveTimerRef.current);
+      for (const t of Object.values(strategyConfigTimersRef.current)) {
+        clearTimeout(t);
+      }
+    };
+  }, [mirrorCompletedDatasetsToVault]);
 
   // Poll while any ingestion job is active
   const hasRunningJob = jobs.some((j) => j.status === 'running' || j.status === 'queued');
   useEffect(() => {
     if (!hasRunningJob) return;
     const timer = setInterval(() => {
-      void refreshAll();
+      void refreshAll().catch(() => {});
     }, 900);
     return () => clearInterval(timer);
   }, [hasRunningJob, refreshAll]);
 
+  const queueWorkspacePatch = useCallback((patch: WorkspacePersistedState) => {
+    const merged: WorkspacePersistedState = {
+      ...workspaceStateRef.current,
+      ...patch,
+      ...(patch.strategyWorkspace
+        ? {
+            strategyWorkspace: {
+              ...(workspaceStateRef.current.strategyWorkspace ?? {}),
+              ...patch.strategyWorkspace,
+            },
+          }
+        : {}),
+      ...(patch.chartWorkspace
+        ? {
+            chartWorkspace: {
+              ...(workspaceStateRef.current.chartWorkspace ?? {}),
+              ...patch.chartWorkspace,
+            },
+          }
+        : {}),
+      ...(patch.dataManager
+        ? {
+            dataManager: {
+              ...(workspaceStateRef.current.dataManager ?? {}),
+              ...patch.dataManager,
+            },
+          }
+        : {}),
+    };
+    workspaceStateRef.current = merged;
+    void mirrorWorkspaceState(merged);
+
+    pendingWorkspacePatchRef.current = {
+      ...pendingWorkspacePatchRef.current,
+      ...patch,
+      ...(patch.strategyWorkspace
+        ? {
+            strategyWorkspace: {
+              ...(pendingWorkspacePatchRef.current.strategyWorkspace ?? {}),
+              ...patch.strategyWorkspace,
+            },
+          }
+        : {}),
+      ...(patch.chartWorkspace
+        ? {
+            chartWorkspace: {
+              ...(pendingWorkspacePatchRef.current.chartWorkspace ?? {}),
+              ...patch.chartWorkspace,
+            },
+          }
+        : {}),
+      ...(patch.dataManager
+        ? {
+            dataManager: {
+              ...(pendingWorkspacePatchRef.current.dataManager ?? {}),
+              ...patch.dataManager,
+            },
+          }
+        : {}),
+    };
+
+    if (workspaceSaveTimerRef.current) {
+      clearTimeout(workspaceSaveTimerRef.current);
+    }
+    workspaceSaveTimerRef.current = setTimeout(() => {
+      const toSend = pendingWorkspacePatchRef.current;
+      pendingWorkspacePatchRef.current = {};
+      void patchWorkspaceStateRemote(toSend).catch((err) => {
+        setPersistenceAlert(
+          err instanceof Error ? `خطا در ذخیره وضعیت فضای کاری: ${err.message}` : 'خطا در ذخیره وضعیت'
+        );
+      });
+    }, 300);
+  }, []);
+
+  const handleStrategyConfigChange = useCallback((config: StrategyActiveConfig) => {
+    void mirrorStrategyConfig(config);
+    const prevTimer = strategyConfigTimersRef.current[config.strategyId];
+    if (prevTimer) clearTimeout(prevTimer);
+    strategyConfigTimersRef.current[config.strategyId] = setTimeout(() => {
+      void saveStrategyActiveConfigRemote(config.strategyId, {
+        params: config.params,
+        account: config.account,
+        selectedPresetId: config.selectedPresetId ?? null,
+        optimizerConfig: config.optimizerConfig ?? null,
+      }).catch((err) => {
+        setPersistenceAlert(
+          err instanceof Error
+            ? `خطا در ذخیره تنظیمات استراتژی: ${err.message}`
+            : 'خطا در ذخیره تنظیمات استراتژی'
+        );
+      });
+    }, 300);
+  }, []);
+
+  const handleSelectSection = useCallback(
+    (section: ActiveSection) => {
+      setActiveSection(section);
+      queueWorkspacePatch({ activeSection: section });
+    },
+    [queueWorkspacePatch]
+  );
+
+  const handleSelectDataset = useCallback(
+    (datasetId: string) => {
+      setSelectedDatasetId(datasetId);
+      queueWorkspacePatch({ selectedDatasetId: datasetId });
+    },
+    [queueWorkspacePatch]
+  );
+
   const handleOpenInChart = (datasetId: string) => {
-    setSelectedDatasetId(datasetId);
-    setActiveSection('chart');
+    handleSelectDataset(datasetId);
+    handleSelectSection('chart');
   };
 
   const handleOpenStrategyInMainChart = useCallback(
     (focus?: Omit<ChartFocusRequest, 'nonce'>) => {
       if (focus) {
-        setSelectedDatasetId(focus.datasetId);
+        handleSelectDataset(focus.datasetId);
         setChartFocusRequest({
           ...focus,
           nonce: Date.now(),
         });
       }
-      setActiveSection('chart');
+      handleSelectSection('chart');
     },
-    []
+    [handleSelectDataset, handleSelectSection]
   );
+
+  const handleDrawingsSynced = useCallback((datasetId: string, drawings: DrawingObject[]) => {
+    void mirrorDrawings(datasetId, drawings);
+  }, []);
+
+  const handleDatasetDeleted = useCallback((datasetId: string) => {
+    mirroredDatasetVersionsRef.current.delete(datasetId);
+    void removeVaultDataset(datasetId);
+  }, []);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#0b0f17] text-slate-100 overflow-hidden">
       <TopNav
         activeSection={activeSection}
-        onSelectSection={setActiveSection}
+        onSelectSection={handleSelectSection}
         onPrimaryAction={() =>
-          setActiveSection((prev) =>
-            prev === 'data' ? 'chart' : prev === 'chart' ? 'strategy' : 'data'
+          handleSelectSection(
+            activeSection === 'data' ? 'chart' : activeSection === 'chart' ? 'strategy' : 'data'
           )
         }
       />
+
+      {persistenceAlert && (
+        <div
+          role="alert"
+          className="shrink-0 flex items-center justify-between gap-3 bg-amber-500/15 border-b border-amber-500/35 px-4 py-2 text-xs text-amber-200"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
+            <span className="truncate">{persistenceAlert}</span>
+          </div>
+          <button
+            type="button"
+            aria-label="بستن پیام خطا"
+            onClick={() => setPersistenceAlert(null)}
+            className="p-0.5 text-amber-300 hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {!initialLoaded ? (
         <div className="flex-1 flex items-center justify-center text-sm text-slate-400">
@@ -101,30 +418,48 @@ export default function App() {
               datasets={datasets}
               jobs={jobs}
               selectedDatasetId={selectedDatasetId}
-              onSelectDataset={setSelectedDatasetId}
+              onSelectDataset={handleSelectDataset}
               onOpenInChart={handleOpenInChart}
-              onRefreshAll={refreshAll}
+              onRefreshAll={async () => {
+                await refreshAll();
+              }}
+              initialDataState={initialWorkspaceState.dataManager}
+              onDataStateChange={(patch) => queueWorkspacePatch({ dataManager: patch })}
+              onDatasetDeleted={handleDatasetDeleted}
             />
           )}
           {activeSection === 'chart' && (
             <ChartWorkspace
               datasets={datasets}
               selectedDatasetId={selectedDatasetId}
-              onSelectDataset={setSelectedDatasetId}
-              onGoToDataManager={() => setActiveSection('data')}
+              onSelectDataset={handleSelectDataset}
+              onGoToDataManager={() => handleSelectSection('data')}
               strategyOverlay={activeStrategyOverlay}
               focusRequest={chartFocusRequest}
-              onGoToStrategy={() => setActiveSection('strategy')}
+              onGoToStrategy={() => handleSelectSection('strategy')}
+              initialChartState={initialWorkspaceState.chartWorkspace}
+              onChartStateChange={(patch) => queueWorkspacePatch({ chartWorkspace: patch })}
+              onDrawingsSynced={handleDrawingsSynced}
             />
           )}
           <div className={activeSection === 'strategy' ? 'flex-1 flex min-h-0 overflow-hidden' : 'hidden'}>
             <StrategyWorkspace
               datasets={datasets}
               selectedDatasetId={selectedDatasetId}
-              onSelectDataset={setSelectedDatasetId}
-              onGoToDataManager={() => setActiveSection('data')}
+              onSelectDataset={handleSelectDataset}
+              onGoToDataManager={() => handleSelectSection('data')}
               onSyncOverlay={setActiveStrategyOverlay}
               onOpenInMainChart={handleOpenStrategyInMainChart}
+              initialWorkspaceState={initialWorkspaceState}
+              initialStrategyConfigs={initialStrategyConfigs}
+              initialPresets={initialPresets}
+              initialPinnedRuns={initialPinnedRuns}
+              onWorkspaceStateChange={queueWorkspacePatch}
+              onStrategyConfigChange={handleStrategyConfigChange}
+              onPresetSaved={(preset) => void mirrorPreset(preset)}
+              onPresetDeleted={(id) => void removeVaultPreset(id)}
+              onPinnedRunSaved={(run) => void mirrorPinnedRun(run)}
+              onPinnedRunDeleted={(id) => void removeVaultPinnedRun(id)}
             />
           </div>
         </>
@@ -132,4 +467,3 @@ export default function App() {
     </div>
   );
 }
-

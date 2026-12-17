@@ -244,7 +244,12 @@ export function StrategyAnalyticsView({ result }: StrategyAnalyticsViewProps) {
                 { label: 'چرخه‌های موفق با حد سود (TP)', val: `${s.cyclesEndedByTp} از ${s.totalCycles} (${s.cycleSuccessRate.toFixed(1)}%)`, cls: 'text-emerald-400 font-semibold', ltr: false },
                 { label: 'تفکیک موفقیت بر اساس پله', val: `P1: ${s.cyclesEndedByTpP1} · P2: ${s.cyclesEndedByTpP2} · P3: ${s.cyclesEndedByTpP3}`, cls: 'text-sky-300', ltr: true },
                 { label: 'چرخه‌های باخت ۳ پله (3×SL)', val: `${s.cyclesEndedBy3Sl}`, cls: 'text-rose-400', ltr: true },
-                { label: 'پایان با مهلت زمانی (2×L)', val: `${s.cyclesEndedByTimeExpired}`, cls: 'text-amber-300', ltr: true },
+                {
+                  label: `پایان با مهلت زمانی (${Number(result.params?.entryWindowMultiplier ?? 2)}×L)`,
+                  val: `${s.cyclesEndedByTimeExpired}`,
+                  cls: 'text-amber-300',
+                  ltr: true,
+                },
                 { label: 'بسته‌شده با چرخه مخالف (Reversed)', val: `${s.cyclesEndedByReversal}`, cls: 'text-purple-300', ltr: true },
                 { label: 'چرخه‌های باز در انتهای داده', val: `${s.cyclesOpenAtEnd}`, cls: 'text-slate-400', ltr: true },
                 { label: 'میانگین مدت نگهداری معامله', val: `${s.avgHoldingBars.toFixed(1)} کندل`, cls: 'text-slate-300', ltr: false },

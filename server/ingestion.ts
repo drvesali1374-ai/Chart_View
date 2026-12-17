@@ -21,12 +21,14 @@ import {
   type ExchangeAdapter,
 } from './exchanges';
 import {
+  getAppMeta,
   getDataset,
   getJob,
-  listDatasets,
+  hasAnyPersistentMarketData,
   listJobs,
   loadCandles,
   saveCandles,
+  setAppMeta,
   upsertDataset,
   upsertJob,
   withStorageLock,
@@ -234,6 +236,7 @@ export function startOrAppendIngestionJob(params: StartIngestionParams): {
     `شروع دریافت ${normalizedSymbol} (${marketType} · ${params.timeframe}) از ${adapter.name} | تخمین: ${totalEstimatedBars.toLocaleString()} کندل`
   );
   upsertJob(job);
+  setAppMeta('simulator_seeded', '1');
 
   if (params.autoStart !== false) {
     void runJobLoop(job.id);
@@ -536,7 +539,8 @@ export async function runJobLoop(jobId: string, options: RunJobOptions = {}): Pr
 
 /**
  * Re-checks stale jobs on server boot, and seeds a deterministic 7-day 5m BTCUSDT
- * spot dataset on first startup so the workspace is immediately operational.
+ * spot dataset ONCE on a truly brand-new database. Never re-seeds on subsequent
+ * boots, when datasets are deleted by the user, or when legacy data already exists.
  */
 export async function initializeIngestionStore() {
   const jobs = listJobs();
@@ -548,59 +552,68 @@ export async function initializeIngestionStore() {
     }
   }
 
-  const datasets = listDatasets();
-  if (datasets.length === 0) {
-    const tf: TimeframeId = '5m';
-    const tfMs = getTimeframeMs(tf);
-    const nowAligned = getBucketBounds(Date.now(), tf).bucketStart - tfMs;
-    const sevenDaysAgo = nowAligned - 7 * 86_400_000;
-    const adapter = resolveAdapter('simulator');
-    const datasetId = makeDatasetId('simulator', 'BTCUSDT', tf, 'spot');
-
-    const collected: Candle[] = [];
-    let cursor = sevenDaysAgo;
-    while (cursor <= nowAligned) {
-      const batchEnd = Math.min(nowAligned, cursor + (adapter.maxBatchSize - 1) * tfMs);
-      const { candles } = await adapter.fetchBatch({
-        symbol: 'BTCUSDT',
-        marketType: 'spot',
-        timeframe: tf,
-        startTime: cursor,
-        endTime: batchEnd,
-      });
-      collected.push(...candles);
-      cursor = batchEnd + tfMs;
-    }
-
-    const normalized = normalizeAndValidateCandles(collected, tf);
-    saveCandles(datasetId, normalized.candles);
-
-    const gaps = detectDataGaps(normalized.candles, tf, sevenDaysAgo, nowAligned);
-    const quality = computeQualitySummary(
-      normalized.candles,
-      tf,
-      gaps,
-      normalized.invalidDropped,
-      normalized.duplicatesRemoved
-    );
-
-    upsertDataset({
-      id: datasetId,
-      exchange: 'simulator',
-      marketType: 'spot',
-      symbol: 'BTCUSDT',
-      baseTimeframe: tf,
-      requestedStartTime: sevenDaysAgo,
-      requestedEndTime: nowAligned,
-      firstCandleTime: normalized.candles[0]?.openTime ?? null,
-      lastCandleTime: normalized.candles[normalized.candles.length - 1]?.openTime ?? null,
-      candleCount: normalized.candles.length,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      version: 1,
-      status: 'complete',
-      quality,
-      gaps,
-    });
+  const alreadySeeded = getAppMeta('simulator_seeded') === '1';
+  if (alreadySeeded) {
+    return;
   }
+
+  const hasData = hasAnyPersistentMarketData();
+  if (hasData) {
+    setAppMeta('simulator_seeded', '1');
+    return;
+  }
+
+  const tf: TimeframeId = '5m';
+  const tfMs = getTimeframeMs(tf);
+  const nowAligned = getBucketBounds(Date.now(), tf).bucketStart - tfMs;
+  const sevenDaysAgo = nowAligned - 7 * 86_400_000;
+  const adapter = resolveAdapter('simulator');
+  const datasetId = makeDatasetId('simulator', 'BTCUSDT', tf, 'spot');
+
+  const collected: Candle[] = [];
+  let cursor = sevenDaysAgo;
+  while (cursor <= nowAligned) {
+    const batchEnd = Math.min(nowAligned, cursor + (adapter.maxBatchSize - 1) * tfMs);
+    const { candles } = await adapter.fetchBatch({
+      symbol: 'BTCUSDT',
+      marketType: 'spot',
+      timeframe: tf,
+      startTime: cursor,
+      endTime: batchEnd,
+    });
+    collected.push(...candles);
+    cursor = batchEnd + tfMs;
+  }
+
+  const normalized = normalizeAndValidateCandles(collected, tf);
+  const gaps = detectDataGaps(normalized.candles, tf, sevenDaysAgo, nowAligned);
+  const quality = computeQualitySummary(
+    normalized.candles,
+    tf,
+    gaps,
+    normalized.invalidDropped,
+    normalized.duplicatesRemoved
+  );
+
+  upsertDataset({
+    id: datasetId,
+    exchange: 'simulator',
+    marketType: 'spot',
+    symbol: 'BTCUSDT',
+    baseTimeframe: tf,
+    requestedStartTime: sevenDaysAgo,
+    requestedEndTime: nowAligned,
+    firstCandleTime: normalized.candles[0]?.openTime ?? null,
+    lastCandleTime: normalized.candles[normalized.candles.length - 1]?.openTime ?? null,
+    candleCount: normalized.candles.length,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    version: 1,
+    status: 'complete',
+    quality,
+    gaps,
+  });
+
+  saveCandles(datasetId, normalized.candles);
+  setAppMeta('simulator_seeded', '1');
 }

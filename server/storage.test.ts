@@ -1,0 +1,458 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type {
+  Candle,
+  DatasetMetadata,
+  DrawingObject,
+  IngestionJob,
+} from '../src/types/market';
+import type {
+  PinnedStrategyRun,
+  StrategyActiveConfig,
+  StrategyPreset,
+} from '../src/types/strategy';
+import { DEFAULT_ACCOUNT_CONFIG, DEFAULT_TREND_STAGED_PARAMS } from '../src/core/strategies/trendStagedStrategy';
+import { getDb } from './db';
+import { initializeIngestionStore } from './ingestion';
+import {
+  appendOrMergeCandlesBatch,
+  clearStorageCacheForTests,
+  closeDatabase,
+  deleteDataset,
+  deletePinnedStrategyRun,
+  deleteStrategyPreset,
+  getAppMeta,
+  getDataset,
+  getDbEpoch,
+  getDrawings,
+  getJob,
+  getMigrationWarnings,
+  getStrategyActiveConfig,
+  getWorkspaceState,
+  listAllDrawingsByDataset,
+  listDatasets,
+  listJobs,
+  listPinnedStrategyRuns,
+  listStrategyActiveConfigs,
+  listStrategyPresets,
+  loadCandles,
+  patchWorkspaceState,
+  restoreSnapshotData,
+  saveCandles,
+  saveDrawings,
+  setStorageDataDirForTests,
+  StorageError,
+  upsertDataset,
+  upsertJob,
+  upsertPinnedStrategyRun,
+  upsertStrategyActiveConfig,
+  upsertStrategyPreset,
+  withStorageLock,
+} from './storage';
+
+const createdTempDirs: string[] = [];
+
+function makeTempDir(prefix = 'chart_view_storage_test_'): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  createdTempDirs.push(dir);
+  return dir;
+}
+
+test.after(() => {
+  clearStorageCacheForTests();
+  closeDatabase();
+  setStorageDataDirForTests(null);
+  for (const dir of createdTempDirs) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeTestDataset(id: string, symbol = 'ETHUSDT', exchange: DatasetMetadata['exchange'] = 'binance'): DatasetMetadata {
+  const now = Date.now();
+  return {
+    id,
+    exchange,
+    marketType: 'spot',
+    symbol,
+    baseTimeframe: '5m',
+    requestedStartTime: 1_700_000_000_000,
+    requestedEndTime: 1_700_003_600_000,
+    firstCandleTime: 1_700_000_000_000,
+    lastCandleTime: 1_700_000_600_000,
+    candleCount: 3,
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+    status: 'complete',
+    quality: {
+      totalCandles: 3,
+      completeCandles: 3,
+      incompleteCandles: 0,
+      formingCandles: 0,
+      invalidCandlesDropped: 0,
+      duplicateCandlesRemoved: 0,
+      gapCount: 0,
+      totalMissingBars: 0,
+      coveragePercent: 100,
+    },
+    gaps: [],
+  };
+}
+
+function makeTestCandle(openTime: number, close = 100): Candle {
+  return {
+    openTime,
+    closeTime: openTime + 299_999,
+    open: close - 1,
+    high: close + 2,
+    low: close - 2,
+    close,
+    volume: 123,
+    status: 'complete',
+    sourceBarsCount: 1,
+    expectedBarsCount: 1,
+    coverageRatio: 1,
+  };
+}
+
+test('SQLite persistence stores and survives DB reopen for datasets, candles, drawings, presets, runs, configs, and workspace state', () => {
+  const dir = makeTempDir();
+  setStorageDataDirForTests(dir);
+
+  const epoch1 = getDbEpoch();
+  assert.ok(epoch1.startsWith('ep_'));
+
+  const ds = makeTestDataset('binance_spot_ETHUSDT_5m');
+  upsertDataset(ds);
+
+  const candles = [
+    makeTestCandle(1_700_000_000_000, 100),
+    makeTestCandle(1_700_000_300_000, 102),
+    makeTestCandle(1_700_000_600_000, 105),
+  ];
+  saveCandles(ds.id, candles);
+
+  // Delta update: modify candle 2 and add candle 4
+  const updatedCandles = [
+    candles[0],
+    makeTestCandle(1_700_000_300_000, 103),
+    candles[2],
+    makeTestCandle(1_700_000_900_000, 107),
+  ];
+  saveCandles(ds.id, updatedCandles);
+
+  const job: IngestionJob = {
+    id: 'job_1',
+    datasetId: ds.id,
+    exchange: 'binance',
+    marketType: 'spot',
+    symbol: 'ETHUSDT',
+    timeframe: '5m',
+    requestedStartTime: ds.requestedStartTime,
+    requestedEndTime: ds.requestedEndTime,
+    cursorTime: ds.requestedEndTime,
+    status: 'completed',
+    totalEstimatedBars: 4,
+    fetchedBars: 4,
+    savedBars: 4,
+    requestsSucceeded: 1,
+    requestsFailed: 0,
+    retriesCount: 0,
+    batchLimit: 1000,
+    progressPercent: 100,
+    startedAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_010_000,
+    finishedAt: 1_700_000_010_000,
+    logs: [{ time: 1_700_000_000_000, level: 'info', message: 'done' }],
+  };
+  upsertJob(job);
+
+  const drawing: DrawingObject = {
+    id: 'drw_1',
+    datasetId: ds.id,
+    symbol: 'ETHUSDT',
+    type: 'hline',
+    anchors: [{ timeMs: 1_700_000_000_000, price: 104 }],
+    style: { color: '#38bdf8', lineWidth: 2, lineStyle: 'solid', fillOpacity: 0.1 },
+    locked: false,
+    visible: true,
+    visibleTimeframes: 'all',
+    createdAt: 1000,
+    updatedAt: 1000,
+  };
+  saveDrawings(ds.id, [drawing]);
+
+  const preset: StrategyPreset = {
+    id: 'pst_1',
+    strategyId: 'trend_staged_v1',
+    name: 'Preset Custom 3xL',
+    params: { ...DEFAULT_TREND_STAGED_PARAMS, entryWindowMultiplier: 3 },
+    account: { ...DEFAULT_ACCOUNT_CONFIG },
+    createdAt: 2000,
+    updatedAt: 2000,
+  };
+  upsertStrategyPreset(preset);
+
+  const run: PinnedStrategyRun = {
+    id: 'run_1',
+    label: 'ETH 5m 3xL',
+    strategyId: 'trend_staged_v1',
+    strategyName: 'روند',
+    datasetId: ds.id,
+    symbol: 'ETHUSDT',
+    exchange: 'binance',
+    marketType: 'spot',
+    timeframe: '5m',
+    rangeStartMs: 1_700_000_000_000,
+    rangeEndMs: 1_700_000_900_000,
+    params: preset.params,
+    account: preset.account,
+    summary: {} as PinnedStrategyRun['summary'],
+    compactEquity: [{ timeMs: 1_700_000_000_000, equity: 10000, drawdownPercent: 0 }],
+    createdAt: 3000,
+  };
+  upsertPinnedStrategyRun(run);
+
+  const activeCfg: StrategyActiveConfig = {
+    strategyId: 'trend_staged_v1',
+    params: { ...DEFAULT_TREND_STAGED_PARAMS, entryWindowMultiplier: 3.5 },
+    account: { ...DEFAULT_ACCOUNT_CONFIG, initialCapital: 25000 },
+    selectedPresetId: preset.id,
+    optimizerConfig: {
+      param1Key: 'entryWindowMultiplier',
+      p1Min: 1,
+      p1Max: 5,
+      p1Step: 0.5,
+      useParam2: false,
+      param2Key: 'slPercentK',
+      p2Min: 15,
+      p2Max: 55,
+      p2Step: 10,
+      objective: 'profitFactor',
+      wfSegments: 5,
+      updatedAt: 4000,
+    },
+    updatedAt: 4000,
+  };
+  upsertStrategyActiveConfig(activeCfg);
+
+  patchWorkspaceState({
+    activeSection: 'strategy',
+    selectedDatasetId: ds.id,
+    selectedStrategyId: 'trend_staged_v1',
+    strategyWorkspace: { activeTab: 'optimizer', timeframe: '15m' },
+  });
+  // Partial patch should preserve activeTab while updating timeframe
+  patchWorkspaceState({
+    strategyWorkspace: { timeframe: '1h' },
+  });
+
+  // Reopen cold database connection
+  clearStorageCacheForTests();
+  closeDatabase();
+
+  assert.equal(getDbEpoch(), epoch1);
+  assert.equal(getDataset(ds.id)?.symbol, 'ETHUSDT');
+  const loadedCandles = loadCandles(ds.id);
+  assert.equal(loadedCandles.length, 4);
+  assert.equal(loadedCandles[1].close, 103);
+  assert.equal(loadedCandles[3].close, 107);
+  assert.equal(getJob('job_1')?.status, 'completed');
+  assert.equal(getDrawings(ds.id)[0]?.id, 'drw_1');
+  assert.equal(listStrategyPresets('trend_staged_v1')[0]?.params.entryWindowMultiplier, 3);
+  assert.equal(listPinnedStrategyRuns('trend_staged_v1')[0]?.id, 'run_1');
+
+  const restoredCfg = getStrategyActiveConfig('trend_staged_v1');
+  assert.equal(restoredCfg?.params.entryWindowMultiplier, 3.5);
+  assert.equal(restoredCfg?.account.initialCapital, 25000);
+  assert.equal(restoredCfg?.selectedPresetId, 'pst_1');
+  assert.equal(restoredCfg?.optimizerConfig?.param1Key, 'entryWindowMultiplier');
+  assert.equal(restoredCfg?.optimizerConfig?.useParam2, false);
+  assert.equal(restoredCfg?.optimizerConfig?.wfSegments, 5);
+
+  const ws = getWorkspaceState();
+  assert.equal(ws.activeSection, 'strategy');
+  assert.equal(ws.strategyWorkspace?.activeTab, 'optimizer', 'Partial nested patch preserves activeTab');
+  assert.equal(ws.strategyWorkspace?.timeframe, '1h');
+
+  // Cleanup helpers also persist cleanly
+  deleteStrategyPreset('pst_1');
+  deletePinnedStrategyRun('run_1');
+  deleteDataset(ds.id);
+  assert.equal(listStrategyPresets().length, 0);
+  assert.equal(listPinnedStrategyRuns().length, 0);
+  assert.equal(listDatasets().length, 0);
+  assert.equal(loadCandles(ds.id).length, 0);
+  assert.equal(getDrawings(ds.id).length, 0);
+  assert.equal(listJobs().length, 0);
+});
+
+test('initializeIngestionStore seeds Simulator ONCE on fresh DB and never re-seeds when existing data present', async () => {
+  const dir = makeTempDir('chart_view_seed_');
+  setStorageDataDirForTests(dir);
+
+  await initializeIngestionStore();
+  assert.equal(getAppMeta('simulator_seeded'), '1');
+  const firstList = listDatasets();
+  assert.equal(firstList.length, 1);
+  assert.equal(firstList[0].exchange, 'simulator');
+  assert.ok(loadCandles(firstList[0].id).length > 100);
+
+  // User creates another dataset and deletes Simulator
+  const eth = makeTestDataset('binance_spot_ETHUSDT_5m');
+  upsertDataset(eth);
+  saveCandles(eth.id, [makeTestCandle(1_700_000_000_000, 2000)]);
+  deleteDataset(firstList[0].id);
+
+  // Restart DB & run initializeIngestionStore again
+  clearStorageCacheForTests();
+  closeDatabase();
+  await initializeIngestionStore();
+
+  const afterRestart = listDatasets();
+  assert.equal(afterRestart.length, 1);
+  assert.equal(afterRestart[0].id, eth.id, 'Simulator must NOT re-seed after initial setup');
+});
+
+test('Legacy JSON files migrate automatically to SQLite once, and corrupt legacy files create .bak with explicit warning', () => {
+  const dir = makeTempDir('chart_view_legacy_');
+  const candlesDir = path.join(dir, 'candles');
+  fs.mkdirSync(candlesDir, { recursive: true });
+
+  const legacyDs = makeTestDataset('binance_BTCUSDT_5m', 'BTCUSDT', 'binance');
+  fs.writeFileSync(path.join(dir, 'datasets.json'), JSON.stringify([legacyDs]), 'utf-8');
+  fs.writeFileSync(
+    path.join(candlesDir, `${legacyDs.id}.json`),
+    JSON.stringify([makeTestCandle(1_700_000_000_000, 50000)]),
+    'utf-8'
+  );
+  // Write malformed JSON to strategy_presets.json
+  fs.writeFileSync(path.join(dir, 'strategy_presets.json'), '{broken json!!!', 'utf-8');
+
+  setStorageDataDirForTests(dir);
+
+  const datasets = listDatasets();
+  assert.equal(datasets.length, 1);
+  assert.equal(datasets[0].id, legacyDs.id);
+  assert.equal(loadCandles(legacyDs.id).length, 1);
+  assert.equal(getAppMeta('simulator_seeded'), '1');
+
+  const warnings = getMigrationWarnings();
+  assert.equal(warnings.length, 1);
+  assert.ok(warnings[0].includes('strategy_presets.json'));
+  const bakFiles = fs.readdirSync(dir).filter((f) => f.includes('.corrupt.') && f.endsWith('.bak'));
+  assert.equal(bakFiles.length, 1);
+});
+
+test('Corrupt SQLite JSON columns and missing datasets throw StorageError explicitly instead of returning silent empty arrays', () => {
+  const dir = makeTempDir('chart_view_err_');
+  setStorageDataDirForTests(dir);
+
+  const ds = makeTestDataset('binance_spot_SOLUSDT_5m', 'SOLUSDT');
+  upsertDataset(ds);
+
+  // Inject corrupt JSON directly into SQLite column to simulate storage corruption
+  const db = getDb();
+  db.prepare('UPDATE datasets SET gaps_json = ? WHERE id = ?').run('{corrupt', ds.id);
+
+  assert.throws(
+    () => listDatasets(),
+    (err: unknown) => err instanceof StorageError && err.code === 'CORRUPT_RECORD'
+  );
+
+  assert.throws(
+    () => appendOrMergeCandlesBatch('missing_dataset_id', [makeTestCandle(1_700_000_000_000, 10)]),
+    (err: unknown) => err instanceof StorageError && err.code === 'NOT_FOUND'
+  );
+});
+
+test('restoreSnapshotData, chunked candle restore, and withStorageLock concurrent writes stay consistent', async () => {
+  const dir = makeTempDir('chart_view_restore_');
+  setStorageDataDirForTests(dir);
+
+  const ds = makeTestDataset('bybit_spot_XRPUSDT_5m', 'XRPUSDT', 'bybit');
+  const summary = restoreSnapshotData({
+    datasets: [ds],
+    drawingsByDataset: {
+      [ds.id]: [
+        {
+          id: 'drw_r1',
+          datasetId: ds.id,
+          symbol: 'XRPUSDT',
+          type: 'trendline',
+          anchors: [
+            { timeMs: 1_700_000_000_000, price: 0.5 },
+            { timeMs: 1_700_000_300_000, price: 0.6 },
+          ],
+          style: { color: '#10b981', lineWidth: 2, lineStyle: 'solid', fillOpacity: 0.1 },
+          locked: false,
+          visible: true,
+          visibleTimeframes: 'all',
+          createdAt: 100,
+          updatedAt: 100,
+        },
+      ],
+    },
+    strategyConfigs: [
+      {
+        strategyId: 'fake_breakout_v1',
+        params: { lookback: 45 },
+        account: { ...DEFAULT_ACCOUNT_CONFIG },
+        selectedPresetId: null,
+        optimizerConfig: null,
+        updatedAt: 500,
+      },
+    ],
+    workspaceState: {
+      activeSection: 'chart',
+      selectedDatasetId: ds.id,
+    },
+  });
+
+  assert.equal(summary.restoredDatasets, 1);
+  assert.equal(summary.restoredDrawings, 1);
+  assert.equal(summary.restoredConfigs, 1);
+
+  appendOrMergeCandlesBatch(ds.id, [
+    makeTestCandle(1_700_000_000_000, 0.51),
+    makeTestCandle(1_700_000_300_000, 0.52),
+  ]);
+  appendOrMergeCandlesBatch(ds.id, [
+    makeTestCandle(1_700_000_600_000, 0.53),
+  ]);
+
+  assert.equal(loadCandles(ds.id).length, 3);
+  assert.equal(listAllDrawingsByDataset()[ds.id]?.length, 1);
+  assert.equal(listStrategyActiveConfigs()['fake_breakout_v1']?.params.lookback, 45);
+  assert.equal(getWorkspaceState().activeSection, 'chart');
+
+  // Verify concurrent locked mutations don't lose items
+  await Promise.all([
+    withStorageLock('preset_test', () => {
+      upsertStrategyPreset({
+        id: 'p_a',
+        strategyId: 'trend_staged_v1',
+        name: 'A',
+        params: { entryWindowMultiplier: 1.5 },
+        account: DEFAULT_ACCOUNT_CONFIG,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    }),
+    withStorageLock('preset_test', () => {
+      upsertStrategyPreset({
+        id: 'p_b',
+        strategyId: 'trend_staged_v1',
+        name: 'B',
+        params: { entryWindowMultiplier: 2.5 },
+        account: DEFAULT_ACCOUNT_CONFIG,
+        createdAt: 2,
+        updatedAt: 2,
+      });
+    }),
+  ]);
+  assert.equal(listStrategyPresets('trend_staged_v1').length, 2);
+});

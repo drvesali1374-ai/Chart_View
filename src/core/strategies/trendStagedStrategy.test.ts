@@ -7,10 +7,13 @@ import {
   DEFAULT_ACCOUNT_CONFIG,
   DEFAULT_TREND_STAGED_PARAMS,
   detectShortestValidTrendAtBar,
+  mergeTrendStagedParams,
   resolveFollowupDirection,
   resolveP1Direction,
   runTrendStagedBacktest,
+  trendStagedStrategyDefinition,
 } from './trendStagedStrategy';
+import { fakeBreakoutStrategyDefinition } from './fakeBreakoutStrategy';
 
 function makeCandle(
   idx: number,
@@ -621,4 +624,134 @@ test('Execution mode isolated_hedge keeps opposing cycles active simultaneously 
   assert.equal(res.cycles[1].endReason, 'open_at_end');
   assert.equal(res.summary.cyclesEndedByReversal, 0);
 });
+
+test('Configurable entryWindowMultiplier: multiplier * L controls P1/P2/P3 entry ceiling accurately without force-closing open trades', () => {
+  // Trend length L = 12 (bars 0..11).
+  // P1 enters at bar 12 at 90 (TP=95, SL=88 with M=50, K=20).
+  const makeBase = (totalBars: number, slBarIdx: number): Candle[] => {
+    const arr: Candle[] = [];
+    for (let i = 0; i < 11; i++) arr.push(makeCandle(i, 96, i === 0 ? 100 : 98, 92, 95));
+    arr.push(makeCandle(11, 92, 93, 90, 91)); // Class C -> P1 LONG at bar 12
+    for (let i = 12; i < totalBars; i++) {
+      if (i === slBarIdx) {
+        // Hits SL=88 cleanly, Class C -> follow-up candidate at i+1
+        arr.push(makeCandle(i, 90, 91, 87.5, 88));
+      } else {
+        arr.push(makeCandle(i, 90, 92.5, 89, 90.5));
+      }
+    }
+    return arr;
+  };
+
+  // Multiplier = 1 -> window = 1 * 12 = 12 bars (12..23). SL on bar 22 => P2 open at bar 23 (allowed).
+  const res1Allow = runTrendStagedBacktest({
+    datasetId: 't',
+    symbol: 'TEST',
+    exchange: 'sim',
+    marketType: 'spot',
+    timeframe: '5m',
+    candles: makeBase(26, 22),
+    params: makeParams({ minBars: 12, maxBars: 20, minMovePercent: 10, tpPercentM: 50, slPercentK: 20, entryWindowMultiplier: 1 }),
+    account: makeAccount(),
+  });
+  assert.equal(res1Allow.cycles[0].windowBarsAllowed, 12);
+  assert.equal(res1Allow.cycles[0].entryWindowMultiplier, 1);
+  assert.equal(res1Allow.cycles[0].trades.length, 2, '1xL allows P2 at exact last window bar 23');
+
+  // Multiplier = 1 -> SL on bar 23 => P2 would open at bar 24 (> 23) => blocked + time_expired
+  const res1Block = runTrendStagedBacktest({
+    datasetId: 't',
+    symbol: 'TEST',
+    exchange: 'sim',
+    marketType: 'spot',
+    timeframe: '5m',
+    candles: makeBase(26, 23),
+    params: makeParams({ minBars: 12, maxBars: 20, minMovePercent: 10, tpPercentM: 50, slPercentK: 20, entryWindowMultiplier: 1 }),
+    account: makeAccount(),
+  });
+  assert.equal(res1Block.cycles[0].trades.length, 1, '1xL blocks P2 after bar 23');
+  assert.equal(res1Block.cycles[0].endReason, 'time_expired');
+
+  // Multiplier = 1.5 -> floor(1.5 * 12) = 18 bars (12..29). SL on bar 29 => next bar 30 > 29 => blocked!
+  const res15Block = runTrendStagedBacktest({
+    datasetId: 't',
+    symbol: 'TEST',
+    exchange: 'sim',
+    marketType: 'spot',
+    timeframe: '5m',
+    candles: makeBase(32, 29),
+    params: makeParams({ minBars: 12, maxBars: 20, minMovePercent: 10, tpPercentM: 50, slPercentK: 20, entryWindowMultiplier: 1.5 }),
+    account: makeAccount(),
+  });
+  assert.equal(res15Block.cycles[0].windowBarsAllowed, 18);
+  assert.equal(res15Block.cycles[0].trades.length, 1);
+  assert.equal(res15Block.cycles[0].endReason, 'time_expired');
+
+  // Multiplier = 3 -> 3 * 12 = 36 bars (12..47). SL on bar 35 opens P2 at bar 36 (previously blocked by fixed 2*L!).
+  const res3Allow = runTrendStagedBacktest({
+    datasetId: 't',
+    symbol: 'TEST',
+    exchange: 'sim',
+    marketType: 'spot',
+    timeframe: '5m',
+    candles: makeBase(40, 35),
+    params: makeParams({ minBars: 12, maxBars: 20, minMovePercent: 10, tpPercentM: 50, slPercentK: 20, entryWindowMultiplier: 3 }),
+    account: makeAccount(),
+  });
+  assert.equal(res3Allow.cycles[0].windowBarsAllowed, 36);
+  assert.equal(res3Allow.cycles[0].trades.length, 2, '3xL allows P2 at bar 36 where 2xL expired');
+
+  // Multiplier = 1.5 for P3: P1 hits SL at 15 -> P2 opens at 16, hits SL at 28 -> P3 opens at 29 (<= 29), hits TP later at 33!
+  const p3Candles = makeBase(35, -1);
+  p3Candles[15] = makeCandle(15, 90, 91, 87.5, 88); // P1 SL -> P2 LONG at 16
+  p3Candles[28] = makeCandle(28, 90, 91, 87.5, 88); // P2 SL -> P3 LONG at 29 (exact end of 1.5*L!)
+  p3Candles[33] = makeCandle(33, 90, 96, 89, 95);   // P3 TP at bar 33 (past window expiry, remains alive!)
+  const p3Res = runTrendStagedBacktest({
+    datasetId: 't',
+    symbol: 'TEST',
+    exchange: 'sim',
+    marketType: 'spot',
+    timeframe: '5m',
+    candles: p3Candles,
+    params: makeParams({ minBars: 12, maxBars: 20, minMovePercent: 10, tpPercentM: 50, slPercentK: 20, entryWindowMultiplier: 1.5 }),
+    account: makeAccount(),
+  });
+  assert.equal(p3Res.cycles[0].trades.length, 3);
+  assert.equal(p3Res.cycles[0].endReason, 'tp_hit', 'Open P3 entered inside 1.5*L finishes with TP past expiry');
+});
+
+test('entryWindowMultiplier backward compatibility, schema, validation, and Fake Breakout isolation', () => {
+  // Missing/legacy field safely defaults to 2
+  const legacyMerged = mergeTrendStagedParams({ minBars: 8, maxBars: 30 });
+  assert.equal(legacyMerged.entryWindowMultiplier, 2);
+
+  // Validation rules
+  assert.equal(trendStagedStrategyDefinition.validateParams(makeParams({ entryWindowMultiplier: 0 })).valid, false);
+  assert.equal(trendStagedStrategyDefinition.validateParams(makeParams({ entryWindowMultiplier: -1.5 })).valid, false);
+  assert.equal(trendStagedStrategyDefinition.validateParams(makeParams({ entryWindowMultiplier: Number.NaN })).valid, false);
+  assert.equal(trendStagedStrategyDefinition.validateParams(makeParams({ entryWindowMultiplier: 2.5 })).valid, true);
+
+  // Legacy object without entryWindowMultiplier still validates cleanly
+  const legacyPartial = { ...DEFAULT_TREND_STAGED_PARAMS } as Record<string, unknown>;
+  delete legacyPartial.entryWindowMultiplier;
+  assert.equal(
+    trendStagedStrategyDefinition.validateParams(legacyPartial as TrendStagedParams).valid,
+    true
+  );
+
+  // Schema presence + Fake Breakout isolation
+  assert.ok(
+    trendStagedStrategyDefinition.parameterSchema.some(
+      (f) => f.key === 'entryWindowMultiplier' && f.group === 'trend'
+    )
+  );
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(
+      fakeBreakoutStrategyDefinition.defaultParams,
+      'entryWindowMultiplier'
+    ),
+    false
+  );
+});
+
 

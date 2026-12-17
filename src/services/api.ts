@@ -7,7 +7,12 @@ import type {
   MarketType,
   TimeframeId,
 } from '../types/market';
-import type { PinnedStrategyRun, StrategyPreset } from '../types/strategy';
+import type {
+  PinnedStrategyRun,
+  StrategyActiveConfig,
+  StrategyPreset,
+  WorkspacePersistedState,
+} from '../types/strategy';
 
 export interface ExchangeInfo {
   id: ExchangeId;
@@ -22,6 +27,16 @@ export interface ExchangeInfo {
 
 export interface DatasetWithCompat extends DatasetMetadata {
   compatibleTimeframes: TimeframeId[];
+}
+
+export interface WorkspaceBootstrapPayload {
+  dbEpoch: string;
+  workspaceState: WorkspacePersistedState;
+  strategyConfigs: Record<string, StrategyActiveConfig>;
+  presets: StrategyPreset[];
+  pinnedRuns: PinnedStrategyRun[];
+  drawingsByDataset: Record<string, DrawingObject[]>;
+  warnings: string[];
 }
 
 async function handleJson<T>(res: Response): Promise<T> {
@@ -194,3 +209,62 @@ export async function deletePinnedRunRemote(id: string): Promise<void> {
   });
   await handleJson(res);
 }
+
+export async function fetchWorkspaceBootstrap(): Promise<WorkspaceBootstrapPayload> {
+  const res = await fetch('/api/workspace');
+  return handleJson<WorkspaceBootstrapPayload>(res);
+}
+
+export async function patchWorkspaceStateRemote(
+  patch: WorkspacePersistedState
+): Promise<WorkspacePersistedState> {
+  const res = await fetch('/api/workspace/state', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const data = await handleJson<{ workspaceState: WorkspacePersistedState }>(res);
+  return data.workspaceState;
+}
+
+export async function saveStrategyActiveConfigRemote(
+  strategyId: string,
+  config: Omit<StrategyActiveConfig, 'strategyId' | 'updatedAt'>
+): Promise<StrategyActiveConfig> {
+  const res = await fetch(`/api/workspace/strategy-config/${encodeURIComponent(strategyId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config),
+  });
+  const data = await handleJson<{ config: StrategyActiveConfig }>(res);
+  return data.config;
+}
+
+export async function restoreStorageMetadataRemote(payload: {
+  datasets?: DatasetMetadata[];
+  drawingsByDataset?: Record<string, DrawingObject[]>;
+  presets?: StrategyPreset[];
+  pinnedRuns?: PinnedStrategyRun[];
+  strategyConfigs?: StrategyActiveConfig[];
+  workspaceState?: WorkspacePersistedState;
+}): Promise<{ ok: boolean; dbEpoch: string }> {
+  const res = await fetch('/api/storage/restore', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function restoreStorageCandlesRemote(
+  datasetId: string,
+  candles: Candle[]
+): Promise<{ ok: boolean; saved: number }> {
+  const res = await fetch(`/api/storage/restore-candles/${encodeURIComponent(datasetId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ candles }),
+  });
+  return handleJson(res);
+}
+

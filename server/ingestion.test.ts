@@ -1,8 +1,12 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Candle, ExchangeId } from '../src/types/market';
 import { getExchangeAdapter, type ExchangeAdapter } from './exchanges';
 import {
+  initializeIngestionStore,
   isDatasetIngestionActive,
   makeDatasetId,
   resumeIngestionJob,
@@ -12,11 +16,18 @@ import {
 } from './ingestion';
 import {
   clearStorageCacheForTests,
+  closeDatabase,
   deleteDataset,
+  getAppMeta,
   getDataset,
   getJob,
+  listDatasets,
   loadCandles,
+  setStorageDataDirForTests,
 } from './storage';
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chart_view_ing_test_'));
+setStorageDataDirForTests(tempDir);
 
 const createdDatasetIds: string[] = [];
 
@@ -32,6 +43,9 @@ test.after(() => {
     deleteDataset(id);
   }
   clearStorageCacheForTests();
+  closeDatabase();
+  setStorageDataDirForTests(null);
+  fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
 function makeHourlyBar(openTime: number, close = 100): Candle {
@@ -307,3 +321,21 @@ test('concurrent ingestion job for the same datasetId is rejected cleanly withou
 
   setExchangeAdapterResolverForTests(null);
 });
+
+test('initializeIngestionStore does not overwrite or re-seed Simulator when DB is already marked seeded even after dataset deletion', async () => {
+  // User jobs above already marked simulator_seeded = '1'
+  assert.equal(getAppMeta('simulator_seeded'), '1');
+
+  for (const ds of listDatasets()) {
+    deleteDataset(ds.id);
+  }
+  assert.equal(listDatasets().length, 0);
+
+  await initializeIngestionStore();
+  assert.equal(
+    listDatasets().length,
+    0,
+    'Bootstrapping an already initialized empty DB must NOT auto-reseed Simulator'
+  );
+});
+

@@ -37,6 +37,8 @@ import {
   type ExchangeInfo,
 } from '../services/api';
 
+import type { WorkspacePersistedState } from '../types/strategy';
+
 interface DataManagerViewProps {
   exchanges: ExchangeInfo[];
   datasets: DatasetWithCompat[];
@@ -45,6 +47,9 @@ interface DataManagerViewProps {
   onSelectDataset: (id: string) => void;
   onOpenInChart: (datasetId: string) => void;
   onRefreshAll: () => Promise<void>;
+  initialDataState?: WorkspacePersistedState['dataManager'];
+  onDataStateChange?: (patch: NonNullable<WorkspacePersistedState['dataManager']>) => void;
+  onDatasetDeleted?: (datasetId: string) => void;
 }
 
 const PRESET_RANGES = [
@@ -72,13 +77,24 @@ export function DataManagerView({
   onSelectDataset,
   onOpenInChart,
   onRefreshAll,
+  initialDataState,
+  onDataStateChange,
+  onDatasetDeleted,
 }: DataManagerViewProps) {
   // Ingestion form state
-  const [exchange, setExchange] = useState<ExchangeId>('binance');
-  const [marketType, setMarketType] = useState<MarketType>('spot');
-  const [symbol, setSymbol] = useState('BTCUSDT');
-  const [timeframe, setTimeframe] = useState<TimeframeId>('5m');
-  const [rangePreset, setRangePreset] = useState<(typeof PRESET_RANGES)[number]['id']>('3d');
+  const [exchange, setExchange] = useState<ExchangeId>(
+    () => (initialDataState?.exchange as ExchangeId | undefined) ?? 'binance'
+  );
+  const [marketType, setMarketType] = useState<MarketType>(
+    () => initialDataState?.marketType ?? 'spot'
+  );
+  const [symbol, setSymbol] = useState(() => initialDataState?.symbol ?? 'BTCUSDT');
+  const [timeframe, setTimeframe] = useState<TimeframeId>(
+    () => initialDataState?.timeframe ?? '5m'
+  );
+  const [rangePreset, setRangePreset] = useState<(typeof PRESET_RANGES)[number]['id']>(
+    () => (initialDataState?.rangePreset as (typeof PRESET_RANGES)[number]['id']) ?? '3d'
+  );
   const [customStart, setCustomStart] = useState(() =>
     toLocalDatetimeInputValue(Date.now() - 3 * 86_400_000)
   );
@@ -87,14 +103,21 @@ export function DataManagerView({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Dataset inspection & table state
-  const [inspectTf, setInspectTf] = useState<TimeframeId>('5m');
-  const [tableOrder, setTableOrder] = useState<'desc' | 'asc'>('desc');
+  const [inspectTf, setInspectTf] = useState<TimeframeId>(
+    () => initialDataState?.inspectTf ?? '5m'
+  );
+  const [tableOrder, setTableOrder] = useState<'desc' | 'asc'>(
+    () => initialDataState?.tableOrder ?? 'desc'
+  );
   const [tablePage, setTablePage] = useState(0);
   const [tableRows, setTableRows] = useState<Candle[]>([]);
   const [tableTotal, setTableTotal] = useState(0);
   const [tableLoading, setTableLoading] = useState(false);
+  const [tableError, setTableError] = useState<string | null>(null);
   const [searchTime, setSearchTime] = useState('');
-  const [displayTz, setDisplayTz] = useState<DisplayTimezone>('UTC');
+  const [displayTz, setDisplayTz] = useState<DisplayTimezone>(
+    () => initialDataState?.displayTz ?? 'UTC'
+  );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
@@ -117,12 +140,41 @@ export function DataManagerView({
       : selectedDataset.baseTimeframe;
   }, [selectedDataset, inspectTf]);
 
-  // Sync inspect timeframe when switching dataset
+  const didMountDataPersistRef = React.useRef(false);
   useEffect(() => {
-    if (selectedDataset) {
-      setInspectTf(selectedDataset.baseTimeframe);
-      setTablePage(0);
+    if (!didMountDataPersistRef.current) {
+      didMountDataPersistRef.current = true;
+      return;
     }
+    onDataStateChange?.({
+      exchange,
+      marketType,
+      symbol,
+      timeframe,
+      rangePreset,
+      inspectTf,
+      tableOrder,
+      displayTz,
+    });
+  }, [
+    exchange,
+    marketType,
+    symbol,
+    timeframe,
+    rangePreset,
+    inspectTf,
+    tableOrder,
+    displayTz,
+    onDataStateChange,
+  ]);
+
+  // Keep inspect timeframe valid when switching dataset without clobbering compatible restored inspectTf
+  useEffect(() => {
+    if (!selectedDataset) return;
+    if (!selectedDataset.compatibleTimeframes.includes(inspectTf)) {
+      setInspectTf(selectedDataset.baseTimeframe);
+    }
+    setTablePage(0);
   }, [selectedDataset?.id]);
 
   // Keep symbol & marketType consistent when switching exchange
@@ -178,6 +230,7 @@ export function DataManagerView({
 
     let cancelled = false;
     setTableLoading(true);
+    setTableError(null);
 
     const parsedSearchMs = searchTime.trim() ? Date.parse(searchTime.trim()) : NaN;
     fetchDatasetCandles({
@@ -193,8 +246,9 @@ export function DataManagerView({
         setTableRows(res.candles);
         setTableTotal(res.total);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
+          setTableError(err instanceof Error ? err.message : 'خطا در خواندن جدول کندل‌ها');
           setTableRows([]);
           setTableTotal(0);
         }
@@ -275,6 +329,7 @@ export function DataManagerView({
     try {
       await deleteDatasetById(datasetId);
       setConfirmDeleteId(null);
+      onDatasetDeleted?.(datasetId);
       await onRefreshAll();
     } catch (err) {
       setActionMsg(err instanceof Error ? err.message : 'خطا در حذف مجموعه داده');
@@ -949,6 +1004,12 @@ export function DataManagerView({
                       <tr>
                         <td colSpan={8} className="py-6 text-center text-slate-400">
                           در حال بارگذاری کندل‌ها...
+                        </td>
+                      </tr>
+                    ) : tableError ? (
+                      <tr>
+                        <td colSpan={8} className="py-6 text-center text-rose-300">
+                          {tableError}
                         </td>
                       </tr>
                     ) : tableRows.length === 0 ? (

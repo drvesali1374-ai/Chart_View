@@ -2,6 +2,8 @@ import type {
   AuxExitPolicy,
   AuxSignalOutcome,
   BreakLifecycleStatus,
+  ChartDisplayMode,
+  DisplayTimezone,
   LevelSourceMode,
   MarketType,
   SignalDirection,
@@ -28,6 +30,7 @@ export type TrendStagedParams = {
   minMovePercent: number; // N
   trendSearchMethod: TrendSearchMethod;
   gapBars: number;
+  entryWindowMultiplier: number; // Default 2 -> Max Entry Window = entryWindowMultiplier * L
   tpPercentM: number; // M
   slPercentK: number; // K
   pos1SizePct: number;
@@ -355,6 +358,7 @@ export interface StrategyCycle {
   windowStartBarIdx: number;
   windowEndBarIdx: number;
   windowBarsAllowed: number;
+  entryWindowMultiplier?: number;
   positionsOpened: number;
   trades: StrategyTrade[];
   decisionMarkers: StrategyDecisionMarker[];
@@ -555,6 +559,62 @@ export interface PinnedStrategyRun {
   summary: StrategyAnalyticsSummary;
   compactEquity: Array<{ timeMs: number; equity: number; drawdownPercent: number }>;
   createdAt: number;
+}
+
+export interface PersistedOptimizerConfig {
+  param1Key: string;
+  p1Min: number;
+  p1Max: number;
+  p1Step: number;
+  useParam2: boolean;
+  param2Key: string;
+  p2Min: number;
+  p2Max: number;
+  p2Step: number;
+  objective: string;
+  wfSegments: number;
+  updatedAt: number;
+}
+
+export interface StrategyActiveConfig {
+  strategyId: string;
+  params: Record<string, unknown>;
+  account: BacktestAccountConfig;
+  selectedPresetId?: string | null;
+  optimizerConfig?: PersistedOptimizerConfig | null;
+  updatedAt: number;
+}
+
+export interface WorkspacePersistedState {
+  activeSection?: 'data' | 'chart' | 'strategy';
+  selectedDatasetId?: string | null;
+  selectedStrategyId?: string;
+  strategyWorkspace?: {
+    activeTab?: 'overview' | 'analytics' | 'cycles' | 'optimizer';
+    timeframe?: TimeframeId;
+    rangeStartMs?: number | null;
+    rangeEndMs?: number | null;
+    overlayVisibility?: Record<string, boolean>;
+  };
+  chartWorkspace?: {
+    timeframe?: TimeframeId;
+    displayMode?: ChartDisplayMode;
+    timezone?: DisplayTimezone;
+    snapEnabled?: boolean;
+    strategyLayerEnabled?: boolean;
+    strategyVisibility?: Record<string, boolean>;
+    inspectorOpen?: boolean;
+  };
+  dataManager?: {
+    exchange?: string;
+    marketType?: MarketType;
+    symbol?: string;
+    timeframe?: TimeframeId;
+    rangePreset?: string;
+    inspectTf?: TimeframeId;
+    tableOrder?: 'asc' | 'desc';
+    displayTz?: DisplayTimezone;
+  };
 }
 
 export type { StrategyOverlayDataset };
