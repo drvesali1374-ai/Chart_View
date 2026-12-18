@@ -110,7 +110,77 @@ function toDashPair(symbol: string): string {
   return clean;
 }
 
+export class ExchangeHttpError extends Error {
+  status: number;
+  retryAfterMs?: number;
+  constructor(message: string, status: number, retryAfterMs?: number) {
+    super(message);
+    this.name = 'ExchangeHttpError';
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+let forceOfflineSimulation = process.env.CHART_VIEW_SIMULATE_OFFLINE === '1';
+
+export function setForceOfflineForTests(offline: boolean): void {
+  forceOfflineSimulation = offline;
+}
+
+export function isOfflineSimulationActive(): boolean {
+  return forceOfflineSimulation;
+}
+
+export function isNetworkOfflineError(err: unknown): boolean {
+  if (forceOfflineSimulation) return true;
+  if (!err || typeof err !== 'object') return false;
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  const code = (err as { code?: string; cause?: { code?: string } }).code ??
+    (err as { cause?: { code?: string } }).cause?.code ??
+    '';
+  const codeUpper = String(code).toUpperCase();
+  if (
+    codeUpper === 'ENOTFOUND' ||
+    codeUpper === 'ECONNREFUSED' ||
+    codeUpper === 'EAI_AGAIN' ||
+    codeUpper === 'ENETUNREACH' ||
+    codeUpper === 'EHOSTUNREACH' ||
+    codeUpper === 'ETIMEDOUT' ||
+    codeUpper === 'ERR_NETWORK'
+  ) {
+    return true;
+  }
+  return (
+    msg.includes('offline') ||
+    msg.includes('fetch failed') ||
+    msg.includes('enotfound') ||
+    msg.includes('eai_again') ||
+    msg.includes('enetunreach') ||
+    msg.includes('econnrefused') ||
+    msg.includes('the operation was aborted') ||
+    msg.includes('aborted')
+  );
+}
+
+function parseRetryAfterMs(headerVal: string | null): number | undefined {
+  if (!headerVal) return undefined;
+  const asSeconds = Number(headerVal.trim());
+  if (Number.isFinite(asSeconds) && asSeconds >= 0) {
+    return Math.min(30_000, Math.round(asSeconds * 1000));
+  }
+  const asDate = Date.parse(headerVal);
+  if (Number.isFinite(asDate)) {
+    return Math.max(0, Math.min(30_000, asDate - Date.now()));
+  }
+  return undefined;
+}
+
 async function fetchJsonWithTimeout(url: string, timeoutMs = 15_000): Promise<unknown> {
+  if (forceOfflineSimulation) {
+    const offlineErr = new Error('اتصال اینترنت در دسترس نیست (حالت شبیه‌سازی آفلاین)');
+    (offlineErr as Error & { code?: string }).code = 'ENOTFOUND';
+    throw offlineErr;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -123,7 +193,12 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 15_000): Promise<un
     });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      throw new Error(`HTTP ${res.status}: ${body.slice(0, 180)}`);
+      const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'));
+      throw new ExchangeHttpError(
+        `HTTP ${res.status}: ${body.slice(0, 180)}`,
+        res.status,
+        retryAfterMs
+      );
     }
     return await res.json();
   } finally {
@@ -520,11 +595,100 @@ export async function fetchBatchWithRetry(
       return { result, retriesUsed: attempt };
     } catch (err) {
       lastError = err;
+      // Fast-fail in offline state so local data remains preserved without fruitless waits
+      if (forceOfflineSimulation) break;
+      if (err instanceof ExchangeHttpError && err.status >= 400 && err.status < 500 && err.status !== 429 && err.status !== 418) {
+        break;
+      }
       attempt++;
       if (attempt > maxRetries) break;
-      const delay = Math.min(3000, 350 * Math.pow(2, attempt - 1));
-      await new Promise((r) => setTimeout(r, delay));
+      const retryAfterDelay =
+        err instanceof ExchangeHttpError && err.retryAfterMs !== undefined
+          ? Math.max(250, Math.min(30_000, err.retryAfterMs))
+          : null;
+      const backoff = retryAfterDelay ?? Math.min(4000, 350 * Math.pow(2, attempt - 1));
+      await new Promise((r) => setTimeout(r, backoff));
     }
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
+
+export interface AlternativeSourceSuggestion {
+  exchangeId: ExchangeId;
+  exchangeName: string;
+  normalizedSymbol: string;
+  maxBatchSize: number;
+  note: string;
+}
+
+export function findCompatibleAlternativeExchanges(
+  currentExchange: ExchangeId,
+  marketType: MarketType,
+  symbol: string,
+  timeframe: TimeframeId
+): AlternativeSourceSuggestion[] {
+  const clean = symbol.trim().toUpperCase();
+  if (!clean) return [];
+  const candidates: AlternativeSourceSuggestion[] = [];
+  for (const adapter of Object.values(EXCHANGE_ADAPTERS)) {
+    if (adapter.id === currentExchange || adapter.id === 'simulator') continue;
+    if (!adapter.supportedMarketTypes.includes(marketType)) continue;
+    if (!adapter.supportedTimeframes.includes(timeframe)) continue;
+    const normalizedSymbol = adapter.normalizeSymbol(clean, marketType);
+    candidates.push({
+      exchangeId: adapter.id,
+      exchangeName: adapter.name,
+      normalizedSymbol,
+      maxBatchSize: adapter.maxBatchSize,
+      note: `${adapter.name} (${normalizedSymbol} · سقف ${adapter.maxBatchSize})`,
+    });
+  }
+  return candidates;
+}
+
+export async function probeInternetConnectivity(): Promise<{
+  online: boolean;
+  checkedAt: number;
+  latencyMs: number | null;
+  detail: string;
+}> {
+  const checkedAt = Date.now();
+  if (forceOfflineSimulation) {
+    return {
+      online: false,
+      checkedAt,
+      latencyMs: null,
+      detail: 'حالت شبیه‌سازی آفلاین فعال است',
+    };
+  }
+  const endpoints = [
+    'https://data-api.binance.vision/api/v3/ping',
+    'https://api.bybit.com/v5/market/time',
+  ];
+  for (const endpoint of endpoints) {
+    const started = Date.now();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    try {
+      const res = await fetch(endpoint, { method: 'GET', signal: ctrl.signal });
+      clearTimeout(timer);
+      if (res.ok || res.status < 500) {
+        return {
+          online: true,
+          checkedAt: Date.now(),
+          latencyMs: Date.now() - started,
+          detail: 'دسترسی به سرورهای صرافی برقرار است',
+        };
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+  return {
+    online: false,
+    checkedAt: Date.now(),
+    latencyMs: null,
+    detail: 'اتصال اینترنت یا دسترسی به صرافی برقرار نیست (حالت آفلاین محلی فعال است)',
+  };
+}
+

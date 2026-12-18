@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 import type { Candle, DrawingObject, ExchangeId, MarketType, TimeframeId } from './src/types/market';
 import {
   aggregateCandles,
@@ -9,36 +9,49 @@ import {
   isTimeframeCompatible,
 } from './src/core/timeframes';
 import { findCandleIndexAtOrBefore } from './src/core/coordinates';
-import { EXCHANGE_ADAPTERS } from './server/exchanges';
+import { EXCHANGE_ADAPTERS, probeInternetConnectivity } from './server/exchanges';
 import {
   cancelIngestionJob,
   initializeIngestionStore,
+  inspectIngestionPlan,
+  pauseActiveJobsForShutdown,
   pauseIngestionJob,
   resumeIngestionJob,
   startOrAppendIngestionJob,
 } from './server/ingestion';
 import {
   appendOrMergeCandlesBatch,
+  closeDatabase,
   deleteDataset,
   deletePinnedStrategyRun,
   deleteStrategyPreset,
+  exportDatasetPackage,
+  exportFullBackup,
   getAppMeta,
+  getBackupsDir,
+  getDataDir,
+  getDatabasePath,
   getDataset,
   getDbEpoch,
   getDrawings,
   getJob,
   getMigrationWarnings,
   getWorkspaceState,
+  importDatasetPackage,
+  importFullBackup,
   listAllDrawingsByDataset,
   listDatasets,
   listJobs,
+  listLocalBackupFiles,
   listPinnedStrategyRuns,
   listStrategyActiveConfigs,
   listStrategyPresets,
   loadCandles,
   patchWorkspaceState,
+  readLocalBackupFile,
   restoreSnapshotData,
   saveDrawings,
+  saveLocalBackupFile,
   StorageError,
   upsertPinnedStrategyRun,
   upsertStrategyActiveConfig,
@@ -92,19 +105,91 @@ function getAggregatedSeriesCached(
 async function startServer() {
   await initializeIngestionStore();
 
+  const isOfflineApp = process.env.CHART_VIEW_OFFLINE === '1';
+  const bindHost = process.env.CHART_VIEW_HOST?.trim() || (isOfflineApp ? '127.0.0.1' : '0.0.0.0');
+  const port = Number(process.env.PORT || (isOfflineApp ? 3131 : 3000));
+  const startedAt = Date.now();
+  let lastConnectivity: {
+    online: boolean;
+    checkedAt: number;
+    latencyMs: number | null;
+    detail: string;
+  } = {
+    online: true,
+    checkedAt: 0,
+    latencyMs: null,
+    detail: 'در انتظار بررسی اتصال',
+  };
+  let connectivityCheckPromise: Promise<typeof lastConnectivity> | null = null;
+
+  const refreshConnectivityCached = async (force = false) => {
+    const now = Date.now();
+    if (!force && lastConnectivity.checkedAt > 0 && now - lastConnectivity.checkedAt < 25_000) {
+      return lastConnectivity;
+    }
+    if (!connectivityCheckPromise) {
+      connectivityCheckPromise = probeInternetConnectivity()
+        .then((res) => {
+          lastConnectivity = res;
+          return res;
+        })
+        .finally(() => {
+          connectivityCheckPromise = null;
+        });
+    }
+    return connectivityCheckPromise;
+  };
+
+  void refreshConnectivityCached(true);
+
   const app = express();
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '60mb' }));
 
   app.get('/api/health', (_req, res) => {
     try {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Private-Network', 'true');
       res.json({
         ok: true,
+        offlineMode: isOfflineApp,
         dbEpoch: getDbEpoch(),
         simulatorSeeded: getAppMeta('simulator_seeded') === '1',
         warnings: getMigrationWarnings(),
       });
     } catch (err) {
       handleRouteError(res, err, 'خطا در بررسی وضعیت پایگاه داده', 500);
+    }
+  });
+
+  app.get('/api/system/status', async (req, res) => {
+    try {
+      const force = req.query.force === '1';
+      const net = await refreshConnectivityCached(force);
+      const allDatasets = listDatasets();
+      const totalCandles = allDatasets.reduce((sum, d) => sum + (d.candleCount || 0), 0);
+      res.json({
+        offlineMode: isOfflineApp,
+        host: bindHost,
+        port,
+        uptimeMs: Date.now() - startedAt,
+        dataDir: getDataDir(),
+        dbPath: getDatabasePath(),
+        backupsDir: getBackupsDir(),
+        datasetCount: allDatasets.length,
+        candleCount: totalCandles,
+        connectivity: net,
+      });
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در دریافت وضعیت سیستم', 500);
+    }
+  });
+
+  app.post('/api/system/check-connectivity', async (_req, res) => {
+    try {
+      const net = await refreshConnectivityCached(true);
+      res.json({ connectivity: net });
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در بررسی دسترسی اینترنت', 500);
     }
   });
 
@@ -565,28 +650,202 @@ async function startServer() {
     }
   });
 
+  app.post('/api/ingestion/plan', (req, res) => {
+    try {
+      const { exchange, marketType, symbol, timeframe, startTime, endTime } = req.body as {
+        exchange: ExchangeId;
+        marketType?: MarketType;
+        symbol: string;
+        timeframe: TimeframeId;
+        startTime: number;
+        endTime: number;
+      };
+      if (!exchange || !symbol || !timeframe) {
+        res.status(400).json({ error: 'مشخصات نماد و صرافی کامل نیست' });
+        return;
+      }
+      const plan = inspectIngestionPlan({
+        exchange,
+        marketType: marketType ?? 'spot',
+        symbol,
+        timeframe,
+        startTime: Number(startTime),
+        endTime: Number(endTime),
+      });
+      res.json({ plan });
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در محاسبه برنامه دریافت داده', 400);
+    }
+  });
+
+  app.get('/api/datasets/:id/export', (req, res) => {
+    try {
+      const pkg = exportDatasetPackage(req.params.id);
+      const safeSym = pkg.dataset.symbol.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const fileName = `${pkg.dataset.exchange}_${safeSym}_${pkg.dataset.baseTimeframe}.cvdata.json`;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      res.send(JSON.stringify(pkg, null, 2));
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در خروجی گرفتن از مجموعه داده', 500);
+    }
+  });
+
+  app.post('/api/datasets/import', (req, res) => {
+    try {
+      const rawPkg = req.body?.package ?? req.body;
+      const modeRaw = req.body?.mode;
+      const mode = modeRaw === 'overwrite' || modeRaw === 'skip' ? modeRaw : 'merge';
+      const summary = importDatasetPackage(rawPkg, mode);
+      aggregationCache.clear();
+      res.status(201).json({
+        ok: true,
+        ...summary,
+        dataset: {
+          ...summary.dataset,
+          compatibleTimeframes: getCompatibleTimeframes(summary.dataset.baseTimeframe),
+        },
+      });
+    } catch (err) {
+      const status = err instanceof StorageError && err.code === 'INVALID_PACKAGE' ? 400 : 500;
+      handleRouteError(res, err, 'خطا در وارد کردن مجموعه داده', status);
+    }
+  });
+
+  app.get('/api/backup/export', (_req, res) => {
+    try {
+      const backup = exportFullBackup();
+      const stamp = new Date(backup.exportedAt).toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="chart_view_backup_${stamp}.cvbackup.json"`
+      );
+      res.send(JSON.stringify(backup, null, 2));
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در تهیه نسخه پشتیبان کامل', 500);
+    }
+  });
+
+  app.get('/api/backup/files', (_req, res) => {
+    try {
+      res.json({
+        backupsDir: getBackupsDir(),
+        files: listLocalBackupFiles(),
+      });
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در خواندن فهرست فایل‌های پشتیبان', 500);
+    }
+  });
+
+  app.post('/api/backup/save-local', (_req, res) => {
+    try {
+      const file = saveLocalBackupFile('manual_backup');
+      res.status(201).json({ ok: true, file, backupsDir: getBackupsDir() });
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در ذخیره فایل پشتیبان محلی', 500);
+    }
+  });
+
+  app.post('/api/backup/import', (req, res) => {
+    try {
+      const modeRaw = req.body?.mode;
+      const mode = modeRaw === 'replace' ? 'replace' : 'merge';
+      let payload = req.body?.backup;
+      if (!payload && typeof req.body?.fileName === 'string') {
+        payload = readLocalBackupFile(req.body.fileName);
+      }
+      if (!payload && req.body?.format === 'chart-view-backup-v1') {
+        payload = req.body;
+      }
+      const summary = importFullBackup(payload, mode);
+      aggregationCache.clear();
+      res.json({ ok: true, dbEpoch: getDbEpoch(), ...summary });
+    } catch (err) {
+      const status = err instanceof StorageError && err.code === 'INVALID_PACKAGE' ? 400 : 500;
+      handleRouteError(res, err, 'خطا در بازیابی نسخه پشتیبان', status);
+    }
+  });
+
+  let server: ReturnType<typeof app.listen> | null = null;
+  let shuttingDown = false;
+
+  const gracefulShutdown = async (signalLabel: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Shutting down Chart View server (${signalLabel})...`);
+    try {
+      await pauseActiveJobsForShutdown();
+    } catch {
+      // Ignore
+    }
+    try {
+      closeDatabase();
+    } catch {
+      // Ignore
+    }
+    if (server) {
+      server.close(() => {
+        process.exit(0);
+      });
+      setTimeout(() => process.exit(0), 2500).unref();
+    } else {
+      process.exit(0);
+    }
+  };
+
+  app.post('/api/system/shutdown', (req, res) => {
+    const remote = req.socket?.remoteAddress || '';
+    const isLocal =
+      remote === '127.0.0.1' ||
+      remote === '::1' ||
+      remote === '::ffff:127.0.0.1' ||
+      isOfflineApp;
+    if (!isLocal) {
+      res.status(403).json({ error: 'فقط از همین دستگاه مجاز است' });
+      return;
+    }
+    res.json({ ok: true, message: 'در حال بستن امن سرور محلی...' });
+    setTimeout(() => {
+      void gracefulShutdown('HTTP_SHUTDOWN');
+    }, 60);
+  });
+
   app.use('/api', (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     handleRouteError(res, err, 'خطای داخلی سرور', 500);
   });
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
+    const vitePkg = 'vite';
+    const { createServer: createViteServer } = (await import(vitePkg)) as typeof import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
+    const distDir = process.env.CHART_VIEW_PUBLIC_DIR?.trim()
+      ? path.resolve(process.env.CHART_VIEW_PUBLIC_DIR.trim())
+      : path.resolve(process.cwd(), 'dist');
+    if (!fs.existsSync(distDir)) {
+      throw new Error(`Static UI directory not found: ${distDir}`);
+    }
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
-  const port = Number(process.env.PORT || 3000);
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`Chart View server listening on http://0.0.0.0:${port}`);
+  server = app.listen(port, bindHost, () => {
+    console.log(`Chart View server listening on http://${bindHost}:${port}`);
+  });
+
+  process.on('SIGINT', () => {
+    void gracefulShutdown('SIGINT');
+  });
+  process.on('SIGTERM', () => {
+    void gracefulShutdown('SIGTERM');
   });
 }
 

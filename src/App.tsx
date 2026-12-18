@@ -13,10 +13,12 @@ import type {
   WorkspacePersistedState,
 } from './types/strategy';
 import {
+  checkConnectivityRemote,
   fetchDatasetCandles,
   fetchDatasets,
   fetchExchanges,
   fetchJobs,
+  fetchSystemStatus,
   fetchWorkspaceBootstrap,
   patchWorkspaceStateRemote,
   restoreStorageCandlesRemote,
@@ -24,6 +26,7 @@ import {
   saveStrategyActiveConfigRemote,
   type DatasetWithCompat,
   type ExchangeInfo,
+  type SystemStatusInfo,
 } from './services/api';
 import {
   getVaultDatasetCandleVersion,
@@ -62,6 +65,8 @@ export default function App() {
   const [initialPresets, setInitialPresets] = useState<StrategyPreset[]>([]);
   const [initialPinnedRuns, setInitialPinnedRuns] = useState<PinnedStrategyRun[]>([]);
   const [persistenceAlert, setPersistenceAlert] = useState<string | null>(null);
+  const [systemStatus, setSystemStatus] = useState<SystemStatusInfo | null>(null);
+  const [workspaceRevision, setWorkspaceRevision] = useState(0);
 
   const [activeStrategyOverlay, setActiveStrategyOverlay] = useState<{
     datasetId: string;
@@ -117,11 +122,12 @@ export default function App() {
 
     async function bootstrap() {
       try {
-        const [exList, boot, dsList, jobList] = await Promise.all([
+        const [exList, boot, dsList, jobList, sysStatus] = await Promise.all([
           fetchExchanges(),
           fetchWorkspaceBootstrap(),
           fetchDatasets(),
           fetchJobs(),
+          fetchSystemStatus().catch(() => null),
         ]);
 
         if (cancelled) return;
@@ -170,6 +176,7 @@ export default function App() {
         setExchanges(exList);
         setDatasets(activeDatasets);
         setJobs(jobList);
+        if (sysStatus) setSystemStatus(sysStatus);
 
         const ws = activeBoot.workspaceState ?? {};
         workspaceStateRef.current = ws;
@@ -374,6 +381,56 @@ export default function App() {
     void removeVaultDataset(datasetId);
   }, []);
 
+  const handleRefreshConnectivity = useCallback(async () => {
+    try {
+      const connectivity = await checkConnectivityRemote();
+      const updated = await fetchSystemStatus().catch(() => null);
+      if (updated) {
+        setSystemStatus(updated);
+      } else {
+        setSystemStatus((prev) => (prev ? { ...prev, connectivity } : prev));
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
+  const handleBackupOrImportCompleted = useCallback(async () => {
+    mirroredDatasetVersionsRef.current.clear();
+    const [boot, dsList, jobList, sysStatus] = await Promise.all([
+      fetchWorkspaceBootstrap(),
+      fetchDatasets(),
+      fetchJobs(),
+      fetchSystemStatus().catch(() => null),
+    ]);
+    setDatasets(dsList);
+    setJobs(jobList);
+    if (sysStatus) setSystemStatus(sysStatus);
+
+    const ws = boot.workspaceState ?? {};
+    workspaceStateRef.current = ws;
+    setInitialWorkspaceState(ws);
+    setInitialStrategyConfigs(boot.strategyConfigs ?? {});
+    setInitialPresets(boot.presets ?? []);
+    setInitialPinnedRuns(boot.pinnedRuns ?? []);
+    setSelectedDatasetId((prev) => {
+      if (prev && dsList.some((d) => d.id === prev)) return prev;
+      return dsList[0]?.id ?? null;
+    });
+
+    await syncVaultFromServerSnapshot({
+      dbEpoch: boot.dbEpoch,
+      datasets: dsList,
+      drawingsByDataset: boot.drawingsByDataset ?? {},
+      presets: boot.presets ?? [],
+      pinnedRuns: boot.pinnedRuns ?? [],
+      strategyConfigs: boot.strategyConfigs ?? {},
+      workspaceState: ws,
+    });
+    void mirrorCompletedDatasetsToVault(dsList);
+    setWorkspaceRevision((v) => v + 1);
+  }, [mirrorCompletedDatasetsToVault]);
+
   return (
     <div className="h-screen w-screen flex flex-col bg-[#0b0f17] text-slate-100 overflow-hidden">
       <TopNav
@@ -426,10 +483,14 @@ export default function App() {
               initialDataState={initialWorkspaceState.dataManager}
               onDataStateChange={(patch) => queueWorkspacePatch({ dataManager: patch })}
               onDatasetDeleted={handleDatasetDeleted}
+              systemStatus={systemStatus}
+              onRefreshConnectivity={handleRefreshConnectivity}
+              onBackupOrImportCompleted={handleBackupOrImportCompleted}
             />
           )}
           {activeSection === 'chart' && (
             <ChartWorkspace
+              key={`chart-${workspaceRevision}`}
               datasets={datasets}
               selectedDatasetId={selectedDatasetId}
               onSelectDataset={handleSelectDataset}
@@ -444,6 +505,7 @@ export default function App() {
           )}
           <div className={activeSection === 'strategy' ? 'flex-1 flex min-h-0 overflow-hidden' : 'hidden'}>
             <StrategyWorkspace
+              key={`strategy-${workspaceRevision}`}
               datasets={datasets}
               selectedDatasetId={selectedDatasetId}
               onSelectDataset={handleSelectDataset}

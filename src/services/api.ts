@@ -268,3 +268,155 @@ export async function restoreStorageCandlesRemote(
   return handleJson(res);
 }
 
+export interface ConnectivityInfo {
+  online: boolean;
+  checkedAt: number;
+  latencyMs: number | null;
+  detail: string;
+}
+
+export interface SystemStatusInfo {
+  offlineMode: boolean;
+  host: string;
+  port: number;
+  uptimeMs: number;
+  dataDir: string;
+  dbPath: string;
+  backupsDir: string;
+  datasetCount: number;
+  candleCount: number;
+  connectivity: ConnectivityInfo;
+}
+
+export interface IngestionPlanInfo {
+  datasetId: string;
+  reusedBarsCount: number;
+  missingBarsCount: number;
+  estimatedRequests: number;
+  missingRanges: Array<{ startTime: number; endTime: number }>;
+  compatibleLocalBaseDataset: {
+    datasetId: string;
+    symbol: string;
+    baseTimeframe: TimeframeId;
+    candleCount: number;
+    note: string;
+  } | null;
+  alternativeSources: Array<{
+    exchangeId: ExchangeId;
+    exchangeName: string;
+    normalizedSymbol: string;
+    maxBatchSize: number;
+    note: string;
+  }>;
+}
+
+export interface LocalBackupFileEntry {
+  fileName: string;
+  sizeBytes: number;
+  updatedAt: number;
+}
+
+export async function fetchSystemStatus(force = false): Promise<SystemStatusInfo> {
+  const qs = force ? '?force=1' : '';
+  const res = await fetch(`/api/system/status${qs}`);
+  return handleJson(res);
+}
+
+export async function checkConnectivityRemote(): Promise<ConnectivityInfo> {
+  const res = await fetch('/api/system/check-connectivity', { method: 'POST' });
+  const data = await handleJson<{ connectivity: ConnectivityInfo }>(res);
+  return data.connectivity;
+}
+
+export async function shutdownServerRemote(): Promise<{ ok: boolean; message?: string }> {
+  const res = await fetch('/api/system/shutdown', { method: 'POST' });
+  return handleJson(res);
+}
+
+export async function fetchIngestionPlan(payload: {
+  exchange: ExchangeId;
+  marketType?: MarketType;
+  symbol: string;
+  timeframe: TimeframeId;
+  startTime: number;
+  endTime: number;
+}): Promise<IngestionPlanInfo> {
+  const res = await fetch('/api/ingestion/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await handleJson<{ plan: IngestionPlanInfo }>(res);
+  return data.plan;
+}
+
+export function getDatasetExportUrl(datasetId: string): string {
+  return `/api/datasets/${encodeURIComponent(datasetId)}/export`;
+}
+
+export async function importDatasetPackageRemote(
+  pkg: unknown,
+  mode: 'merge' | 'overwrite' | 'skip' = 'merge'
+): Promise<{
+  ok: boolean;
+  dataset: DatasetWithCompat;
+  importedCandles: number;
+  totalCandles: number;
+  importedDrawings: number;
+  warnings: string[];
+  action: 'created' | 'merged' | 'overwritten' | 'skipped';
+}> {
+  const res = await fetch('/api/datasets/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ package: pkg, mode }),
+  });
+  return handleJson(res);
+}
+
+export function getFullBackupExportUrl(): string {
+  return '/api/backup/export';
+}
+
+export async function listLocalBackupFilesRemote(): Promise<{
+  backupsDir: string;
+  files: LocalBackupFileEntry[];
+}> {
+  const res = await fetch('/api/backup/files');
+  return handleJson(res);
+}
+
+export async function saveLocalBackupRemote(): Promise<{
+  ok: boolean;
+  file: LocalBackupFileEntry;
+  backupsDir: string;
+}> {
+  const res = await fetch('/api/backup/save-local', { method: 'POST' });
+  return handleJson(res);
+}
+
+export async function importFullBackupRemote(
+  payload: { backup?: unknown; fileName?: string },
+  mode: 'merge' | 'replace' = 'merge'
+): Promise<{
+  ok: boolean;
+  dbEpoch: string;
+  mode: 'merge' | 'replace';
+  safetyBackupFile: string | null;
+  restoredDatasets: number;
+  restoredCandles: number;
+  restoredDrawings: number;
+  restoredPresets: number;
+  restoredRuns: number;
+  restoredConfigs: number;
+  warnings: string[];
+}> {
+  const res = await fetch('/api/backup/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, mode }),
+  });
+  return handleJson(res);
+}
+
+

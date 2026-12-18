@@ -9,3 +9,10 @@ data/
 *.log
 .env*
 !.env.example
+Chart View Offline/user-data/*.db
+Chart View Offline/user-data/*.db-wal
+Chart View Offline/user-data/*.db-shm
+Chart View Offline/user-data/runtime.json
+Chart View Offline/user-data/logs/
+Chart View Offline/backups/*.json
+Chart View Offline/runtime/win-x64/node.exe

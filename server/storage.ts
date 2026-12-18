@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import type {
   Candle,
   DatasetMetadata,
@@ -13,27 +15,47 @@ import type {
   WorkspacePersistedState,
 } from '../src/types/strategy';
 import {
+  computeQualitySummary,
+  detectDataGaps,
+  normalizeAndValidateCandles,
+} from '../src/core/timeframes';
+import { mergeFakeBreakoutParams } from '../src/core/strategies/fakeBreakoutStrategy';
+import {
+  DEFAULT_ACCOUNT_CONFIG,
+  mergeTrendStagedParams,
+} from '../src/core/strategies/trendStagedStrategy';
+import {
   StorageError,
+  checkpointDatabase,
   closeDatabase,
+  ensureDir,
   getAppMeta,
+  getBackupsDir,
   getDataDir,
+  getDatabasePath,
   getDb,
   getDbEpoch,
   getMigrationWarnings,
   parseJsonColumn,
+  resolveSafeBackupPath,
   runInTransaction,
   setAppMeta,
+  setBackupsDirForTests,
   setStorageDataDirForTests as setDbDataDirForTests,
 } from './db';
 
 export {
   StorageError,
+  checkpointDatabase,
   closeDatabase,
   getAppMeta,
+  getBackupsDir,
   getDataDir,
+  getDatabasePath,
   getDbEpoch,
   getMigrationWarnings,
   setAppMeta,
+  setBackupsDirForTests,
 };
 
 const MAX_PINNED_RUNS = 100;
@@ -1117,3 +1139,384 @@ export function restoreSnapshotData(payload: {
     restoredConfigs,
   };
 }
+
+export interface DatasetTransferPackage {
+  format: 'chart-view-dataset-v1';
+  exportedAt: number;
+  dataset: DatasetMetadata;
+  candles: Candle[];
+  drawings: DrawingObject[];
+}
+
+export interface FullBackupPackage {
+  format: 'chart-view-backup-v1';
+  schemaVersion: number;
+  exportedAt: number;
+  dbEpoch: string;
+  datasets: DatasetMetadata[];
+  candlesByDataset: Record<string, Candle[]>;
+  drawingsByDataset: Record<string, DrawingObject[]>;
+  presets: StrategyPreset[];
+  pinnedRuns: PinnedStrategyRun[];
+  strategyConfigs: StrategyActiveConfig[];
+  workspaceState: WorkspacePersistedState;
+}
+
+export interface LocalBackupFileEntry {
+  fileName: string;
+  sizeBytes: number;
+  updatedAt: number;
+}
+
+function normalizeStrategyParamsCompat(
+  strategyId: string,
+  rawParams: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  if (strategyId === 'trend_staged_v1') {
+    return mergeTrendStagedParams(rawParams);
+  }
+  if (strategyId === 'fake_breakout_v1') {
+    return mergeFakeBreakoutParams(rawParams);
+  }
+  return { ...(rawParams ?? {}) };
+}
+
+function rebuildDatasetMetadataFromCandles(
+  base: DatasetMetadata,
+  candles: Candle[],
+  invalidDroppedIncrement = 0,
+  duplicatesRemovedIncrement = 0
+): DatasetMetadata {
+  const firstOpen = candles[0]?.openTime ?? base.firstCandleTime ?? base.requestedStartTime;
+  const lastOpen = candles[candles.length - 1]?.openTime ?? base.lastCandleTime ?? base.requestedEndTime;
+  const reqStart = Math.min(base.requestedStartTime ?? firstOpen, firstOpen);
+  const reqEnd = Math.max(base.requestedEndTime ?? lastOpen, lastOpen);
+  const gaps = detectDataGaps(candles, base.baseTimeframe, reqStart, reqEnd);
+  const quality = computeQualitySummary(
+    candles,
+    base.baseTimeframe,
+    gaps,
+    (base.quality?.invalidCandlesDropped ?? 0) + invalidDroppedIncrement,
+    (base.quality?.duplicateCandlesRemoved ?? 0) + duplicatesRemovedIncrement
+  );
+  return {
+    ...normalizeDatasetRecord(base),
+    requestedStartTime: reqStart,
+    requestedEndTime: reqEnd,
+    firstCandleTime: candles.length > 0 ? candles[0].openTime : null,
+    lastCandleTime: candles.length > 0 ? candles[candles.length - 1].openTime : null,
+    candleCount: candles.length,
+    updatedAt: Date.now(),
+    version: (base.version ?? 1) + 1,
+    status: candles.length === 0 ? 'error' : gaps.length > 0 ? 'partial' : 'complete',
+    quality,
+    gaps,
+  };
+}
+
+export function exportDatasetPackage(datasetId: string): DatasetTransferPackage {
+  const dataset = getDataset(datasetId);
+  if (!dataset) {
+    throw new StorageError(`مجموعه داده ${datasetId} یافت نشد`, 'NOT_FOUND');
+  }
+  return {
+    format: 'chart-view-dataset-v1',
+    exportedAt: Date.now(),
+    dataset,
+    candles: loadCandles(datasetId),
+    drawings: getDrawings(datasetId),
+  };
+}
+
+export function importDatasetPackage(
+  rawPkg: unknown,
+  mode: 'merge' | 'overwrite' | 'skip' = 'merge'
+): {
+  dataset: DatasetMetadata;
+  importedCandles: number;
+  totalCandles: number;
+  importedDrawings: number;
+  warnings: string[];
+  action: 'created' | 'merged' | 'overwritten' | 'skipped';
+} {
+  if (!rawPkg || typeof rawPkg !== 'object' || Array.isArray(rawPkg)) {
+    throw new StorageError('ساختار فایل بسته داده نامعتبر است', 'INVALID_PACKAGE');
+  }
+  const pkg = rawPkg as Partial<DatasetTransferPackage>;
+  if (pkg.format !== 'chart-view-dataset-v1' || !pkg.dataset || !pkg.dataset.id) {
+    throw new StorageError(
+      'فرمت بسته داده پشتیبانی نمی‌شود (فایل باید دارای شناسه معتبر chart-view-dataset-v1 باشد)',
+      'INVALID_PACKAGE'
+    );
+  }
+  if (!Array.isArray(pkg.candles)) {
+    throw new StorageError('آرایه کندل‌ها در فایل بسته داده نامعتبر است', 'INVALID_PACKAGE');
+  }
+
+  const incomingDs = normalizeDatasetRecord(pkg.dataset);
+  const existing = getDataset(incomingDs.id);
+  const warnings: string[] = [];
+
+  if (existing && mode === 'skip') {
+    return {
+      dataset: existing,
+      importedCandles: 0,
+      totalCandles: existing.candleCount,
+      importedDrawings: getDrawings(existing.id).length,
+      warnings: ['مجموعه داده قبلاً وجود داشت و بر اساس انتخاب کاربر بدون تغییر باقی ماند.'],
+      action: 'skipped',
+    };
+  }
+
+  if (existing && existing.baseTimeframe !== incomingDs.baseTimeframe && mode === 'merge') {
+    throw new StorageError(
+      `تایم‌فریم پایه فایل (${incomingDs.baseTimeframe}) با مجموعه داده موجود (${existing.baseTimeframe}) یکسان نیست؛ برای جایگزینی کامل حالت overwrite را انتخاب کنید.`,
+      'INVALID_PACKAGE'
+    );
+  }
+
+  const incomingValidated = normalizeAndValidateCandles(pkg.candles, incomingDs.baseTimeframe);
+  if (incomingValidated.invalidDropped > 0) {
+    warnings.push(`${incomingValidated.invalidDropped} کندل نامعتبر حین اعتبارسنجی کنار گذاشته شد.`);
+  }
+
+  const baseCandles = existing && mode === 'merge' ? loadCandles(existing.id) : [];
+  const combinedValidated = normalizeAndValidateCandles(
+    [...baseCandles, ...incomingValidated.candles],
+    incomingDs.baseTimeframe
+  );
+
+  const finalDataset = rebuildDatasetMetadataFromCandles(
+    existing && mode === 'merge' ? existing : incomingDs,
+    combinedValidated.candles,
+    incomingValidated.invalidDropped,
+    combinedValidated.duplicatesRemoved
+  );
+
+  upsertDataset(finalDataset);
+  saveCandles(finalDataset.id, combinedValidated.candles);
+  setAppMeta('simulator_seeded', '1');
+
+  let finalDrawings: DrawingObject[] = [];
+  if (Array.isArray(pkg.drawings)) {
+    const validIncomingDrawings = pkg.drawings.filter((d) => d && typeof d.id === 'string');
+    if (existing && mode === 'merge') {
+      const existingDrawings = getDrawings(existing.id);
+      const map = new Map<string, DrawingObject>();
+      for (const d of existingDrawings) map.set(d.id, d);
+      for (const d of validIncomingDrawings) map.set(d.id, d);
+      finalDrawings = Array.from(map.values());
+    } else {
+      finalDrawings = validIncomingDrawings;
+    }
+    saveDrawings(finalDataset.id, finalDrawings);
+  } else if (existing && mode === 'merge') {
+    finalDrawings = getDrawings(existing.id);
+  }
+
+  return {
+    dataset: finalDataset,
+    importedCandles: incomingValidated.candles.length,
+    totalCandles: combinedValidated.candles.length,
+    importedDrawings: finalDrawings.length,
+    warnings,
+    action: !existing ? 'created' : mode === 'overwrite' ? 'overwritten' : 'merged',
+  };
+}
+
+export function exportFullBackup(): FullBackupPackage {
+  const datasets = listDatasets();
+  const candlesByDataset: Record<string, Candle[]> = {};
+  for (const ds of datasets) {
+    candlesByDataset[ds.id] = loadCandles(ds.id);
+  }
+  const configsMap = listStrategyActiveConfigs();
+  return {
+    format: 'chart-view-backup-v1',
+    schemaVersion: 1,
+    exportedAt: Date.now(),
+    dbEpoch: getDbEpoch(),
+    datasets,
+    candlesByDataset,
+    drawingsByDataset: listAllDrawingsByDataset(),
+    presets: listStrategyPresets(),
+    pinnedRuns: listPinnedStrategyRuns(),
+    strategyConfigs: Object.values(configsMap),
+    workspaceState: getWorkspaceState(),
+  };
+}
+
+export function saveLocalBackupFile(prefix = 'manual_backup'): LocalBackupFileEntry {
+  const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '_') || 'backup';
+  const backup = exportFullBackup();
+  const stamp = new Date(backup.exportedAt).toISOString().replace(/[:.]/g, '-');
+  const fileName = `${safePrefix}_${stamp}.cvbackup.json`;
+  const targetPath = resolveSafeBackupPath(fileName);
+  fs.writeFileSync(targetPath, JSON.stringify(backup, null, 2), 'utf-8');
+  const st = fs.statSync(targetPath);
+  return {
+    fileName,
+    sizeBytes: st.size,
+    updatedAt: st.mtimeMs,
+  };
+}
+
+export function listLocalBackupFiles(): LocalBackupFileEntry[] {
+  const dir = getBackupsDir();
+  ensureDir(dir);
+  const files: LocalBackupFileEntry[] = [];
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.toLowerCase().endsWith('.json')) continue;
+    try {
+      const safePath = resolveSafeBackupPath(name);
+      const st = fs.statSync(safePath);
+      if (st.isFile()) {
+        files.push({
+          fileName: name,
+          sizeBytes: st.size,
+          updatedAt: st.mtimeMs,
+        });
+      }
+    } catch {
+      // Ignore unsafe filenames
+    }
+  }
+  return files.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function readLocalBackupFile(fileName: string): FullBackupPackage {
+  const targetPath = resolveSafeBackupPath(fileName);
+  if (!fs.existsSync(targetPath)) {
+    throw new StorageError(`فایل پشتیبان ${fileName} یافت نشد`, 'NOT_FOUND');
+  }
+  const raw = fs.readFileSync(targetPath, 'utf-8');
+  try {
+    return JSON.parse(raw) as FullBackupPackage;
+  } catch (err) {
+    throw new StorageError('ساختار JSON فایل پشتیبان آسیب دیده یا نامعتبر است', 'INVALID_PACKAGE', err);
+  }
+}
+
+export function importFullBackup(
+  rawBackup: unknown,
+  mode: 'merge' | 'replace' = 'merge'
+): {
+  mode: 'merge' | 'replace';
+  safetyBackupFile: string | null;
+  restoredDatasets: number;
+  restoredCandles: number;
+  restoredDrawings: number;
+  restoredPresets: number;
+  restoredRuns: number;
+  restoredConfigs: number;
+  warnings: string[];
+} {
+  if (!rawBackup || typeof rawBackup !== 'object' || Array.isArray(rawBackup)) {
+    throw new StorageError('فایل پشتیبان ساختار معتبر ندارد', 'INVALID_PACKAGE');
+  }
+  const bkp = rawBackup as Partial<FullBackupPackage>;
+  if (bkp.format !== 'chart-view-backup-v1' || !Array.isArray(bkp.datasets)) {
+    throw new StorageError(
+      'فرمت فایل پشتیبان نامعتبر است (نیازمند chart-view-backup-v1)',
+      'INVALID_PACKAGE'
+    );
+  }
+
+  let safetyBackupFile: string | null = null;
+  if (mode === 'replace') {
+    const entry = saveLocalBackupFile('pre_restore_safety');
+    safetyBackupFile = entry.fileName;
+
+    runInTransaction((db) => {
+      db.prepare('DELETE FROM drawings').run();
+      db.prepare('DELETE FROM candles').run();
+      db.prepare('DELETE FROM ingestion_jobs').run();
+      db.prepare('DELETE FROM datasets').run();
+      db.prepare('DELETE FROM strategy_presets').run();
+      db.prepare('DELETE FROM pinned_runs').run();
+      db.prepare('DELETE FROM strategy_configs').run();
+      db.prepare('DELETE FROM workspace_state').run();
+    });
+    candlesCache.clear();
+  }
+
+  const normalizedPresets: StrategyPreset[] = (Array.isArray(bkp.presets) ? bkp.presets : [])
+    .filter((p) => p && p.id && p.strategyId)
+    .map((p) => ({
+      ...p,
+      params: normalizeStrategyParamsCompat(p.strategyId, p.params),
+      account: { ...DEFAULT_ACCOUNT_CONFIG, ...(p.account ?? {}) },
+    }));
+
+  const normalizedConfigs: StrategyActiveConfig[] = (
+    Array.isArray(bkp.strategyConfigs) ? bkp.strategyConfigs : []
+  )
+    .filter((c) => c && c.strategyId)
+    .map((c) => ({
+      ...c,
+      params: normalizeStrategyParamsCompat(c.strategyId, c.params),
+      account: { ...DEFAULT_ACCOUNT_CONFIG, ...(c.account ?? {}) },
+    }));
+
+  const warnings: string[] = [];
+  const candlesMap = bkp.candlesByDataset && typeof bkp.candlesByDataset === 'object'
+    ? bkp.candlesByDataset
+    : {};
+
+  let restoredCandles = 0;
+  const processedDatasets: DatasetMetadata[] = [];
+
+  for (const rawDs of bkp.datasets) {
+    if (!rawDs || !rawDs.id) continue;
+    const incomingDs = normalizeDatasetRecord(rawDs);
+    const rawCandles = Array.isArray(candlesMap[incomingDs.id]) ? candlesMap[incomingDs.id] : [];
+    const validatedIncoming = normalizeAndValidateCandles(rawCandles, incomingDs.baseTimeframe);
+    if (validatedIncoming.invalidDropped > 0) {
+      warnings.push(`در ${incomingDs.symbol} تعداد ${validatedIncoming.invalidDropped} کندل نامعتبر حذف شد.`);
+    }
+    const existingDs = mode === 'merge' ? getDataset(incomingDs.id) : undefined;
+    const mergedCandles = existingDs
+      ? normalizeAndValidateCandles(
+          [...loadCandles(existingDs.id), ...validatedIncoming.candles],
+          incomingDs.baseTimeframe
+        ).candles
+      : validatedIncoming.candles;
+
+    const finalDs = rebuildDatasetMetadataFromCandles(
+      existingDs ?? incomingDs,
+      mergedCandles,
+      validatedIncoming.invalidDropped,
+      validatedIncoming.duplicatesRemoved
+    );
+    processedDatasets.push(finalDs);
+    upsertDataset(finalDs);
+    saveCandles(finalDs.id, mergedCandles);
+    restoredCandles += mergedCandles.length;
+  }
+
+  const metaSummary = restoreSnapshotData({
+    datasets: processedDatasets,
+    drawingsByDataset: bkp.drawingsByDataset,
+    presets: normalizedPresets,
+    pinnedRuns: Array.isArray(bkp.pinnedRuns) ? bkp.pinnedRuns : [],
+    strategyConfigs: normalizedConfigs,
+    workspaceState: bkp.workspaceState,
+  });
+
+  if (processedDatasets.length > 0) {
+    setAppMeta('simulator_seeded', '1');
+  }
+
+  return {
+    mode,
+    safetyBackupFile,
+    restoredDatasets: processedDatasets.length,
+    restoredCandles,
+    restoredDrawings: metaSummary.restoredDrawings,
+    restoredPresets: metaSummary.restoredPresets,
+    restoredRuns: metaSummary.restoredRuns,
+    restoredConfigs: metaSummary.restoredConfigs,
+    warnings,
+  };
+}
+

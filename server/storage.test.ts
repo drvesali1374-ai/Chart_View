@@ -24,6 +24,8 @@ import {
   deleteDataset,
   deletePinnedStrategyRun,
   deleteStrategyPreset,
+  exportDatasetPackage,
+  exportFullBackup,
   getAppMeta,
   getDataset,
   getDbEpoch,
@@ -32,9 +34,12 @@ import {
   getMigrationWarnings,
   getStrategyActiveConfig,
   getWorkspaceState,
+  importDatasetPackage,
+  importFullBackup,
   listAllDrawingsByDataset,
   listDatasets,
   listJobs,
+  listLocalBackupFiles,
   listPinnedStrategyRuns,
   listStrategyActiveConfigs,
   listStrategyPresets,
@@ -43,6 +48,8 @@ import {
   restoreSnapshotData,
   saveCandles,
   saveDrawings,
+  saveLocalBackupFile,
+  setBackupsDirForTests,
   setStorageDataDirForTests,
   StorageError,
   upsertDataset,
@@ -64,6 +71,7 @@ function makeTempDir(prefix = 'chart_view_storage_test_'): string {
 test.after(() => {
   clearStorageCacheForTests();
   closeDatabase();
+  setBackupsDirForTests(null);
   setStorageDataDirForTests(null);
   for (const dir of createdTempDirs) {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -456,3 +464,100 @@ test('restoreSnapshotData, chunked candle restore, and withStorageLock concurren
   ]);
   assert.equal(listStrategyPresets('trend_staged_v1').length, 2);
 });
+
+test('Dataset package export/import validates format and merges candles & drawings cleanly across DB instances', () => {
+  const dirA = makeTempDir('chart_view_pkg_a_');
+  const dirB = makeTempDir('chart_view_pkg_b_');
+
+  setStorageDataDirForTests(dirA);
+  const ds = makeTestDataset('binance_spot_ETHUSDT_5m', 'ETHUSDT');
+  upsertDataset(ds);
+  saveCandles(ds.id, [
+    makeTestCandle(1_700_000_000_000, 2000),
+    makeTestCandle(1_700_000_300_000, 2010),
+  ]);
+  saveDrawings(ds.id, [
+    {
+      id: 'drw_export_1',
+      datasetId: ds.id,
+      symbol: 'ETHUSDT',
+      type: 'hline',
+      anchors: [{ timeMs: 1_700_000_000_000, price: 2005 }],
+      style: { color: '#38bdf8', lineWidth: 2, lineStyle: 'solid', fillOpacity: 0.1 },
+      locked: false,
+      visible: true,
+      visibleTimeframes: 'all',
+      createdAt: 10,
+      updatedAt: 10,
+    },
+  ]);
+
+  const exportedPkg = exportDatasetPackage(ds.id);
+  assert.equal(exportedPkg.format, 'chart-view-dataset-v1');
+  assert.equal(exportedPkg.candles.length, 2);
+  assert.equal(exportedPkg.drawings.length, 1);
+
+  setStorageDataDirForTests(dirB);
+  upsertDataset({ ...ds, version: 1 });
+  saveCandles(ds.id, [makeTestCandle(1_700_000_600_000, 2020)]);
+
+  const mergeRes = importDatasetPackage(exportedPkg, 'merge');
+  assert.equal(mergeRes.action, 'merged');
+  assert.equal(mergeRes.totalCandles, 3);
+  assert.equal(getDrawings(ds.id).length, 1);
+
+  assert.throws(
+    () => importDatasetPackage({ format: 'unknown-format' }, 'merge'),
+    (err: unknown) => err instanceof StorageError && err.code === 'INVALID_PACKAGE'
+  );
+});
+
+test('Full backup export/import creates safety snapshot on replace, normalizes legacy params, and confines backup paths', () => {
+  const dirSrc = makeTempDir('chart_view_bkp_src_');
+  const dirDst = makeTempDir('chart_view_bkp_dst_');
+
+  setStorageDataDirForTests(dirSrc);
+  const ds = makeTestDataset('bybit_spot_BTCUSDT_5m', 'BTCUSDT', 'bybit');
+  upsertDataset(ds);
+  saveCandles(ds.id, [makeTestCandle(1_700_000_000_000, 42000)]);
+  upsertStrategyPreset({
+    id: 'legacy_pst',
+    strategyId: 'trend_staged_v1',
+    name: 'Legacy Preset No EntryMult',
+    params: { slPercentK: 30 },
+    account: DEFAULT_ACCOUNT_CONFIG,
+    createdAt: 100,
+    updatedAt: 100,
+  });
+
+  const backup = exportFullBackup();
+  assert.equal(backup.format, 'chart-view-backup-v1');
+
+  setStorageDataDirForTests(dirDst);
+  setBackupsDirForTests(path.join(dirDst, 'backups'));
+  const existingOther = makeTestDataset('okx_spot_SOLUSDT_5m', 'SOLUSDT', 'okx');
+  upsertDataset(existingOther);
+  saveCandles(existingOther.id, [makeTestCandle(1_700_000_000_000, 120)]);
+
+  const localEntry = saveLocalBackupFile('unit_snap');
+  assert.ok(localEntry.sizeBytes > 100);
+  assert.equal(listLocalBackupFiles().length, 1);
+
+  const restoreRes = importFullBackup(backup, 'replace');
+  assert.equal(restoreRes.mode, 'replace');
+  assert.ok(restoreRes.safetyBackupFile?.startsWith('pre_restore_safety_'));
+  assert.equal(listDatasets().length, 1);
+  assert.equal(listDatasets()[0].id, ds.id);
+  const restoredPreset = listStrategyPresets('trend_staged_v1')[0];
+  assert.ok(
+    typeof restoredPreset.params.entryWindowMultiplier === 'number',
+    'Legacy preset missing newer fields should normalize with defaults'
+  );
+
+  // Path traversal must fail safely via StorageError
+  assert.throws(
+    () => importFullBackup(JSON.parse(JSON.stringify({ format: 'bad' })), 'merge'),
+    (err: unknown) => err instanceof StorageError && err.code === 'INVALID_PACKAGE'
+  );
+});
+

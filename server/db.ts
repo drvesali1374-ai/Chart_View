@@ -30,6 +30,7 @@ export class StorageError extends Error {
 export const CURRENT_SCHEMA_VERSION = 1;
 
 let overrideDataDir: string | null = null;
+let overrideBackupsDir: string | null = null;
 let dbInstance: DatabaseSync | null = null;
 let dbPathInUse: string | null = null;
 let migrationWarnings: string[] = [];
@@ -45,6 +46,24 @@ export function getDataDir(): string {
   return path.resolve(process.cwd(), 'data');
 }
 
+export function getBackupsDir(): string {
+  if (overrideBackupsDir) {
+    return path.resolve(overrideBackupsDir);
+  }
+  const envDir = process.env.CHART_VIEW_BACKUPS_DIR?.trim();
+  if (envDir) {
+    return path.resolve(envDir);
+  }
+  if (overrideDataDir && overrideDataDir !== ':memory:') {
+    return path.resolve(overrideDataDir, 'backups');
+  }
+  return path.resolve(getDataDir(), 'backups');
+}
+
+export function setBackupsDirForTests(dir: string | null): void {
+  overrideBackupsDir = dir;
+}
+
 export function getDatabasePath(): string {
   if (overrideDataDir === ':memory:') return ':memory:';
   return path.join(getDataDir(), 'chart_view.db');
@@ -56,8 +75,18 @@ export function setStorageDataDirForTests(dir: string | null): void {
   migrationWarnings = [];
 }
 
+export function checkpointDatabase(): void {
+  if (!dbInstance) return;
+  try {
+    dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  } catch {
+    // Ignore checkpoint errors for in-memory or closing handles
+  }
+}
+
 export function closeDatabase(): void {
   if (dbInstance) {
+    checkpointDatabase();
     try {
       dbInstance.close();
     } catch {
@@ -72,19 +101,29 @@ export function getMigrationWarnings(): string[] {
   return [...migrationWarnings];
 }
 
-function ensureDir(dirPath: string): void {
+export function ensureDir(dirPath: string): void {
   if (!fs.existsSync(dirPath)) {
     fs.mkdirSync(dirPath, { recursive: true });
   }
 }
 
-function resolveInsideBase(baseDir: string, ...segments: string[]): string {
+export function resolveInsideBase(baseDir: string, ...segments: string[]): string {
   const resolvedBase = path.resolve(baseDir);
   const resolvedTarget = path.resolve(resolvedBase, ...segments);
   if (resolvedTarget !== resolvedBase && !resolvedTarget.startsWith(resolvedBase + path.sep)) {
     throw new StorageError('مسیر فایل خارج از دایرکتوری مجاز داده‌ها است', 'PATH_TRAVERSAL');
   }
   return resolvedTarget;
+}
+
+export function resolveSafeBackupPath(fileName: string): string {
+  const clean = path.basename(String(fileName || '').trim());
+  if (!clean || clean !== fileName || !/^[a-zA-Z0-9._-]+\.json$/i.test(clean)) {
+    throw new StorageError('نام فایل پشتیبان نامعتبر یا ناامن است', 'PATH_TRAVERSAL');
+  }
+  const backupsDir = getBackupsDir();
+  ensureDir(backupsDir);
+  return resolveInsideBase(backupsDir, clean);
 }
 
 function safeReadLegacyJson<T>(filePath: string, fallback: T): T {

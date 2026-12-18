@@ -14,6 +14,7 @@ import {
   Search,
   Square,
   Trash2,
+  WifiOff,
 } from 'lucide-react';
 import type {
   Candle,
@@ -29,15 +30,20 @@ import {
   cancelJob,
   deleteDatasetById,
   fetchDatasetCandles,
+  fetchIngestionPlan,
   fillDatasetGaps,
+  getDatasetExportUrl,
   pauseJob,
   resumeJob,
   startIngestionJob,
   type DatasetWithCompat,
   type ExchangeInfo,
+  type IngestionPlanInfo,
+  type SystemStatusInfo,
 } from '../services/api';
 
 import type { WorkspacePersistedState } from '../types/strategy';
+import { OfflineBackupPanel } from './OfflineBackupPanel';
 
 interface DataManagerViewProps {
   exchanges: ExchangeInfo[];
@@ -50,6 +56,9 @@ interface DataManagerViewProps {
   initialDataState?: WorkspacePersistedState['dataManager'];
   onDataStateChange?: (patch: NonNullable<WorkspacePersistedState['dataManager']>) => void;
   onDatasetDeleted?: (datasetId: string) => void;
+  systemStatus?: SystemStatusInfo | null;
+  onRefreshConnectivity?: () => Promise<void>;
+  onBackupOrImportCompleted?: () => Promise<void>;
 }
 
 const PRESET_RANGES = [
@@ -80,6 +89,9 @@ export function DataManagerView({
   initialDataState,
   onDataStateChange,
   onDatasetDeleted,
+  systemStatus = null,
+  onRefreshConnectivity,
+  onBackupOrImportCompleted,
 }: DataManagerViewProps) {
   // Ingestion form state
   const [exchange, setExchange] = useState<ExchangeId>(
@@ -120,6 +132,7 @@ export function DataManagerView({
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [ingestionPlan, setIngestionPlan] = useState<IngestionPlanInfo | null>(null);
 
   const pageSize = 25;
 
@@ -219,6 +232,37 @@ export function DataManagerView({
     const batches = Math.max(1, Math.ceil(bars / limit));
     return { startMs: s, endMs: e, estimatedBars: bars, estimatedBatches: batches };
   }, [rangePreset, customStart, customEnd, timeframe, currentExchange]);
+
+  // Compute incremental missing-range plan & local smaller-TF reuse suggestion
+  useEffect(() => {
+    const cleanSym = symbol.trim();
+    if (!cleanSym || endMs <= startMs) {
+      setIngestionPlan(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetchIngestionPlan({
+        exchange,
+        marketType,
+        symbol: cleanSym,
+        timeframe,
+        startTime: startMs,
+        endTime: endMs,
+      })
+        .then((plan) => {
+          if (!cancelled) setIngestionPlan(plan);
+        })
+        .catch(() => {
+          if (!cancelled) setIngestionPlan(null);
+        });
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [exchange, marketType, symbol, timeframe, startMs, endMs, datasets.length]);
 
   // Fetch paginated candles for selected dataset
   useEffect(() => {
@@ -512,6 +556,66 @@ export function DataManagerView({
                 </span>
               </div>
 
+              {ingestionPlan && (
+                <div className="rounded-lg border border-slate-800 bg-[#0b0f17] p-3 space-y-2 text-xs">
+                  {ingestionPlan.reusedBarsCount > 0 || ingestionPlan.missingBarsCount === 0 ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-300">بهینه‌سازی دریافت افزایشی:</span>
+                      <span className="font-mono-tabular text-emerald-300">
+                        {ingestionPlan.reusedBarsCount.toLocaleString('en-US')} کندل ذخیره موجود ·{' '}
+                        {ingestionPlan.missingBarsCount === 0
+                          ? '۰ درخواست جدید'
+                          : `${ingestionPlan.estimatedRequests} درخواست باقی‌مانده`}
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {ingestionPlan.compatibleLocalBaseDataset && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-sky-200 bg-sky-500/10 border border-sky-500/25 rounded px-2.5 py-2">
+                      <span>{ingestionPlan.compatibleLocalBaseDataset.note}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenInChart(ingestionPlan.compatibleLocalBaseDataset!.datasetId)
+                        }
+                        className="px-2 py-0.5 rounded bg-sky-500/25 hover:bg-sky-500/35 text-sky-100 font-medium cursor-pointer"
+                      >
+                        باز کردن در نمودار
+                      </button>
+                    </div>
+                  )}
+
+                  {ingestionPlan.alternativeSources.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] text-slate-400">
+                        سایر منابع سازگار (در صورت محدودیت یا نیاز به سرعت بالاتر):
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ingestionPlan.alternativeSources.map((alt) => (
+                          <button
+                            key={alt.exchangeId}
+                            type="button"
+                            onClick={() => handleExchangeChange(alt.exchangeId)}
+                            className="px-2 py-1 rounded border border-slate-700 bg-slate-900 hover:border-sky-500/50 text-[11px] text-slate-200 cursor-pointer"
+                          >
+                            {alt.exchangeName} ({alt.normalizedSymbol})
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {systemStatus && !systemStatus.connectivity.online && exchange !== 'simulator' && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                  <WifiOff className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    دسترسی اینترنت برقرار نیست. داده‌های ذخیره شده قبلی و شبیه‌ساز محلی بدون نیاز به اینترنت کار می‌کنند، اما دریافت جدید از صرافی نیازمند اتصال اینترنت است.
+                  </span>
+                </div>
+              )}
+
               {formError && (
                 <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
                   {formError}
@@ -703,13 +807,13 @@ export function DataManagerView({
               <div className="overflow-x-auto">
                 <table className="w-full text-right border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-800 text-xs text-slate-400">
-                      <th className="py-2.5 px-3 font-medium">نماد و صرافی</th>
-                      <th className="py-2.5 px-3 font-medium">تایم‌فریم پایه</th>
-                      <th className="py-2.5 px-3 font-medium">تعداد کندل</th>
-                      <th className="py-2.5 px-3 font-medium">پوشش و سلامت</th>
-                      <th className="py-2.5 px-3 font-medium">بازه زمانی موجود</th>
-                      <th className="py-2.5 px-3 font-medium text-left">عملیات</th>
+                    <tr className="border-b border-slate-800 text-[11px] text-slate-400">
+                      <th className="py-2.5 px-2 font-medium">نماد و صرافی</th>
+                      <th className="py-2.5 px-2 font-medium">تایم‌فریم</th>
+                      <th className="py-2.5 px-2 font-medium">کندل‌ها</th>
+                      <th className="py-2.5 px-2 font-medium">پوشش و سلامت</th>
+                      <th className="py-2.5 px-2 font-medium">بازه زمانی موجود</th>
+                      <th className="py-2.5 px-2 font-medium text-left">عملیات</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70 text-xs">
@@ -725,8 +829,8 @@ export function DataManagerView({
                             isSelected ? 'bg-sky-500/10' : 'hover:bg-slate-800/40'
                           }`}
                         >
-                          <td className="py-3 px-3 whitespace-nowrap">
-                            <div className="flex items-center gap-2">
+                          <td className="py-2.5 px-2 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
                               <span dir="ltr" className="font-mono-tabular font-semibold text-slate-100">
                                 {ds.symbol}
                               </span>
@@ -737,16 +841,16 @@ export function DataManagerView({
                               <span className="text-slate-400">{ds.exchange}</span>
                             </div>
                           </td>
-                          <td className="py-3 px-3 whitespace-nowrap">
+                          <td className="py-2.5 px-2 whitespace-nowrap">
                             <span dir="ltr" className="font-mono-tabular text-sky-300">
                               {ds.baseTimeframe}
                             </span>
                           </td>
-                          <td className="py-3 px-3 whitespace-nowrap font-mono-tabular text-slate-200">
+                          <td className="py-2.5 px-2 whitespace-nowrap font-mono-tabular text-slate-200">
                             {ds.candleCount.toLocaleString('en-US')}
                           </td>
-                          <td className="py-3 px-3 whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
+                          <td className="py-2.5 px-2 whitespace-nowrap">
+                            <div className="flex items-center gap-1">
                               {hasGaps ? (
                                 <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
                               ) : (
@@ -760,27 +864,39 @@ export function DataManagerView({
                               )}
                             </div>
                           </td>
-                          <td className="py-3 px-3 whitespace-nowrap font-mono-tabular text-slate-400" dir="ltr">
-                            {ds.firstCandleTime
-                              ? `${formatTimestamp(ds.firstCandleTime, displayTz)} → ${formatTimestamp(
-                                  ds.lastCandleTime ?? ds.firstCandleTime,
-                                  displayTz
-                                )}`
-                              : '—'}
+                          <td className="py-2.5 px-2 font-mono-tabular text-[11px] text-slate-400 leading-tight" dir="ltr">
+                            {ds.firstCandleTime ? (
+                              <div className="whitespace-nowrap">
+                                <div>{formatTimestamp(ds.firstCandleTime, displayTz)} →</div>
+                                <div>{formatTimestamp(ds.lastCandleTime ?? ds.firstCandleTime, displayTz)}</div>
+                              </div>
+                            ) : (
+                              '—'
+                            )}
                           </td>
                           <td
-                            className="py-3 px-3 whitespace-nowrap text-left"
+                            className="py-2.5 px-2 whitespace-nowrap text-left"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => onOpenInChart(ds.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 font-medium cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 font-medium cursor-pointer"
                               >
                                 <LineChart className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>نمایش در نمودار</span>
+                                <span>نمودار</span>
                               </button>
+
+                              <a
+                                href={getDatasetExportUrl(ds.id)}
+                                download
+                                title="خروجی بسته داده (.cvdata.json)"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-[#0b0f17] hover:bg-slate-800 text-slate-300 text-xs"
+                              >
+                                <Download className="w-3 h-3" aria-hidden="true" />
+                                <span>خروجی</span>
+                              </a>
 
                               {confirmDeleteId === ds.id ? (
                                 <button
@@ -849,6 +965,15 @@ export function DataManagerView({
                     <option value="Asia/Tehran">تهران (IRST)</option>
                     <option value="Local">محلی مرورگر</option>
                   </select>
+
+                  <a
+                    href={getDatasetExportUrl(selectedDataset.id)}
+                    download
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-[#0b0f17] hover:bg-slate-800 text-xs text-slate-200"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>خروجی (.cvdata.json)</span>
+                  </a>
 
                   <button
                     type="button"
@@ -1099,6 +1224,20 @@ export function DataManagerView({
             </section>
           )}
         </main>
+
+        <OfflineBackupPanel
+          systemStatus={systemStatus}
+          onRefreshConnectivity={async () => {
+            if (onRefreshConnectivity) await onRefreshConnectivity();
+          }}
+          onBackupOrImportCompleted={async () => {
+            if (onBackupOrImportCompleted) {
+              await onBackupOrImportCompleted();
+            } else {
+              await onRefreshAll();
+            }
+          }}
+        />
       </div>
     </div>
   );

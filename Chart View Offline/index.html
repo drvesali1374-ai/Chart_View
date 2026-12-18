@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fa" dir="rtl" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chart View Offline — ورود به نسخه مستقل</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #0b0f17;
+        color: #f1f5f9;
+        font-family: Tahoma, Arial, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 680px;
+        background: #111827;
+        border: 1px solid #1e293b;
+        border-radius: 16px;
+        padding: 28px;
+        line-height: 1.85;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        color: #38bdf8;
+      }
+      .sub {
+        color: #94a3b8;
+        font-size: 13px;
+        margin: 0 0 18px;
+      }
+      .status {
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: #0b0f17;
+        border: 1px solid #1e293b;
+        font-size: 13px;
+        margin-bottom: 18px;
+        color: #cbd5e1;
+      }
+      .box {
+        background: #0b0f17;
+        border: 1px solid #1e293b;
+        border-radius: 10px;
+        padding: 14px 16px;
+        margin-bottom: 14px;
+        font-size: 13px;
+      }
+      code {
+        direction: ltr;
+        display: inline-block;
+        background: #1e293b;
+        color: #7dd3fc;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-family: monospace;
+      }
+      button {
+        background: #38bdf8;
+        color: #09111f;
+        border: none;
+        border-radius: 8px;
+        padding: 10px 18px;
+        font-size: 13px;
+        font-weight: bold;
+        cursor: pointer;
+      }
+      button:hover { background: #7dd3fc; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Chart View Offline</h1>
+      <p class="sub">نسخه مستقل و آفلاین پلتفرم تحلیل بازار، کندل‌شناسی و بک‌تست استراتژی</p>
+
+      <div id="status" class="status">در حال جستجوی سرور محلی Chart View Offline روی این سیستم...</div>
+
+      <div class="box">
+        <strong>راه‌اندازی یک‌کلیک در ویندوز:</strong><br />
+        روی فایل <code>Start Chart View Offline.bat</code> در همین پوشه دوبار کلیک کنید تا برنامه به‌صورت خودکار اجرا و در مرورگر باز شود. برای بستن امن از <code>Stop Chart View Offline.bat</code> یا دکمه «بستن امن سرور محلی» داخل برنامه استفاده کنید.
+      </div>
+
+      <div class="box">
+        <strong>راه‌اندازی در لینوکس یا مک:</strong><br />
+        دستور <code>./start-offline.sh</code> را اجرا کنید و برای توقف از <code>./stop-offline.sh</code> استفاده نمایید.
+      </div>
+
+      <button id="retry-btn" type="button">تلاش مجدد برای اتصال به سرور محلی</button>
+    </main>
+
+    <script>
+      const statusEl = document.getElementById('status');
+      const retryBtn = document.getElementById('retry-btn');
+
+      async function detectRunningServer() {
+        statusEl.textContent = 'در حال بررسی پورت‌های محلی (3131 تا 3150)...';
+        for (let port = 3131; port <= 3150; port++) {
+          const url = 'http://127.0.0.1:' + port + '/api/health';
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 350);
+            const res = await fetch(url, { signal: ctrl.signal });
+            clearTimeout(t);
+            if (res.ok) {
+              const data = await res.json();
+              if (data && data.ok) {
+                statusEl.textContent = 'سرور محلی یافت شد (' + port + ') — در حال انتقال به برنامه...';
+                window.location.href = 'http://127.0.0.1:' + port + '/';
+                return;
+              }
+            }
+          } catch {}
+        }
+        statusEl.textContent = 'سرور محلی هنوز اجرا نشده است. لطفاً فایل Start Chart View Offline.bat (ویندوز) یا start-offline.sh (لینوکس/مک) را اجرا کنید.';
+      }
+
+      retryBtn.addEventListener('click', detectRunningServer);
+      detectRunningServer();
+    </script>
+  </body>
+</html>

@@ -13,11 +13,15 @@ import {
   diffInTimeframeBars,
   getBucketBounds,
   getTimeframeMs,
+  isTimeframeCompatible,
   normalizeAndValidateCandles,
 } from '../src/core/timeframes';
 import {
   fetchBatchWithRetry,
+  findCompatibleAlternativeExchanges,
   getExchangeAdapter,
+  isNetworkOfflineError,
+  type AlternativeSourceSuggestion,
   type ExchangeAdapter,
 } from './exchanges';
 import {
@@ -25,6 +29,7 @@ import {
   getDataset,
   getJob,
   hasAnyPersistentMarketData,
+  listDatasets,
   listJobs,
   loadCandles,
   saveCandles,
@@ -309,6 +314,174 @@ export interface RunJobOptions {
   rateLimitOverrideMs?: number;
 }
 
+export interface MissingIngestionRange {
+  startTime: number;
+  endTime: number;
+}
+
+export function computeMissingIngestionRanges(
+  existingCandles: Candle[],
+  timeframe: TimeframeId,
+  requestedStart: number,
+  requestedEnd: number
+): {
+  missingRanges: MissingIngestionRange[];
+  reusedBarsCount: number;
+  missingBarsCount: number;
+} {
+  const startAligned = getBucketBounds(requestedStart, timeframe).bucketStart;
+  const endAligned = getBucketBounds(requestedEnd, timeframe).bucketStart;
+  if (endAligned < startAligned) {
+    return { missingRanges: [], reusedBarsCount: 0, missingBarsCount: 0 };
+  }
+
+  const inRange = existingCandles
+    .filter((c) => c.openTime >= startAligned && c.openTime <= endAligned && c.status !== 'forming')
+    .sort((a, b) => a.openTime - b.openTime);
+
+  const totalRequestedBars = Math.max(
+    1,
+    Math.floor(diffInTimeframeBars(startAligned, endAligned, timeframe)) + 1
+  );
+
+  if (inRange.length === 0) {
+    return {
+      missingRanges: [{ startTime: startAligned, endTime: endAligned }],
+      reusedBarsCount: 0,
+      missingBarsCount: totalRequestedBars,
+    };
+  }
+
+  const missingRanges: MissingIngestionRange[] = [];
+
+  // Head uncovered span
+  if (inRange[0].openTime > startAligned) {
+    const headEnd = Math.max(startAligned, addTimeframeStep(inRange[0].openTime, timeframe, -1));
+    if (headEnd >= startAligned) {
+      missingRanges.push({ startTime: startAligned, endTime: headEnd });
+    }
+  }
+
+  // Internal gaps between contiguous stored candles
+  for (let i = 1; i < inRange.length; i++) {
+    const prevExpectedNext = addTimeframeStep(inRange[i - 1].openTime, timeframe, 1);
+    const currOpen = inRange[i].openTime;
+    if (currOpen > prevExpectedNext) {
+      const gapEnd = addTimeframeStep(currOpen, timeframe, -1);
+      if (gapEnd >= prevExpectedNext) {
+        missingRanges.push({ startTime: prevExpectedNext, endTime: gapEnd });
+      }
+    }
+  }
+
+  // Tail uncovered span (always re-fetch last forming/newest border if endAligned reaches beyond last complete candle)
+  const tailStart = addTimeframeStep(inRange[inRange.length - 1].openTime, timeframe, 1);
+  if (tailStart <= endAligned) {
+    missingRanges.push({ startTime: tailStart, endTime: endAligned });
+  }
+
+  let missingBarsCount = 0;
+  for (const r of missingRanges) {
+    missingBarsCount += Math.max(
+      1,
+      Math.floor(diffInTimeframeBars(r.startTime, r.endTime, timeframe)) + 1
+    );
+  }
+
+  return {
+    missingRanges,
+    reusedBarsCount: inRange.length,
+    missingBarsCount,
+  };
+}
+
+export interface IngestionPlanSummary {
+  datasetId: string;
+  reusedBarsCount: number;
+  missingBarsCount: number;
+  estimatedRequests: number;
+  missingRanges: MissingIngestionRange[];
+  compatibleLocalBaseDataset: {
+    datasetId: string;
+    symbol: string;
+    baseTimeframe: TimeframeId;
+    candleCount: number;
+    note: string;
+  } | null;
+  alternativeSources: AlternativeSourceSuggestion[];
+}
+
+export function inspectIngestionPlan(params: {
+  exchange: ExchangeId;
+  marketType?: MarketType;
+  symbol: string;
+  timeframe: TimeframeId;
+  startTime: number;
+  endTime: number;
+}): IngestionPlanSummary {
+  const adapter = resolveAdapter(params.exchange);
+  const marketType = params.marketType ?? 'spot';
+  const normalizedSymbol = adapter.normalizeSymbol(params.symbol, marketType);
+  const datasetId = makeDatasetId(params.exchange, normalizedSymbol, params.timeframe, marketType);
+  const existing = getDataset(datasetId);
+  const existingCandles = existing ? loadCandles(datasetId) : [];
+
+  const diff = computeMissingIngestionRanges(
+    existingCandles,
+    params.timeframe,
+    params.startTime,
+    params.endTime
+  );
+
+  // Suggest deriving larger timeframe locally ONLY from an already-saved smaller baseTimeframe
+  let compatibleLocalBaseDataset: IngestionPlanSummary['compatibleLocalBaseDataset'] = null;
+  const cleanUpper = params.symbol.trim().toUpperCase().replace(/[-/_\s]/g, '');
+  for (const ds of listDatasets()) {
+    if (ds.id === datasetId || ds.candleCount <= 0) continue;
+    if ((ds.marketType ?? 'spot') !== marketType) continue;
+    const dsSymClean = ds.symbol.trim().toUpperCase().replace(/[-/_\s]/g, '');
+    if (dsSymClean !== cleanUpper) continue;
+    if (ds.baseTimeframe !== params.timeframe && isTimeframeCompatible(ds.baseTimeframe, params.timeframe)) {
+      compatibleLocalBaseDataset = {
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        baseTimeframe: ds.baseTimeframe,
+        candleCount: ds.candleCount,
+        note: `مجموعه داده پایه ${ds.baseTimeframe} برای ${ds.symbol} با ${ds.candleCount.toLocaleString()} کندل از قبل ذخیره شده است و تایم‌فریم ${params.timeframe} بدون دانلود مجدد قابل ساخت است.`,
+      };
+      break;
+    }
+  }
+
+  return {
+    datasetId,
+    reusedBarsCount: diff.reusedBarsCount,
+    missingBarsCount: diff.missingBarsCount,
+    estimatedRequests:
+      diff.missingBarsCount > 0 ? Math.max(1, Math.ceil(diff.missingBarsCount / adapter.maxBatchSize)) : 0,
+    missingRanges: diff.missingRanges,
+    compatibleLocalBaseDataset,
+    alternativeSources: findCompatibleAlternativeExchanges(
+      params.exchange,
+      marketType,
+      params.symbol,
+      params.timeframe
+    ),
+  };
+}
+
+export async function pauseActiveJobsForShutdown(timeoutMs = 3000): Promise<void> {
+  const runningIds = Array.from(activeRunners.keys());
+  for (const id of runningIds) {
+    const signal = activeRunners.get(id);
+    if (signal) signal.pauseRequested = true;
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (activeRunners.size > 0 && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 40));
+  }
+}
+
 export async function runJobLoop(jobId: string, options: RunJobOptions = {}): Promise<void> {
   if (activeRunners.has(jobId)) return;
 
@@ -345,12 +518,54 @@ export async function runJobLoop(jobId: string, options: RunJobOptions = {}): Pr
     let dataset = getDataset(job.datasetId);
     if (!dataset) return;
 
-    let currentStart = job.cursorTime;
-    const finalEnd = job.requestedEndTime;
+    // Incremental missing-range planning: skip intervals already persisted in SQLite!
+    const effectiveStart = Math.max(job.requestedStartTime, job.cursorTime);
+    const effectiveEnd = job.requestedEndTime;
+    const plan = computeMissingIngestionRanges(
+      existingCandles,
+      job.timeframe,
+      effectiveStart,
+      effectiveEnd
+    );
+
+    if (plan.reusedBarsCount > 0) {
+      appendJobLog(
+        job,
+        'info',
+        `بازاستفاده هوشمند از ${plan.reusedBarsCount.toLocaleString()} کندل ذخیره‌شده؛ ${
+          plan.missingRanges.length === 0
+            ? 'کل بازه از قبل کامل است.'
+            : `${plan.missingBarsCount.toLocaleString()} کندل باقی‌مانده در ${plan.missingRanges.length} بازه دریافت می‌شود.`
+        }`
+      );
+      upsertJob(job);
+    }
+
+    if (plan.missingRanges.length === 0) {
+      job.status = 'completed';
+      job.progressPercent = 100;
+      job.savedBars = existingCandles.length;
+      job.finishedAt = Date.now();
+      job.updatedAt = Date.now();
+      upsertJob(job);
+      await withStorageLock(`dataset:${dataset.id}`, () => {
+        dataset = updateDatasetFromCandles(getDataset(job.datasetId) ?? dataset!, existingCandles);
+        upsertDataset({
+          ...dataset,
+          status: dataset.gaps.length === 0 ? 'complete' : 'partial',
+        });
+      });
+      return;
+    }
+
+    let currentStart = plan.missingRanges[0].startTime;
     let consecutiveEmpty = 0;
     let stoppedDueToEmptyBatches = false;
 
-    while (currentStart <= finalEnd) {
+    for (const seg of plan.missingRanges) {
+      currentStart = seg.startTime;
+      const finalEnd = seg.endTime;
+      while (currentStart <= finalEnd) {
       if (control.cancelRequested) {
         job.status = 'cancelled';
         job.finishedAt = Date.now();
@@ -447,7 +662,7 @@ export async function runJobLoop(jobId: string, options: RunJobOptions = {}): Pr
           job.cursorTime = currentStart;
         }
 
-        const totalSpan = Math.max(1, finalEnd - job.requestedStartTime);
+        const totalSpan = Math.max(1, job.requestedEndTime - job.requestedStartTime);
         const coveredSpan = Math.min(totalSpan, Math.max(0, currentStart - job.requestedStartTime));
         job.progressPercent = Math.min(99, Math.round((coveredSpan / totalSpan) * 100));
         job.updatedAt = Date.now();
@@ -462,7 +677,11 @@ export async function runJobLoop(jobId: string, options: RunJobOptions = {}): Pr
           await new Promise((r) => setTimeout(r, rateDelayMs));
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const offline = isNetworkOfflineError(err);
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const msg = offline
+          ? 'اتصال اینترنت در دسترس نیست. دریافت متوقف شد اما داده‌های ذخیره‌شده قبلی دست‌نخورده حفظ شدند.'
+          : rawMsg;
         job.requestsFailed += 1;
         job.status = 'failed';
         job.lastError = msg;
@@ -470,7 +689,9 @@ export async function runJobLoop(jobId: string, options: RunJobOptions = {}): Pr
         appendJobLog(
           job,
           'error',
-          `خطا در درخواست API: ${msg} — داده‌های قبلی ذخیره شده‌اند و قابل ادامه است.`
+          offline
+            ? msg
+            : `خطا در درخواست API: ${rawMsg} — داده‌های قبلی ذخیره شده‌اند و قابل ادامه است.`
         );
         upsertJob(job);
 
@@ -484,10 +705,12 @@ export async function runJobLoop(jobId: string, options: RunJobOptions = {}): Pr
         });
         return;
       }
+      }
+      if (stoppedDueToEmptyBatches) break;
     }
 
     // Check if loop stopped prematurely due to consecutive empty pages without covering the requested range
-    if (stoppedDueToEmptyBatches && currentStart <= finalEnd) {
+    if (stoppedDueToEmptyBatches && currentStart <= job.requestedEndTime) {
       const msg = `توقف زودهنگام پس از ${consecutiveEmpty} صفحه پیاپی بدون داده (تا ${new Date(
         currentStart
       ).toISOString()} پیشروی شد و به انتهای بازه نرسید).`;

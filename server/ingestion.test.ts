@@ -4,9 +4,15 @@ import path from 'path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Candle, ExchangeId } from '../src/types/market';
-import { getExchangeAdapter, type ExchangeAdapter } from './exchanges';
 import {
+  getExchangeAdapter,
+  setForceOfflineForTests,
+  type ExchangeAdapter,
+} from './exchanges';
+import {
+  computeMissingIngestionRanges,
   initializeIngestionStore,
+  inspectIngestionPlan,
   isDatasetIngestionActive,
   makeDatasetId,
   resumeIngestionJob,
@@ -23,7 +29,9 @@ import {
   getJob,
   listDatasets,
   loadCandles,
+  saveCandles,
   setStorageDataDirForTests,
+  upsertDataset,
 } from './storage';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chart_view_ing_test_'));
@@ -338,4 +346,152 @@ test('initializeIngestionStore does not overwrite or re-seed Simulator when DB i
     'Bootstrapping an already initialized empty DB must NOT auto-reseed Simulator'
   );
 });
+
+test('incremental missing-range planner reuses stored candles and skips redundant API requests', async () => {
+  const start = Date.UTC(2025, 5, 1, 0, 0, 0);
+  const end = start + 7 * 3_600_000; // 8 hourly bars (0..7)
+  const existing = [
+    makeHourlyBar(start + 2 * 3_600_000, 102),
+    makeHourlyBar(start + 3 * 3_600_000, 103),
+    makeHourlyBar(start + 5 * 3_600_000, 105),
+  ];
+
+  const diff = computeMissingIngestionRanges(existing, '1h', start, end);
+  assert.equal(diff.reusedBarsCount, 3);
+  assert.equal(diff.missingBarsCount, 5);
+  assert.equal(diff.missingRanges.length, 3);
+  assert.deepEqual(diff.missingRanges[0], { startTime: start, endTime: start + 1 * 3_600_000 });
+  assert.deepEqual(diff.missingRanges[1], {
+    startTime: start + 4 * 3_600_000,
+    endTime: start + 4 * 3_600_000,
+  });
+  assert.deepEqual(diff.missingRanges[2], {
+    startTime: start + 6 * 3_600_000,
+    endTime: start + 7 * 3_600_000,
+  });
+
+  // Seed partial dataset first so runJobLoop reuses 3 candles and only requests uncovered segments
+  let fetchCalls = 0;
+  const fetchedRanges: Array<[number, number]> = [];
+  const gapFillAdapter: ExchangeAdapter = {
+    ...getExchangeAdapter('simulator'),
+    id: 'simulator',
+    maxBatchSize: 10,
+    rateLimitMs: 0,
+    async fetchBatch({ startTime, endTime }) {
+      fetchCalls++;
+      fetchedRanges.push([startTime, endTime]);
+      const out: Candle[] = [];
+      for (let t = startTime; t <= endTime; t += 3_600_000) {
+        out.push(makeHourlyBar(t, 333));
+      }
+      return { candles: out, rawCount: out.length };
+    },
+  };
+  setExchangeAdapterResolverForTests(() => gapFillAdapter);
+
+  const initial = startOrAppendIngestionJob({
+    exchange: 'simulator',
+    marketType: 'spot',
+    symbol: 'UNITTEST_INCR',
+    timeframe: '1h',
+    startTime: start,
+    endTime: end,
+    autoStart: false,
+  });
+  trackDataset(initial.dataset.id);
+  saveCandles(initial.dataset.id, existing);
+
+  await runJobLoop(initial.job.id, { rateLimitOverrideMs: 0 });
+  assert.equal(fetchCalls, 3);
+  assert.equal(loadCandles(initial.dataset.id).length, 8);
+
+  // Re-running exact same range now uses 0 API calls because all 8 bars are already cached!
+  const second = startOrAppendIngestionJob({
+    exchange: 'simulator',
+    marketType: 'spot',
+    symbol: 'UNITTEST_INCR',
+    timeframe: '1h',
+    startTime: start,
+    endTime: end,
+    autoStart: false,
+  });
+  fetchCalls = 0;
+  await runJobLoop(second.job.id, { rateLimitOverrideMs: 0 });
+  assert.equal(fetchCalls, 0);
+  assert.equal(getJob(second.job.id)?.status, 'completed');
+
+  setExchangeAdapterResolverForTests(null);
+});
+
+test('inspectIngestionPlan suggests compatible smaller local TF and offline network failure preserves existing data', async () => {
+  const start = Date.UTC(2025, 6, 1, 0, 0, 0);
+  const end = start + 3 * 3_600_000;
+
+  // Save a 5m base dataset for BTCUSDT so requesting 1h suggests local aggregation instead of redownloading
+  const baseDsId = 'simulator_spot_BTCUSDT_5m_PLAN';
+  trackDataset(baseDsId);
+  upsertDataset({
+    id: baseDsId,
+    exchange: 'simulator',
+    marketType: 'spot',
+    symbol: 'BTCUSDT',
+    baseTimeframe: '5m',
+    requestedStartTime: start,
+    requestedEndTime: end,
+    firstCandleTime: start,
+    lastCandleTime: end,
+    candleCount: 12,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    version: 1,
+    status: 'complete',
+    quality: {
+      totalCandles: 12,
+      completeCandles: 12,
+      incompleteCandles: 0,
+      formingCandles: 0,
+      invalidCandlesDropped: 0,
+      duplicateCandlesRemoved: 0,
+      gapCount: 0,
+      totalMissingBars: 0,
+      coveragePercent: 100,
+    },
+    gaps: [],
+  });
+
+  const plan = inspectIngestionPlan({
+    exchange: 'binance',
+    marketType: 'spot',
+    symbol: 'BTCUSDT',
+    timeframe: '1h',
+    startTime: start,
+    endTime: end,
+  });
+  assert.equal(plan.compatibleLocalBaseDataset?.datasetId, baseDsId);
+  assert.ok(plan.alternativeSources.some((a) => a.exchangeId === 'bybit'));
+
+  // Simulate offline failure while partial candles exist
+  setForceOfflineForTests(true);
+  const { job, dataset } = startOrAppendIngestionJob({
+    exchange: 'binance',
+    marketType: 'spot',
+    symbol: 'OFFLINE_PRESERVE',
+    timeframe: '1h',
+    startTime: start,
+    endTime: end,
+    autoStart: false,
+  });
+  trackDataset(dataset.id);
+  saveCandles(dataset.id, [makeHourlyBar(start, 900)]);
+
+  await runJobLoop(job.id, { maxRetries: 2, rateLimitOverrideMs: 0 });
+  setForceOfflineForTests(false);
+
+  const failedJob = getJob(job.id)!;
+  assert.equal(failedJob.status, 'failed');
+  assert.ok(failedJob.lastError?.includes('اینترنت'));
+  assert.equal(loadCandles(dataset.id).length, 1, 'Offline failure must never delete existing candles');
+});
+
 
