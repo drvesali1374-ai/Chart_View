@@ -238,6 +238,12 @@ export const binanceAdapter: ExchangeAdapter = {
       throw new Error('Unexpected Binance response payload');
     }
 
+    const parseOptionalNum = (val: unknown): number | null => {
+      if (val === undefined || val === null || val === '') return null;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : null;
+    };
+
     const now = Date.now();
     const candles: Candle[] = rows
       .map((r) => {
@@ -251,10 +257,10 @@ export const binanceAdapter: ExchangeAdapter = {
           low: Number(r[3]),
           close: Number(r[4]),
           volume: Number(r[5]),
-          quoteVolume: Number(r[7]),
-          tradesCount: Number(r[8]),
-          takerBuyBaseVolume: Number(r[9]),
-          takerBuyQuoteVolume: Number(r[10]),
+          quoteVolume: parseOptionalNum(r[7]),
+          tradesCount: parseOptionalNum(r[8]),
+          takerBuyBaseVolume: parseOptionalNum(r[9]),
+          takerBuyQuoteVolume: parseOptionalNum(r[10]),
           status: (closeTime > now ? 'forming' : 'complete') as Candle['status'],
           sourceBarsCount: 1,
           expectedBarsCount: 1,

@@ -10,6 +10,7 @@ import {
 } from './src/core/timeframes';
 import { findCandleIndexAtOrBefore } from './src/core/coordinates';
 import { EXCHANGE_ADAPTERS, probeInternetConnectivity } from './server/exchanges';
+import { registerResearchRoutes } from './server/researchRoutes';
 import {
   cancelIngestionJob,
   initializeIngestionStore,
@@ -810,6 +811,8 @@ async function startServer() {
       void gracefulShutdown('HTTP_SHUTDOWN');
     }, 60);
   });
+
+  registerResearchRoutes(app);
 
   app.use('/api', (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     handleRouteError(res, err, 'خطای داخلی سرور', 500);

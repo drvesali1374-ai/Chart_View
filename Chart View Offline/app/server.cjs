@@ -30,7 +30,7 @@ var require_main = __commonJS({
     var fs4 = require("fs");
     var path3 = require("path");
     var os = require("os");
-    var crypto = require("crypto");
+    var crypto3 = require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
       "\u25C8 secrets for agents [www.dotenvx.com]",
@@ -274,7 +274,7 @@ var require_main = __commonJS({
       const authTag = ciphertext.subarray(-16);
       ciphertext = ciphertext.subarray(12, -16);
       try {
-        const aesgcm = crypto.createDecipheriv("aes-256-gcm", key, nonce);
+        const aesgcm = crypto3.createDecipheriv("aes-256-gcm", key, nonce);
         aesgcm.setAuthTag(authTag);
         return `${aesgcm.update(ciphertext)}${aesgcm.final()}`;
       } catch (error) {
@@ -16350,7 +16350,7 @@ var require_get_intrinsic = __commonJS({
     var max = require_max();
     var min = require_min();
     var pow = require_pow();
-    var round = require_round();
+    var round2 = require_round();
     var sign = require_sign();
     var $Function = Function;
     var getEvalledConstructor = function(expressionSyntax) {
@@ -16464,7 +16464,7 @@ var require_get_intrinsic = __commonJS({
       "%Math.max%": max,
       "%Math.min%": min,
       "%Math.pow%": pow,
-      "%Math.round%": round,
+      "%Math.round%": round2,
       "%Math.sign%": sign,
       "%Reflect.getPrototypeOf%": $ReflectGPO
     };
@@ -19963,14 +19963,14 @@ var require_etag = __commonJS({
   "node_modules/etag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = etag;
-    var crypto = require("crypto");
+    var crypto3 = require("crypto");
     var Stats = require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash = crypto.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash = crypto3.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash + '"';
     }
@@ -22888,11 +22888,11 @@ var require_request = __commonJS({
 // node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/cookie-signature/index.js"(exports2) {
-    var crypto = require("crypto");
+    var crypto3 = require("crypto");
     exports2.sign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto3.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports2.unsign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Signed cookie string must be provided.");
@@ -22901,7 +22901,7 @@ var require_cookie_signature = __commonJS({
       return sha1(mac) == sha1(val) ? str : false;
     };
     function sha1(str) {
-      return crypto.createHash("sha1").update(str).digest("hex");
+      return crypto3.createHash("sha1").update(str).digest("hex");
     }
   }
 });
@@ -24162,7 +24162,56 @@ function detectDataGaps(candles, timeframe, requestedStartTime, requestedEndTime
   }
   return gaps;
 }
-function computeQualitySummary(candles, timeframe, gaps, invalidCandlesDropped = 0, duplicateCandlesRemoved = 0) {
+function inspectNumericField(candles, picker) {
+  const total = candles.length;
+  let presentCount = 0;
+  let nullCount = 0;
+  let zeroCount = 0;
+  let nonZeroCount = 0;
+  for (const c of candles) {
+    const val = picker(c);
+    if (val === void 0 || val === null || !Number.isFinite(val)) {
+      nullCount++;
+    } else {
+      presentCount++;
+      if (val === 0) zeroCount++;
+      else nonZeroCount++;
+    }
+  }
+  const coveragePercent = total > 0 ? Number((presentCount / total * 100).toFixed(2)) : 0;
+  let status = "missing";
+  if (total > 0 && presentCount === total) {
+    status = "native";
+  } else if (presentCount > 0) {
+    status = "partial";
+  }
+  return {
+    status,
+    presentCount,
+    nullCount,
+    zeroCount,
+    nonZeroCount,
+    coveragePercent
+  };
+}
+function computeSupplementaryFieldsSummary(candles) {
+  return {
+    quoteVolume: inspectNumericField(candles, (c) => c.quoteVolume),
+    tradesCount: inspectNumericField(candles, (c) => c.tradesCount),
+    takerBuyBaseVolume: inspectNumericField(candles, (c) => c.takerBuyBaseVolume),
+    takerBuyQuoteVolume: inspectNumericField(candles, (c) => c.takerBuyQuoteVolume)
+  };
+}
+function computeDatasetDataTier(exchange, supplementaryFields) {
+  if (exchange === "simulator") {
+    return "synthetic_test";
+  }
+  if (supplementaryFields.quoteVolume.status === "native" && supplementaryFields.takerBuyQuoteVolume.status === "native") {
+    return "orderflow_native";
+  }
+  return "ohlcv_only";
+}
+function computeQualitySummary(candles, timeframe, gaps, invalidCandlesDropped = 0, duplicateCandlesRemoved = 0, exchange) {
   let completeCandles = 0;
   let incompleteCandles = 0;
   let formingCandles = 0;
@@ -24174,6 +24223,8 @@ function computeQualitySummary(candles, timeframe, gaps, invalidCandlesDropped =
   const totalMissingBars = gaps.reduce((acc, g) => acc + g.missingBars, 0);
   const totalExpected = candles.length + totalMissingBars;
   const coveragePercent = totalExpected > 0 ? Math.min(100, Number((candles.length / totalExpected * 100).toFixed(2))) : 0;
+  const supplementaryFields = computeSupplementaryFieldsSummary(candles);
+  const dataTier = computeDatasetDataTier(exchange, supplementaryFields);
   return {
     totalCandles: candles.length,
     completeCandles,
@@ -24183,8 +24234,13 @@ function computeQualitySummary(candles, timeframe, gaps, invalidCandlesDropped =
     duplicateCandlesRemoved,
     gapCount: gaps.length,
     totalMissingBars,
-    coveragePercent
+    coveragePercent,
+    dataTier,
+    supplementaryFields
   };
+}
+function isFiniteOptional(val) {
+  return val !== void 0 && val !== null && Number.isFinite(val);
 }
 function aggregateCandles(baseCandles, baseTimeframe, targetTimeframe, nowMs = Date.now()) {
   if (!isTimeframeCompatible(baseTimeframe, targetTimeframe)) {
@@ -24206,13 +24262,13 @@ function aggregateCandles(baseCandles, baseTimeframe, targetTimeframe, nowMs = D
   let close = 0;
   let volume = 0;
   let quoteVolume = 0;
-  let hasQuoteVolume = false;
+  let quoteVolumeCount = 0;
   let tradesCount = 0;
-  let hasTradesCount = false;
+  let tradesCountPresent = 0;
   let takerBuyBaseVolume = 0;
-  let hasTakerBuyBase = false;
+  let takerBuyBaseCount = 0;
   let takerBuyQuoteVolume = 0;
-  let hasTakerBuyQuote = false;
+  let takerBuyQuoteCount = 0;
   let sourceBarsCount = 0;
   let hasNonCompleteSource = false;
   const flushBucket = () => {
@@ -24233,15 +24289,15 @@ function aggregateCandles(baseCandles, baseTimeframe, targetTimeframe, nowMs = D
       low,
       close,
       volume,
+      quoteVolume: quoteVolumeCount === sourceBarsCount ? quoteVolume : null,
+      tradesCount: tradesCountPresent === sourceBarsCount ? tradesCount : null,
+      takerBuyBaseVolume: takerBuyBaseCount === sourceBarsCount ? takerBuyBaseVolume : null,
+      takerBuyQuoteVolume: takerBuyQuoteCount === sourceBarsCount ? takerBuyQuoteVolume : null,
       status,
       sourceBarsCount,
       expectedBarsCount,
       coverageRatio
     };
-    if (hasQuoteVolume) aggregated.quoteVolume = quoteVolume;
-    if (hasTradesCount) aggregated.tradesCount = tradesCount;
-    if (hasTakerBuyBase) aggregated.takerBuyBaseVolume = takerBuyBaseVolume;
-    if (hasTakerBuyQuote) aggregated.takerBuyQuoteVolume = takerBuyQuoteVolume;
     result.push(aggregated);
   };
   for (let i = 0; i < baseCandles.length; i++) {
@@ -24256,14 +24312,34 @@ function aggregateCandles(baseCandles, baseTimeframe, targetTimeframe, nowMs = D
       low = c.low;
       close = c.close;
       volume = c.volume;
-      quoteVolume = c.quoteVolume ?? 0;
-      hasQuoteVolume = c.quoteVolume !== void 0;
-      tradesCount = c.tradesCount ?? 0;
-      hasTradesCount = c.tradesCount !== void 0;
-      takerBuyBaseVolume = c.takerBuyBaseVolume ?? 0;
-      hasTakerBuyBase = c.takerBuyBaseVolume !== void 0;
-      takerBuyQuoteVolume = c.takerBuyQuoteVolume ?? 0;
-      hasTakerBuyQuote = c.takerBuyQuoteVolume !== void 0;
+      if (isFiniteOptional(c.quoteVolume)) {
+        quoteVolume = c.quoteVolume;
+        quoteVolumeCount = 1;
+      } else {
+        quoteVolume = 0;
+        quoteVolumeCount = 0;
+      }
+      if (isFiniteOptional(c.tradesCount)) {
+        tradesCount = c.tradesCount;
+        tradesCountPresent = 1;
+      } else {
+        tradesCount = 0;
+        tradesCountPresent = 0;
+      }
+      if (isFiniteOptional(c.takerBuyBaseVolume)) {
+        takerBuyBaseVolume = c.takerBuyBaseVolume;
+        takerBuyBaseCount = 1;
+      } else {
+        takerBuyBaseVolume = 0;
+        takerBuyBaseCount = 0;
+      }
+      if (isFiniteOptional(c.takerBuyQuoteVolume)) {
+        takerBuyQuoteVolume = c.takerBuyQuoteVolume;
+        takerBuyQuoteCount = 1;
+      } else {
+        takerBuyQuoteVolume = 0;
+        takerBuyQuoteCount = 0;
+      }
       sourceBarsCount = 1;
       hasNonCompleteSource = c.status !== "complete";
     } else {
@@ -24271,21 +24347,21 @@ function aggregateCandles(baseCandles, baseTimeframe, targetTimeframe, nowMs = D
       if (c.low < low) low = c.low;
       close = c.close;
       volume += c.volume;
-      if (c.quoteVolume !== void 0) {
+      if (isFiniteOptional(c.quoteVolume)) {
         quoteVolume += c.quoteVolume;
-        hasQuoteVolume = true;
+        quoteVolumeCount++;
       }
-      if (c.tradesCount !== void 0) {
+      if (isFiniteOptional(c.tradesCount)) {
         tradesCount += c.tradesCount;
-        hasTradesCount = true;
+        tradesCountPresent++;
       }
-      if (c.takerBuyBaseVolume !== void 0) {
+      if (isFiniteOptional(c.takerBuyBaseVolume)) {
         takerBuyBaseVolume += c.takerBuyBaseVolume;
-        hasTakerBuyBase = true;
+        takerBuyBaseCount++;
       }
-      if (c.takerBuyQuoteVolume !== void 0) {
+      if (isFiniteOptional(c.takerBuyQuoteVolume)) {
         takerBuyQuoteVolume += c.takerBuyQuoteVolume;
-        hasTakerBuyQuote = true;
+        takerBuyQuoteCount++;
       }
       sourceBarsCount++;
       if (c.status !== "complete") {
@@ -24480,6 +24556,11 @@ var binanceAdapter = {
     if (!Array.isArray(rows)) {
       throw new Error("Unexpected Binance response payload");
     }
+    const parseOptionalNum = (val) => {
+      if (val === void 0 || val === null || val === "") return null;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : null;
+    };
     const now = Date.now();
     const candles = rows.map((r) => {
       const openTime = Number(r[0]);
@@ -24492,10 +24573,10 @@ var binanceAdapter = {
         low: Number(r[3]),
         close: Number(r[4]),
         volume: Number(r[5]),
-        quoteVolume: Number(r[7]),
-        tradesCount: Number(r[8]),
-        takerBuyBaseVolume: Number(r[9]),
-        takerBuyQuoteVolume: Number(r[10]),
+        quoteVolume: parseOptionalNum(r[7]),
+        tradesCount: parseOptionalNum(r[8]),
+        takerBuyBaseVolume: parseOptionalNum(r[9]),
+        takerBuyQuoteVolume: parseOptionalNum(r[10]),
         status: closeTime > now ? "forming" : "complete",
         sourceBarsCount: 1,
         expectedBarsCount: 1,
@@ -24823,8 +24904,1265 @@ async function probeInternetConnectivity() {
   };
 }
 
-// server/storage.ts
-var import_fs2 = __toESM(require("fs"), 1);
+// server/researchRoutes.ts
+var import_crypto2 = __toESM(require("crypto"), 1);
+
+// src/types/research.ts
+var DEFAULT_COST_ASSUMPTION = {
+  feeBpsPerSide: 4,
+  slippageBpsPerSide: 2
+};
+
+// src/core/research/features.ts
+function computeWilderAtr(candles, period) {
+  const n = candles.length;
+  const out = new Array(n).fill(null);
+  if (n === 0 || period <= 0) return out;
+  const tr = new Array(n);
+  tr[0] = Math.max(0, candles[0].high - candles[0].low);
+  for (let i = 1; i < n; i++) {
+    const c = candles[i];
+    const prevClose = candles[i - 1].close;
+    tr[i] = Math.max(
+      c.high - c.low,
+      Math.abs(c.high - prevClose),
+      Math.abs(c.low - prevClose)
+    );
+  }
+  if (n < period) return out;
+  let sum = 0;
+  for (let i = 0; i < period; i++) {
+    sum += tr[i];
+  }
+  let prevAtr = sum / period;
+  out[period - 1] = prevAtr;
+  for (let i = period; i < n; i++) {
+    prevAtr = (prevAtr * (period - 1) + tr[i]) / period;
+    out[i] = prevAtr;
+  }
+  return out;
+}
+function computeClv(c) {
+  const range = c.high - c.low;
+  if (!Number.isFinite(range) || range <= 0) return null;
+  const val = (2 * c.close - c.high - c.low) / range;
+  return Number.isFinite(val) ? Math.max(-1, Math.min(1, val)) : null;
+}
+function computeTakerImbalance(c) {
+  const qv = c.quoteVolume;
+  const tbq = c.takerBuyQuoteVolume;
+  if (qv === void 0 || qv === null || tbq === void 0 || tbq === null || !Number.isFinite(qv) || !Number.isFinite(tbq) || qv <= 0) {
+    return null;
+  }
+  const imb = (2 * tbq - qv) / qv;
+  return Number.isFinite(imb) ? Math.max(-1, Math.min(1, imb)) : null;
+}
+function computePriorWindowMedian(values, t, window2, minSamples = Math.max(10, Math.floor(window2 * 0.6))) {
+  const start = Math.max(0, t - window2);
+  const sample = [];
+  for (let i = start; i < t; i++) {
+    const v = values[i];
+    if (v !== null && Number.isFinite(v)) {
+      sample.push(v);
+    }
+  }
+  if (sample.length < minSamples) return null;
+  sample.sort((a, b) => a - b);
+  const mid = sample.length >> 1;
+  return sample.length % 2 === 1 ? sample[mid] : (sample[mid - 1] + sample[mid]) / 2;
+}
+function quantileSorted(sorted, q) {
+  if (sorted.length === 0) return NaN;
+  if (sorted.length === 1) return sorted[0];
+  const clamped = Math.max(0, Math.min(1, q));
+  const pos = clamped * (sorted.length - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  if (lo === hi) return sorted[lo];
+  const frac = pos - lo;
+  return sorted[lo] + frac * (sorted[hi] - sorted[lo]);
+}
+function computePriorWindowQuantile(values, t, window2, q, minSamples = Math.max(16, Math.floor(window2 * 0.6))) {
+  const start = Math.max(0, t - window2);
+  const sample = [];
+  for (let i = start; i < t; i++) {
+    const v = values[i];
+    if (v !== null && Number.isFinite(v)) {
+      sample.push(v);
+    }
+  }
+  if (sample.length < minSamples) return null;
+  sample.sort((a, b) => a - b);
+  return quantileSorted(sample, q);
+}
+function computePriorWindowPercentileRank(values, t, window2, currentValue, minSamples = Math.max(16, Math.floor(window2 * 0.6))) {
+  if (currentValue === null || !Number.isFinite(currentValue)) return null;
+  const start = Math.max(0, t - window2);
+  let valid = 0;
+  let lessOrEq = 0;
+  for (let i = start; i < t; i++) {
+    const v = values[i];
+    if (v !== null && Number.isFinite(v)) {
+      valid++;
+      if (v <= currentValue) lessOrEq++;
+    }
+  }
+  if (valid < minSamples) return null;
+  return lessOrEq / valid;
+}
+function computeCausalAtrTertiles(atr48, window2 = 192) {
+  const n = atr48.length;
+  const out = new Array(n).fill(null);
+  for (let t = 2; t < n; t++) {
+    const refAtr = atr48[t - 1];
+    if (refAtr === null || !Number.isFinite(refAtr)) continue;
+    const rank = computePriorWindowPercentileRank(atr48, t - 1, window2, refAtr, 24);
+    if (rank === null) continue;
+    if (rank <= 1 / 3) out[t] = "low";
+    else if (rank <= 2 / 3) out[t] = "mid";
+    else out[t] = "high";
+  }
+  return out;
+}
+function getUtcSessionBlock(openTimeMs) {
+  const hour = new Date(openTimeMs).getUTCHours();
+  if (hour < 8) return "00-08";
+  if (hour < 16) return "08-16";
+  return "16-24";
+}
+function computePathEfficiency(candles, t, w) {
+  if (t < w || w <= 0) return null;
+  const net = Math.abs(candles[t].close - candles[t - w].close);
+  let path3 = 0;
+  for (let i = t - w + 1; i <= t; i++) {
+    path3 += Math.abs(candles[i].close - candles[i - 1].close);
+  }
+  if (!Number.isFinite(path3) || path3 <= 0) return 0;
+  return Math.max(0, Math.min(1, net / path3));
+}
+function computeDeceleration(candles, atr48, t, w) {
+  const half = Math.floor(w / 2);
+  if (t < w || t < 1 || half <= 0) return null;
+  const atrPrev = atr48[t - 1];
+  if (atrPrev === null || !Number.isFinite(atrPrev) || atrPrev <= 0) return null;
+  const secondHalf = candles[t].close - candles[t - half].close;
+  const firstHalf = candles[t - half].close - candles[t - w].close;
+  return (secondHalf - firstHalf) / atrPrev;
+}
+function computeCompressionStreak(volTermRatio, threshold) {
+  const out = new Array(volTermRatio.length).fill(0);
+  let streak = 0;
+  for (let t = 0; t < volTermRatio.length; t++) {
+    const r = volTermRatio[t];
+    if (r !== null && Number.isFinite(r) && r <= threshold) {
+      streak++;
+    } else {
+      streak = 0;
+    }
+    out[t] = streak;
+  }
+  return out;
+}
+function computeTrailingMean3(values, t) {
+  if (t < 2) return null;
+  const a = values[t - 2];
+  const b = values[t - 1];
+  const c = values[t];
+  if (a === null || b === null || c === null) return null;
+  return (a + b + c) / 3;
+}
+
+// src/core/research/eventStudy.ts
+function getResearchHorizons(timeframe) {
+  if (timeframe === "1h") return [1, 3, 6];
+  return [4, 12, 24];
+}
+function formatHorizonLabel(timeframe, hBars) {
+  const mins = Math.round(getTimeframeMs(timeframe) * hBars / 6e4);
+  if (mins >= 60 && mins % 60 === 0) {
+    return `${hBars} \u06A9\u0646\u062F\u0644 (${mins / 60}h)`;
+  }
+  return `${hBars} \u06A9\u0646\u062F\u0644 (${mins}m)`;
+}
+function computeEffectiveSampleSize(sortedIndices, horizonBars) {
+  if (sortedIndices.length === 0) return 0;
+  const h = Math.max(1, Math.trunc(horizonBars));
+  let count = 0;
+  let nextAllowed = -Infinity;
+  for (const idx of sortedIndices) {
+    if (idx >= nextAllowed) {
+      count++;
+      nextAllowed = idx + h;
+    }
+  }
+  return count;
+}
+function mean(arr) {
+  if (arr.length === 0) return 0;
+  let s = 0;
+  for (const v of arr) s += v;
+  return s / arr.length;
+}
+function median(arr) {
+  if (arr.length === 0) return 0;
+  const sorted = [...arr].sort((a, b) => a - b);
+  return quantileSorted(sorted, 0.5);
+}
+function sampleStd(arr) {
+  if (arr.length < 2) return null;
+  const m = mean(arr);
+  let ss = 0;
+  for (const v of arr) {
+    const d = v - m;
+    ss += d * d;
+  }
+  return Math.sqrt(ss / (arr.length - 1));
+}
+function averageRanks(values) {
+  const indexed = values.map((v, i2) => ({ v, i: i2 })).sort((a, b) => a.v - b.v);
+  const ranks = new Array(values.length);
+  let i = 0;
+  while (i < indexed.length) {
+    let j = i;
+    while (j + 1 < indexed.length && indexed[j + 1].v === indexed[i].v) {
+      j++;
+    }
+    const avgRank = (i + j) / 2 + 1;
+    for (let k = i; k <= j; k++) {
+      ranks[indexed[k].i] = avgRank;
+    }
+    i = j + 1;
+  }
+  return ranks;
+}
+function computeSpearmanRankIc(xs, ys) {
+  const n = Math.min(xs.length, ys.length);
+  if (n < 10) return null;
+  const xSub = xs.slice(0, n);
+  const ySub = ys.slice(0, n);
+  const rx = averageRanks(xSub);
+  const ry = averageRanks(ySub);
+  const mx = mean(rx);
+  const my = mean(ry);
+  let num = 0;
+  let dx2 = 0;
+  let dy2 = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = rx[i] - mx;
+    const dy = ry[i] - my;
+    num += dx * dy;
+    dx2 += dx * dx;
+    dy2 += dy * dy;
+  }
+  const denom = Math.sqrt(dx2 * dy2);
+  if (!Number.isFinite(denom) || denom <= 0) return null;
+  return Number((num / denom).toFixed(4));
+}
+function roundNum(val, digits = 4) {
+  if (!Number.isFinite(val)) return 0;
+  return Number(val.toFixed(digits));
+}
+function hasCleanFutureWindow(candles, t, h, tfMs) {
+  if (t < 0 || t + h >= candles.length) return false;
+  if (candles[t].status !== "complete") return false;
+  if (candles[t].close <= 0) return false;
+  for (let k = 1; k <= h; k++) {
+    const bar = candles[t + k];
+    if (bar.status !== "complete") return false;
+    if (bar.openTime - candles[t + k - 1].openTime > tfMs * 1.15) return false;
+  }
+  return true;
+}
+function buildObservation(candles, t, h, directionBias, stratum, featureValue) {
+  const entryClose = candles[t].close;
+  const exitClose = candles[t + h].close;
+  const rawRetPct = (exitClose - entryClose) / entryClose * 100;
+  const dirSign = directionBias === "short" ? -1 : 1;
+  const signedReturnPct = directionBias === "magnitude" ? Math.abs(rawRetPct) : rawRetPct * dirSign;
+  let maxHigh = entryClose;
+  let minLow = entryClose;
+  for (let k = 1; k <= h; k++) {
+    if (candles[t + k].high > maxHigh) maxHigh = candles[t + k].high;
+    if (candles[t + k].low < minLow) minLow = candles[t + k].low;
+  }
+  const upExcursion = (maxHigh - entryClose) / entryClose * 100;
+  const downExcursion = (minLow - entryClose) / entryClose * 100;
+  let mfePct = 0;
+  let maePct = 0;
+  if (directionBias === "short") {
+    mfePct = Math.max(0, -downExcursion);
+    maePct = Math.min(0, -upExcursion);
+  } else if (directionBias === "long") {
+    mfePct = Math.max(0, upExcursion);
+    maePct = Math.min(0, downExcursion);
+  } else {
+    mfePct = Math.max(upExcursion, -downExcursion);
+    maePct = Math.min(downExcursion, -upExcursion);
+  }
+  return {
+    index: t,
+    openTimeMs: candles[t].openTime,
+    stratum,
+    featureValue,
+    signedReturnPct,
+    absReturnPct: Math.abs(rawRetPct),
+    mfePct,
+    maePct
+  };
+}
+function buildHorizonMetrics(candles, tfMs, timeframe, eventIndices, featureSeries, strata, h, directionBias, costAssumption) {
+  const sortedEventIndices = [...new Set(eventIndices)].sort((a, b) => a - b);
+  const eventObs = [];
+  const excludedForControl = new Uint8Array(candles.length);
+  for (const idx of sortedEventIndices) {
+    const stratum = strata[idx];
+    const fv = featureSeries[idx];
+    if (!stratum || fv === null || !Number.isFinite(fv)) continue;
+    if (!hasCleanFutureWindow(candles, idx, h, tfMs)) continue;
+    eventObs.push(buildObservation(candles, idx, h, directionBias, stratum, fv));
+    const lo = Math.max(0, idx - h);
+    const hi = Math.min(candles.length - 1, idx + h);
+    for (let k = lo; k <= hi; k++) {
+      excludedForControl[k] = 1;
+    }
+  }
+  const eventStratumCounts = /* @__PURE__ */ new Map();
+  for (const obs of eventObs) {
+    eventStratumCounts.set(obs.stratum, (eventStratumCounts.get(obs.stratum) ?? 0) + 1);
+  }
+  const controlPoolByStratum = /* @__PURE__ */ new Map();
+  for (let t = 0; t < candles.length - h; t++) {
+    if (excludedForControl[t]) continue;
+    const stratum = strata[t];
+    if (!stratum || !eventStratumCounts.has(stratum)) continue;
+    const fv = featureSeries[t];
+    if (fv === null || !Number.isFinite(fv)) continue;
+    if (!hasCleanFutureWindow(candles, t, h, tfMs)) continue;
+    let pool = controlPoolByStratum.get(stratum);
+    if (!pool) {
+      pool = [];
+      controlPoolByStratum.set(stratum, pool);
+    }
+    pool.push(buildObservation(candles, t, h, directionBias, stratum, fv));
+  }
+  const controlWeightedReturns = [];
+  const controlWeightedAbsReturns = [];
+  const controlByStratumMean = /* @__PURE__ */ new Map();
+  let totalControlCount = 0;
+  for (const [stratum, eCount] of eventStratumCounts.entries()) {
+    const pool = controlPoolByStratum.get(stratum) ?? [];
+    totalControlCount += pool.length;
+    if (pool.length === 0) continue;
+    const sMean = mean(pool.map((p) => p.signedReturnPct));
+    const sAbsMean = mean(pool.map((p) => p.absReturnPct));
+    controlByStratumMean.set(stratum, sMean);
+    for (let k = 0; k < eCount; k++) {
+      controlWeightedReturns.push(sMean);
+      controlWeightedAbsReturns.push(sAbsMean);
+    }
+  }
+  const nEvents = eventObs.length;
+  const nEff = computeEffectiveSampleSize(
+    eventObs.map((e) => e.index),
+    h
+  );
+  const eventReturns = eventObs.map((e) => e.signedReturnPct);
+  const eventAbsReturns = eventObs.map((e) => e.absReturnPct);
+  const mfeSorted = eventObs.map((e) => e.mfePct).sort((a, b) => a - b);
+  const maeSorted = eventObs.map((e) => e.maePct).sort((a, b) => a - b);
+  const meanReturnPct = mean(eventReturns);
+  const medianReturnPct = median(eventReturns);
+  const absMeanReturnPct = mean(eventAbsReturns);
+  const absMedianReturnPct = median(eventAbsReturns);
+  const controlMeanReturnPct = controlWeightedReturns.length > 0 ? mean(controlWeightedReturns) : 0;
+  const controlMedianReturnPct = controlWeightedReturns.length > 0 ? median(controlWeightedReturns) : 0;
+  const controlAbsMeanReturnPct = controlWeightedAbsReturns.length > 0 ? mean(controlWeightedAbsReturns) : 0;
+  const diffVsControlPct = controlWeightedReturns.length > 0 ? meanReturnPct - controlMeanReturnPct : meanReturnPct;
+  const absDiffVsControlPct = controlWeightedAbsReturns.length > 0 ? absMeanReturnPct - controlAbsMeanReturnPct : 0;
+  const sd = sampleStd(eventReturns);
+  const simpleSePct = sd !== null && nEff > 1 ? roundNum(sd / Math.sqrt(nEff), 4) : null;
+  const icX = [];
+  const icY = [];
+  for (const obs of eventObs) {
+    icX.push(obs.featureValue);
+    icY.push(obs.signedReturnPct);
+  }
+  const allControls = Array.from(controlPoolByStratum.values()).flat();
+  const stride = Math.max(1, Math.floor(allControls.length / 2500));
+  for (let i = 0; i < allControls.length; i += stride) {
+    icX.push(allControls[i].featureValue);
+    icY.push(allControls[i].signedReturnPct);
+  }
+  const rankIc = computeSpearmanRankIc(icX, icY);
+  const winRatePct = nEvents > 0 ? roundNum(eventReturns.filter((r) => r > 0).length / nEvents * 100, 2) : 0;
+  const blockSigns = [];
+  if (nEvents > 0) {
+    const firstT = eventObs[0].openTimeMs;
+    const lastT = eventObs[eventObs.length - 1].openTimeMs;
+    const spanMs = Math.max(1, lastT - firstT);
+    const ninetyDaysMs = 90 * 864e5;
+    const blockCount = spanMs >= 180 * 864e5 ? Math.max(2, Math.round(spanMs / ninetyDaysMs)) : 4;
+    const blockMs = spanMs / blockCount;
+    for (let b = 0; b < blockCount; b++) {
+      const bStart = firstT + b * blockMs;
+      const bEnd = b === blockCount - 1 ? lastT + 1 : firstT + (b + 1) * blockMs;
+      const inBlock = eventObs.filter((e) => e.openTimeMs >= bStart && e.openTimeMs < bEnd);
+      if (inBlock.length === 0) continue;
+      const diffs = inBlock.map(
+        (e) => e.signedReturnPct - (controlByStratumMean.get(e.stratum) ?? controlMeanReturnPct)
+      );
+      const bDiff = mean(diffs);
+      const sign = bDiff > 0 ? 1 : bDiff < 0 ? -1 : 0;
+      blockSigns.push({
+        blockIndex: b + 1,
+        startTimeMs: Math.round(bStart),
+        endTimeMs: Math.round(bEnd),
+        nEvents: inBlock.length,
+        diffVsControlPct: roundNum(bDiff, 4),
+        sign
+      });
+    }
+  }
+  const nonZeroBlocks = blockSigns.filter((b) => b.sign !== 0);
+  const overallSign = diffVsControlPct > 0 ? 1 : diffVsControlPct < 0 ? -1 : 0;
+  const matchingBlocks = nonZeroBlocks.filter((b) => b.sign === overallSign).length;
+  const blockStabilityPct = nonZeroBlocks.length > 0 ? roundNum(matchingBlocks / nonZeroBlocks.length * 100, 1) : 0;
+  const slippageStress = [1, 2, 3].map((mult) => {
+    const rtCostPct = 2 * (costAssumption.feeBpsPerSide + costAssumption.slippageBpsPerSide * mult) / 100;
+    return {
+      multiplier: mult,
+      roundTripCostPct: roundNum(rtCostPct, 4),
+      netMeanAfterCostPct: roundNum(meanReturnPct - rtCostPct, 4),
+      netMedianAfterCostPct: roundNum(medianReturnPct - rtCostPct, 4)
+    };
+  });
+  return {
+    horizonBars: h,
+    horizonLabel: formatHorizonLabel(timeframe, h),
+    nEvents,
+    nEff,
+    nControls: totalControlCount,
+    meanReturnPct: roundNum(meanReturnPct, 4),
+    medianReturnPct: roundNum(medianReturnPct, 4),
+    absMeanReturnPct: roundNum(absMeanReturnPct, 4),
+    absMedianReturnPct: roundNum(absMedianReturnPct, 4),
+    controlMeanReturnPct: roundNum(controlMeanReturnPct, 4),
+    controlMedianReturnPct: roundNum(controlMedianReturnPct, 4),
+    controlAbsMeanReturnPct: roundNum(controlAbsMeanReturnPct, 4),
+    diffVsControlPct: roundNum(diffVsControlPct, 4),
+    absDiffVsControlPct: roundNum(absDiffVsControlPct, 4),
+    simpleSePct,
+    rankIc,
+    mfeMedianPct: roundNum(quantileSorted(mfeSorted, 0.5) || 0, 4),
+    mfeP25Pct: roundNum(quantileSorted(mfeSorted, 0.25) || 0, 4),
+    mfeP75Pct: roundNum(quantileSorted(mfeSorted, 0.75) || 0, 4),
+    maeMedianPct: roundNum(quantileSorted(maeSorted, 0.5) || 0, 4),
+    maeP25Pct: roundNum(quantileSorted(maeSorted, 0.25) || 0, 4),
+    maeP75Pct: roundNum(quantileSorted(maeSorted, 0.75) || 0, 4),
+    winRatePct,
+    blockSigns,
+    blockStabilityPct,
+    slippageStress
+  };
+}
+function evaluateGroupDecision(groupId, groupLabel, directionBias, horizons, dataTier, allowSyntheticDiagnostic) {
+  const failureReasons = [];
+  const notes = [];
+  if (horizons.length === 0) {
+    return {
+      groupId,
+      groupLabel,
+      directionBias,
+      horizons,
+      decision: "INCONCLUSIVE",
+      failureReasons: ["insufficient_n"],
+      notes: ["\u0627\u0641\u0642 \u0632\u0645\u0627\u0646\u06CC \u0645\u0639\u062A\u0628\u0631\u06CC \u0628\u0631\u0627\u06CC \u0627\u0631\u0632\u06CC\u0627\u0628\u06CC \u0645\u0648\u062C\u0648\u062F \u0646\u06CC\u0633\u062A."]
+    };
+  }
+  const primary = horizons[Math.min(1, horizons.length - 1)];
+  if (primary.nEvents < 30) {
+    failureReasons.push("insufficient_n");
+    notes.push(`\u062A\u0639\u062F\u0627\u062F \u0631\u062E\u062F\u0627\u062F\u0647\u0627 (${primary.nEvents}) \u06A9\u0645\u062A\u0631 \u0627\u0632 \u062D\u062F\u0627\u0642\u0644 \u06F3\u06F0 \u0627\u0633\u062A.`);
+  }
+  if (primary.nEff < 15) {
+    failureReasons.push("insufficient_neff");
+    notes.push(`\u062D\u062C\u0645 \u0646\u0645\u0648\u0646\u0647 \u0645\u0624\u062B\u0631 N_eff (${primary.nEff}) \u06A9\u0645\u062A\u0631 \u0627\u0632 \u062D\u062F\u0627\u0642\u0644 \u06F1\u06F5 \u0627\u0633\u062A.`);
+  }
+  const isSyntheticBlocked = dataTier === "synthetic_test" && !allowSyntheticDiagnostic;
+  if (isSyntheticBlocked) {
+    failureReasons.push("synthetic_data_only");
+    notes.push("\u062F\u0627\u062F\u0647 \u0645\u0635\u0646\u0648\u0639\u06CC (Simulator) \u0635\u0631\u0641\u0627\u064B \u0628\u0631\u0627\u06CC \u062A\u0633\u062A \u0645\u0647\u0646\u062F\u0633\u06CC \u0645\u062C\u0627\u0632 \u0627\u0633\u062A \u0648 \u0647\u0631\u06AF\u0632 PASS \u067E\u0698\u0648\u0647\u0634\u06CC \u0646\u0645\u06CC\u200C\u06AF\u06CC\u0631\u062F.");
+  }
+  if (directionBias === "magnitude") {
+    if (primary.absDiffVsControlPct <= 0.05) {
+      failureReasons.push("weak_edge_vs_control");
+    }
+    if (primary.blockStabilityPct < 60 && primary.blockSigns.length >= 2) {
+      failureReasons.push("unstable_across_blocks");
+    }
+  } else {
+    if (primary.diffVsControlPct <= 0) {
+      failureReasons.push("weak_edge_vs_control");
+    } else if (primary.simpleSePct !== null && primary.diffVsControlPct < 2 * primary.simpleSePct) {
+      failureReasons.push("weak_edge_vs_control");
+      notes.push("\u0627\u062E\u062A\u0644\u0627\u0641 \u0628\u0627 \u06AF\u0631\u0648\u0647 \u06A9\u0646\u062A\u0631\u0644 \u0646\u0633\u0628\u062A \u0628\u0647 \u062E\u0637\u0627\u06CC \u0627\u0633\u062A\u0627\u0646\u062F\u0627\u0631\u062F \u0633\u0627\u062F\u0647 (Simple SE) \u06A9\u0648\u0686\u06A9\u200C\u062A\u0631 \u0627\u0632 2.0\xD7 \u0627\u0633\u062A.");
+    }
+    if (primary.blockStabilityPct < 60 && primary.blockSigns.length >= 2) {
+      failureReasons.push("unstable_across_blocks");
+    }
+    const stress1x = primary.slippageStress.find((s) => s.multiplier === 1);
+    if (stress1x && stress1x.netMeanAfterCostPct <= 0) {
+      failureReasons.push("failed_cost_stress");
+    }
+  }
+  let decision = "PASS";
+  if (isSyntheticBlocked) {
+    decision = "INCONCLUSIVE";
+  } else if (failureReasons.includes("insufficient_n") || failureReasons.includes("insufficient_neff")) {
+    decision = "INCONCLUSIVE";
+  } else if (failureReasons.length > 0) {
+    decision = failureReasons.includes("weak_edge_vs_control") && primary.diffVsControlPct <= 0 && directionBias !== "magnitude" ? "KILL" : failureReasons.includes("failed_cost_stress") && failureReasons.includes("unstable_across_blocks") ? "KILL" : "INCONCLUSIVE";
+  }
+  return {
+    groupId,
+    groupLabel,
+    directionBias,
+    horizons,
+    decision,
+    failureReasons: [...new Set(failureReasons)],
+    notes
+  };
+}
+function summarizeOverallDecision(groups, dataTier, allowSyntheticDiagnostic) {
+  const allReasons = [...new Set(groups.flatMap((g) => g.failureReasons))];
+  if (dataTier === "synthetic_test" && !allowSyntheticDiagnostic) {
+    return { decision: "INCONCLUSIVE", failureReasons: allReasons };
+  }
+  if (groups.some((g) => g.decision === "PASS")) {
+    return { decision: "PASS", failureReasons: allReasons };
+  }
+  if (groups.length > 0 && groups.every((g) => g.decision === "KILL")) {
+    return { decision: "KILL", failureReasons: allReasons };
+  }
+  return { decision: "INCONCLUSIVE", failureReasons: allReasons };
+}
+function buildStrata(candles, atr48) {
+  const tertiles = computeCausalAtrTertiles(atr48, 192);
+  return candles.map((c, t) => {
+    const tert = tertiles[t];
+    if (!tert) return null;
+    const sess = getUtcSessionBlock(c.openTime);
+    return `${tert}_${sess}`;
+  });
+}
+function makeFamilyLabel(familyId) {
+  switch (familyId) {
+    case "R1_taker_flow":
+      return "R1 \xB7 \u0634\u0627\u062E\u0635\u200C\u0647\u0627\u06CC \u062C\u0627\u0646\u0634\u06CC\u0646 \u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634 (Taker-Flow Proxies)";
+    case "R2_compression":
+      return "R2 \xB7 \u0641\u0634\u0631\u062F\u06AF\u06CC \u0646\u0648\u0633\u0627\u0646 \u0648 \u0645\u062F\u062A\u200C\u0632\u0645\u0627\u0646 (Compression & Duration)";
+    case "R3_path_efficiency":
+      return "R3 \xB7 \u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 \u0648 \u06A9\u0627\u0647\u0634 \u0634\u062A\u0627\u0628 (Path Efficiency & Decel)";
+    case "R4_post_shock":
+      return "R4 \xB7 \u0631\u0641\u062A\u0627\u0631 \u067E\u0633 \u0627\u0632 \u0634\u0648\u06A9 \u0642\u06CC\u0645\u062A\u06CC (Post-Shock Dynamics)";
+  }
+}
+function runEventStudy(params) {
+  const {
+    familyId,
+    candles,
+    timeframe,
+    splitSegment,
+    exchange,
+    costAssumption = DEFAULT_COST_ASSUMPTION,
+    includeSensitivity = false,
+    allowSyntheticDiagnostic = false,
+    options = {}
+  } = params;
+  const tfMs = getTimeframeMs(timeframe);
+  const horizons = getResearchHorizons(timeframe);
+  const supplementary = computeSupplementaryFieldsSummary(candles);
+  const dataTier = params.dataTier ?? computeDatasetDataTier(exchange, supplementary);
+  const usableCompleteBars = candles.filter((c) => c.status === "complete").length;
+  const warnings = [];
+  if (dataTier === "synthetic_test" && !allowSyntheticDiagnostic) {
+    warnings.push(
+      "\u0627\u06CC\u0646 \u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u0645\u0635\u0646\u0648\u0639\u06CC (Simulator) \u0627\u0633\u062A \u0648 \u0635\u0631\u0641\u0627\u064B \u0628\u0631\u0627\u06CC \u0628\u0631\u0631\u0633\u06CC \u0645\u0647\u0646\u062F\u0633\u06CC \u0648 \u062A\u0633\u062A \u0646\u0628\u0648\u062F Lookahead \u06A9\u0627\u0631\u0628\u0631\u062F \u062F\u0627\u0631\u062F\u061B \u0646\u062A\u06CC\u062C\u0647 \u0622\u0646 \u0647\u0631\u06AF\u0632 \u0628\u0647\u200C\u0639\u0646\u0648\u0627\u0646 \u0645\u0632\u06CC\u062A \u0645\u0639\u0627\u0645\u0644\u0627\u062A\u06CC \u0648\u0627\u0642\u0639\u06CC \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A."
+    );
+  }
+  const methodologyNote = "\u06AF\u0631\u0648\u0647\u200C\u0647\u0627\u06CC \u06A9\u0646\u062A\u0631\u0644 \u0628\u0631 \u0627\u0633\u0627\u0633 ATR(48)[t-1] (\u0633\u0647\u200C\u06A9 \u0686\u0631\u062E\u0634\u06CC \u0639\u0644\u0651\u06CC) \u0648 \u0628\u0627\u0632\u0647 \u0632\u0645\u0627\u0646\u06CC \u06F8 \u0633\u0627\u0639\u062A\u0647 UTC \u0628\u062F\u0648\u0646 \u0647\u0645\u067E\u0648\u0634\u0627\u0646\u06CC \u067E\u0646\u062C\u0631\u0647 \u0622\u06CC\u0646\u062F\u0647 \u0647\u0645\u200C\u062A\u0631\u0627\u0632 \u0634\u062F\u0647\u200C\u0627\u0646\u062F. \u062E\u0637\u0627\u06CC \u0627\u0633\u062A\u0627\u0646\u062F\u0627\u0631\u062F \u0633\u0627\u062F\u0647 (Simple SE) \u0628\u0627 \u0641\u0631\u0636 \u0627\u0633\u062A\u0642\u0644\u0627\u0644 \u062A\u0642\u0631\u06CC\u0628\u06CC \u0645\u062D\u0627\u0633\u0628\u0647 \u0634\u062F\u0647 \u0648 \u062F\u0631 \u0646\u0633\u062E\u0647 \u06F1 \u0627\u0632 Block Bootstrap \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0646\u0645\u06CC\u200C\u0634\u0648\u062F.";
+  const atr8 = computeWilderAtr(candles, 8);
+  const atr48 = computeWilderAtr(candles, 48);
+  const strata = buildStrata(candles, atr48);
+  if (familyId === "R1_taker_flow") {
+    const qvStatus = supplementary.quoteVolume.status;
+    const tbqStatus = supplementary.takerBuyQuoteVolume.status;
+    if (qvStatus !== "native" || tbqStatus !== "native") {
+      const missingBoth = qvStatus === "missing" || tbqStatus === "missing";
+      const reason = missingBoth ? "missing_orderflow_fields" : "partial_orderflow_fields";
+      warnings.push(
+        "\u0627\u062C\u0631\u0627\u06CC R1 \u0645\u0633\u062F\u0648\u062F \u0634\u062F: \u0641\u06CC\u0644\u062F\u0647\u0627\u06CC \u0628\u0648\u0645\u06CC quoteVolume \u0648 takerBuyQuoteVolume \u0628\u0647\u200C\u0635\u0648\u0631\u062A \u06A9\u0627\u0645\u0644 (native) \u062F\u0631 \u0627\u06CC\u0646 \u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u0645\u0648\u062C\u0648\u062F \u0646\u06CC\u0633\u062A\u0646\u062F. \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u0628\u0627 CLV \u062F\u0631 \u0627\u06CC\u0646 \u0622\u0632\u0645\u0627\u06CC\u0634\u06AF\u0627\u0647 \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A."
+      );
+      return {
+        familyId,
+        familyLabel: makeFamilyLabel(familyId),
+        timeframe,
+        splitSegment,
+        dataTier,
+        totalBarsEvaluated: candles.length,
+        usableCompleteBars,
+        decision: "BLOCKED",
+        failureReasons: [reason],
+        primaryHorizons: horizons,
+        groups: [],
+        sensitivityChecks: [],
+        warnings,
+        methodologyNote,
+        diagnostics: {
+          quoteVolumeStatus: qvStatus,
+          takerBuyQuoteVolumeStatus: tbqStatus,
+          clvSubstitutionUsed: "NO (Blocked by design)"
+        }
+      };
+    }
+    const qWindow = Math.max(24, Math.min(300, Math.trunc(options.r1QuantileWindow ?? 96)));
+    const hiQ = Math.max(0.6, Math.min(0.95, options.r1HighQuantile ?? 0.8));
+    const loQ = 1 - hiQ;
+    const takerImb = candles.map((c) => computeTakerImbalance(c));
+    const clvSeries2 = candles.map((c) => computeClv(c));
+    const clvDiv = takerImb.map(
+      (v, i) => v !== null && clvSeries2[i] !== null ? v - clvSeries2[i] : null
+    );
+    const validDivs = clvDiv.filter((v) => v !== null);
+    const meanAbsClvDiv = validDivs.length > 0 ? roundNum(mean(validDivs.map(Math.abs)), 4) : null;
+    const bullishIdx = [];
+    const bearishIdx = [];
+    for (let t = qWindow; t < candles.length; t++) {
+      if (candles[t].status !== "complete") continue;
+      const val = takerImb[t];
+      if (val === null) continue;
+      const pHi = computePriorWindowQuantile(takerImb, t, qWindow, hiQ);
+      const pLo = computePriorWindowQuantile(takerImb, t, qWindow, loQ);
+      if (pHi === null || pLo === null) continue;
+      if (val >= pHi) bullishIdx.push(t);
+      else if (val <= pLo) bearishIdx.push(t);
+    }
+    const bullGroup = evaluateGroupDecision(
+      "r1_bullish_imbalance",
+      `\u0639\u062F\u0645\u200C\u062A\u0639\u0627\u062F\u0644 \u062E\u0631\u06CC\u062F \u062A\u06CC\u06A9\u0631 \u0628\u0627\u0644\u0627 (>= P${Math.round(hiQ * 100)})`,
+      "long",
+      horizons.map(
+        (h) => buildHorizonMetrics(candles, tfMs, timeframe, bullishIdx, takerImb, strata, h, "long", costAssumption)
+      ),
+      dataTier,
+      allowSyntheticDiagnostic
+    );
+    const bearGroup = evaluateGroupDecision(
+      "r1_bearish_imbalance",
+      `\u0639\u062F\u0645\u200C\u062A\u0639\u0627\u062F\u0644 \u0641\u0631\u0648\u0634 \u062A\u06CC\u06A9\u0631 \u0628\u0627\u0644\u0627 (<= P${Math.round(loQ * 100)})`,
+      "short",
+      horizons.map(
+        (h) => buildHorizonMetrics(candles, tfMs, timeframe, bearishIdx, takerImb, strata, h, "short", costAssumption)
+      ),
+      dataTier,
+      allowSyntheticDiagnostic
+    );
+    const sensitivityChecks2 = [];
+    if (includeSensitivity) {
+      const mean3Series = takerImb.map((_, t) => computeTrailingMean3(takerImb, t));
+      const b3Idx = [];
+      for (let t = qWindow + 2; t < candles.length; t++) {
+        if (candles[t].status !== "complete") continue;
+        const v = mean3Series[t];
+        if (v === null) continue;
+        const pHi = computePriorWindowQuantile(mean3Series, t, qWindow, hiQ);
+        if (pHi !== null && v >= pHi) b3Idx.push(t);
+      }
+      const pH = horizons[Math.min(1, horizons.length - 1)];
+      const m = buildHorizonMetrics(candles, tfMs, timeframe, b3Idx, mean3Series, strata, pH, "long", costAssumption);
+      const grp = evaluateGroupDecision("r1_sens_mean3", "\u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u06F3 \u06A9\u0646\u062F\u0644\u0647", "long", [m], dataTier, allowSyntheticDiagnostic);
+      sensitivityChecks2.push({
+        label: "\u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u06F3 \u06A9\u0646\u062F\u0644\u06CC Taker Imbalance (Bullish)",
+        paramSummary: `window=${qWindow}, P${Math.round(hiQ * 100)}, smooth=3`,
+        primaryHorizonBars: pH,
+        groupId: "r1_bullish_imbalance",
+        nEvents: m.nEvents,
+        nEff: m.nEff,
+        diffVsControlPct: m.diffVsControlPct,
+        netAfter1xCostPct: m.slippageStress[0]?.netMeanAfterCostPct ?? 0,
+        decision: grp.decision
+      });
+    }
+    const overall2 = summarizeOverallDecision([bullGroup, bearGroup], dataTier, allowSyntheticDiagnostic);
+    return {
+      familyId,
+      familyLabel: makeFamilyLabel(familyId),
+      timeframe,
+      splitSegment,
+      dataTier,
+      totalBarsEvaluated: candles.length,
+      usableCompleteBars,
+      decision: overall2.decision,
+      failureReasons: overall2.failureReasons,
+      primaryHorizons: horizons,
+      groups: [bullGroup, bearGroup],
+      sensitivityChecks: sensitivityChecks2,
+      warnings,
+      methodologyNote,
+      diagnostics: {
+        quantileWindow: qWindow,
+        highQuantile: hiQ,
+        meanAbsClvDivergence: meanAbsClvDiv,
+        clvSubstitutionUsed: "NO"
+      }
+    };
+  }
+  if (familyId === "R2_compression") {
+    const ratioThreshold = options.r2RatioThreshold ?? 0.75;
+    const durSplit = Math.max(2, Math.trunc(options.r2DurationSplitBars ?? 6));
+    const volTermRatio = candles.map((_, t) => {
+      const a8 = atr8[t];
+      const a48 = atr48[t];
+      if (a8 === null || a48 === null || a48 <= 0) return null;
+      return a8 / a48;
+    });
+    const hasNativeTrades = supplementary.tradesCount.status === "native";
+    const activityProxy = hasNativeTrades ? "tradesCount" : "volume";
+    if (!hasNativeTrades) {
+      warnings.push(
+        "\u0641\u06CC\u0644\u062F tradesCount \u0628\u0647\u200C\u0635\u0648\u0631\u062A \u06A9\u0627\u0645\u0644 \u0645\u0648\u062C\u0648\u062F \u0646\u06CC\u0633\u062A\u061B \u0646\u0633\u0628\u062A \u0641\u0639\u0627\u0644\u06CC\u062A \u062F\u0631 R2 \u0628\u0647\u200C\u0637\u0648\u0631 \u0634\u0641\u0627\u0641 \u0628\u0627 volume \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646 (degraded) \u0634\u062F\u0647 \u0627\u0633\u062A."
+      );
+    }
+    const activitySeries = candles.map(
+      (c) => hasNativeTrades ? c.tradesCount !== void 0 && c.tradesCount !== null && Number.isFinite(c.tradesCount) ? c.tradesCount : null : c.volume
+    );
+    const streak = computeCompressionStreak(volTermRatio, ratioThreshold);
+    const runR2Groups = (threshold) => {
+      const st = threshold === ratioThreshold ? streak : computeCompressionStreak(volTermRatio, threshold);
+      const lowActIdx = [];
+      const highActIdx = [];
+      const shortCompIdx = [];
+      const longCompIdx = [];
+      for (let t = 96; t < candles.length; t++) {
+        if (candles[t].status !== "complete") continue;
+        const vr = volTermRatio[t];
+        if (vr === null || vr > threshold) continue;
+        const act = activitySeries[t];
+        const actMed = computePriorWindowMedian(activitySeries, t, 96);
+        if (act === null || actMed === null || actMed <= 0) continue;
+        const ratio = act / actMed;
+        if (ratio <= 1) lowActIdx.push(t);
+        else highActIdx.push(t);
+        if (st[t] <= durSplit) shortCompIdx.push(t);
+        else longCompIdx.push(t);
+      }
+      return [
+        evaluateGroupDecision(
+          "r2_low_activity",
+          `\u0641\u0634\u0631\u062F\u06AF\u06CC \u06A9\u0645\u200C\u0641\u0639\u0627\u0644\u06CC\u062A (${activityProxy} Ratio <= 1.0)`,
+          "magnitude",
+          horizons.map(
+            (h) => buildHorizonMetrics(candles, tfMs, timeframe, lowActIdx, volTermRatio, strata, h, "magnitude", costAssumption)
+          ),
+          dataTier,
+          allowSyntheticDiagnostic
+        ),
+        evaluateGroupDecision(
+          "r2_high_activity",
+          `\u0641\u0634\u0631\u062F\u06AF\u06CC \u067E\u0631\u0641\u0639\u0627\u0644\u06CC\u062A (${activityProxy} Ratio > 1.0)`,
+          "magnitude",
+          horizons.map(
+            (h) => buildHorizonMetrics(candles, tfMs, timeframe, highActIdx, volTermRatio, strata, h, "magnitude", costAssumption)
+          ),
+          dataTier,
+          allowSyntheticDiagnostic
+        ),
+        evaluateGroupDecision(
+          "r2_short_duration",
+          `\u0641\u0634\u0631\u062F\u06AF\u06CC \u06A9\u0648\u062A\u0627\u0647 (<= ${durSplit} \u06A9\u0646\u062F\u0644)`,
+          "magnitude",
+          horizons.map(
+            (h) => buildHorizonMetrics(candles, tfMs, timeframe, shortCompIdx, volTermRatio, strata, h, "magnitude", costAssumption)
+          ),
+          dataTier,
+          allowSyntheticDiagnostic
+        ),
+        evaluateGroupDecision(
+          "r2_long_duration",
+          `\u0641\u0634\u0631\u062F\u06AF\u06CC \u0637\u0648\u0644\u0627\u0646\u06CC (> ${durSplit} \u06A9\u0646\u062F\u0644)`,
+          "magnitude",
+          horizons.map(
+            (h) => buildHorizonMetrics(candles, tfMs, timeframe, longCompIdx, volTermRatio, strata, h, "magnitude", costAssumption)
+          ),
+          dataTier,
+          allowSyntheticDiagnostic
+        )
+      ];
+    };
+    const groups = runR2Groups(ratioThreshold);
+    const sensitivityChecks2 = [];
+    if (includeSensitivity) {
+      const pH = horizons[Math.min(1, horizons.length - 1)];
+      for (const altThr of [0.65, 0.85]) {
+        const altGroups = runR2Groups(altThr);
+        const lowGrp = altGroups[0];
+        const m = lowGrp.horizons[Math.min(1, lowGrp.horizons.length - 1)];
+        sensitivityChecks2.push({
+          label: `\u0622\u0633\u062A\u0627\u0646\u0647 \u0641\u0634\u0631\u062F\u06AF\u06CC ATR(8)/ATR(48) <= ${altThr} (\u06A9\u0645\u200C\u0641\u0639\u0627\u0644\u06CC\u062A)`,
+          paramSummary: `ratio <= ${altThr}`,
+          primaryHorizonBars: pH,
+          groupId: "r2_low_activity",
+          nEvents: m.nEvents,
+          nEff: m.nEff,
+          diffVsControlPct: m.absDiffVsControlPct,
+          netAfter1xCostPct: m.slippageStress[0]?.netMeanAfterCostPct ?? 0,
+          decision: lowGrp.decision
+        });
+      }
+    }
+    const overall2 = summarizeOverallDecision(groups, dataTier, allowSyntheticDiagnostic);
+    return {
+      familyId,
+      familyLabel: makeFamilyLabel(familyId),
+      timeframe,
+      splitSegment,
+      dataTier,
+      totalBarsEvaluated: candles.length,
+      usableCompleteBars,
+      decision: overall2.decision,
+      failureReasons: overall2.failureReasons,
+      primaryHorizons: horizons,
+      groups,
+      sensitivityChecks: sensitivityChecks2,
+      warnings,
+      methodologyNote,
+      diagnostics: {
+        volTermRatioThreshold: ratioThreshold,
+        durationSplitBars: durSplit,
+        activityProxy
+      }
+    };
+  }
+  if (familyId === "R3_path_efficiency") {
+    const w = Math.max(4, Math.min(32, Math.trunc(options.r3Window ?? 12)));
+    const impMult = options.r3ImpulseAtrMult ?? 2;
+    const erThr = options.r3ErThreshold ?? 0.5;
+    const runR3 = (win) => {
+      const erSeries = candles.map((_, t) => computePathEfficiency(candles, t, win));
+      const decelSeries = candles.map((_, t) => computeDeceleration(candles, atr48, t, win));
+      const upHighEr = [];
+      const upLowEr = [];
+      const dnHighEr = [];
+      const dnLowEr = [];
+      const decelSamples = [];
+      for (let t = win + 1; t < candles.length; t++) {
+        if (candles[t].status !== "complete") continue;
+        const atrBase = atr48[t - win - 1];
+        if (atrBase === null || atrBase <= 0) continue;
+        const move = candles[t].close - candles[t - win].close;
+        const normMove = Math.abs(move) / atrBase;
+        if (normMove < impMult) continue;
+        const er = erSeries[t];
+        if (er === null) continue;
+        const dec = decelSeries[t];
+        if (dec !== null) decelSamples.push(dec);
+        if (move > 0) {
+          if (er >= erThr) upHighEr.push(t);
+          else upLowEr.push(t);
+        } else {
+          if (er >= erThr) dnHighEr.push(t);
+          else dnLowEr.push(t);
+        }
+      }
+      const groups = [
+        evaluateGroupDecision(
+          "r3_up_high_er",
+          `\u062D\u0631\u06A9\u062A \u0635\u0639\u0648\u062F\u06CC \u0628\u0627 \u06A9\u0627\u0631\u0627\u06CC\u06CC \u0628\u0627\u0644\u0627 (ER >= ${erThr})`,
+          "long",
+          horizons.map(
+            (h) => buildHorizonMetrics(candles, tfMs, timeframe, upHighEr, erSeries, strata, h, "long", costAssumption)
+          ),
+          dataTier,
+          allowSyntheticDiagnostic
+        ),
+        evaluateGroupDecision(
+          "r3_up_low_er",
+          `\u062D\u0631\u06A9\u062A \u0635\u0639\u0648\u062F\u06CC \u067E\u064F\u0631\u0646\u0648\u0633\u0627\u0646 (ER < ${erThr})`,
+          "long",
+          horizons.map(
+            (h) => buildHorizonMetrics(candles, tfMs, timeframe, upLowEr, erSeries, strata, h, "long", costAssumption)
+          ),
+          dataTier,
+          allowSyntheticDiagnostic
+        ),
+        evaluateGroupDecision(
+          "r3_dn_high_er",
+          `\u062D\u0631\u06A9\u062A \u0646\u0632\u0648\u0644\u06CC \u0628\u0627 \u06A9\u0627\u0631\u0627\u06CC\u06CC \u0628\u0627\u0644\u0627 (ER >= ${erThr})`,
+          "short",
+          horizons.map(
+            (h) => buildHorizonMetrics(candles, tfMs, timeframe, dnHighEr, erSeries, strata, h, "short", costAssumption)
+          ),
+          dataTier,
+          allowSyntheticDiagnostic
+        ),
+        evaluateGroupDecision(
+          "r3_dn_low_er",
+          `\u062D\u0631\u06A9\u062A \u0646\u0632\u0648\u0644\u06CC \u067E\u064F\u0631\u0646\u0648\u0633\u0627\u0646 (ER < ${erThr})`,
+          "short",
+          horizons.map(
+            (h) => buildHorizonMetrics(candles, tfMs, timeframe, dnLowEr, erSeries, strata, h, "short", costAssumption)
+          ),
+          dataTier,
+          allowSyntheticDiagnostic
+        )
+      ];
+      return {
+        groups,
+        meanDecel: decelSamples.length > 0 ? roundNum(mean(decelSamples), 4) : null
+      };
+    };
+    const primaryRun2 = runR3(w);
+    const sensitivityChecks2 = [];
+    if (includeSensitivity) {
+      const pH = horizons[Math.min(1, horizons.length - 1)];
+      for (const altW of [8, 16]) {
+        if (altW === w) continue;
+        const alt = runR3(altW);
+        const grp = alt.groups[0];
+        const m = grp.horizons[Math.min(1, grp.horizons.length - 1)];
+        sensitivityChecks2.push({
+          label: `\u067E\u0646\u062C\u0631\u0647 W=${altW} (\u0635\u0639\u0648\u062F\u06CC \u0628\u0627 ER >= ${erThr})`,
+          paramSummary: `W=${altW}, impulse >= ${impMult} ATR`,
+          primaryHorizonBars: pH,
+          groupId: "r3_up_high_er",
+          nEvents: m.nEvents,
+          nEff: m.nEff,
+          diffVsControlPct: m.diffVsControlPct,
+          netAfter1xCostPct: m.slippageStress[0]?.netMeanAfterCostPct ?? 0,
+          decision: grp.decision
+        });
+      }
+    }
+    const overall2 = summarizeOverallDecision(primaryRun2.groups, dataTier, allowSyntheticDiagnostic);
+    return {
+      familyId,
+      familyLabel: makeFamilyLabel(familyId),
+      timeframe,
+      splitSegment,
+      dataTier,
+      totalBarsEvaluated: candles.length,
+      usableCompleteBars,
+      decision: overall2.decision,
+      failureReasons: overall2.failureReasons,
+      primaryHorizons: horizons,
+      groups: primaryRun2.groups,
+      sensitivityChecks: sensitivityChecks2,
+      warnings,
+      methodologyNote,
+      diagnostics: {
+        windowW: w,
+        impulseAtrMult: impMult,
+        erThreshold: erThr,
+        meanDecelerationDiagnostic: primaryRun2.meanDecel
+      }
+    };
+  }
+  const shockMult = options.r4ShockAtrMult ?? 2.5;
+  const strongClvThr = options.r4StrongClvThreshold ?? 0.4;
+  const clvSeries = candles.map((c) => computeClv(c));
+  const volSeries = candles.map((c) => c.volume);
+  const runR4 = (mult) => {
+    const signedClvSeries = new Array(candles.length).fill(null);
+    const upStrong = [];
+    const upReject = [];
+    const dnStrong = [];
+    const dnReject = [];
+    const relVolSamples = [];
+    for (let t = 96; t < candles.length; t++) {
+      if (candles[t].status !== "complete") continue;
+      const atrPrev = atr48[t - 1];
+      if (atrPrev === null || atrPrev <= 0) continue;
+      const body = candles[t].close - candles[t].open;
+      if (Math.abs(body) / atrPrev < mult) continue;
+      const clv = clvSeries[t];
+      if (clv === null) continue;
+      const dir = body >= 0 ? 1 : -1;
+      const sClv = dir * clv;
+      signedClvSeries[t] = sClv;
+      const vMed = computePriorWindowMedian(volSeries, t, 96);
+      if (vMed !== null && vMed > 0) {
+        relVolSamples.push(candles[t].volume / vMed);
+      }
+      if (dir > 0) {
+        if (sClv >= strongClvThr) upStrong.push(t);
+        else upReject.push(t);
+      } else {
+        if (sClv >= strongClvThr) dnStrong.push(t);
+        else dnReject.push(t);
+      }
+    }
+    const groups = [
+      evaluateGroupDecision(
+        "r4_up_strong",
+        `\u0634\u0648\u06A9 \u0635\u0639\u0648\u062F\u06CC \u0628\u0627 \u06A9\u0644\u0648\u0632 \u0642\u0648\u06CC (signedCLV >= ${strongClvThr})`,
+        "long",
+        horizons.map(
+          (h) => buildHorizonMetrics(candles, tfMs, timeframe, upStrong, signedClvSeries, strata, h, "long", costAssumption)
+        ),
+        dataTier,
+        allowSyntheticDiagnostic
+      ),
+      evaluateGroupDecision(
+        "r4_up_reject",
+        `\u0634\u0648\u06A9 \u0635\u0639\u0648\u062F\u06CC \u0628\u0627 \u0631\u062F \u0634\u062F\u0646 \u0642\u06CC\u0645\u062A (signedCLV < ${strongClvThr})`,
+        "short",
+        horizons.map(
+          (h) => buildHorizonMetrics(candles, tfMs, timeframe, upReject, signedClvSeries, strata, h, "short", costAssumption)
+        ),
+        dataTier,
+        allowSyntheticDiagnostic
+      ),
+      evaluateGroupDecision(
+        "r4_dn_strong",
+        `\u0634\u0648\u06A9 \u0646\u0632\u0648\u0644\u06CC \u0628\u0627 \u06A9\u0644\u0648\u0632 \u0642\u0648\u06CC (signedCLV >= ${strongClvThr})`,
+        "short",
+        horizons.map(
+          (h) => buildHorizonMetrics(candles, tfMs, timeframe, dnStrong, signedClvSeries, strata, h, "short", costAssumption)
+        ),
+        dataTier,
+        allowSyntheticDiagnostic
+      ),
+      evaluateGroupDecision(
+        "r4_dn_reject",
+        `\u0634\u0648\u06A9 \u0646\u0632\u0648\u0644\u06CC \u0628\u0627 \u0631\u062F \u0634\u062F\u0646 \u0642\u06CC\u0645\u062A (signedCLV < ${strongClvThr})`,
+        "long",
+        horizons.map(
+          (h) => buildHorizonMetrics(candles, tfMs, timeframe, dnReject, signedClvSeries, strata, h, "long", costAssumption)
+        ),
+        dataTier,
+        allowSyntheticDiagnostic
+      )
+    ];
+    return {
+      groups,
+      meanRelVol: relVolSamples.length > 0 ? roundNum(mean(relVolSamples), 3) : null
+    };
+  };
+  const primaryRun = runR4(shockMult);
+  const sensitivityChecks = [];
+  if (includeSensitivity) {
+    const pH = horizons[Math.min(1, horizons.length - 1)];
+    for (const altMult of [2, 3]) {
+      if (altMult === shockMult) continue;
+      const alt = runR4(altMult);
+      const grp = alt.groups[0];
+      const m = grp.horizons[Math.min(1, grp.horizons.length - 1)];
+      sensitivityChecks.push({
+        label: `\u0622\u0633\u062A\u0627\u0646\u0647 \u0634\u0648\u06A9 ${altMult}\xD7 ATR(48) (\u0635\u0639\u0648\u062F\u06CC \u0628\u0627 \u06A9\u0644\u0648\u0632 \u0642\u0648\u06CC)`,
+        paramSummary: `body >= ${altMult} ATR`,
+        primaryHorizonBars: pH,
+        groupId: "r4_up_strong",
+        nEvents: m.nEvents,
+        nEff: m.nEff,
+        diffVsControlPct: m.diffVsControlPct,
+        netAfter1xCostPct: m.slippageStress[0]?.netMeanAfterCostPct ?? 0,
+        decision: grp.decision
+      });
+    }
+  }
+  const overall = summarizeOverallDecision(primaryRun.groups, dataTier, allowSyntheticDiagnostic);
+  return {
+    familyId,
+    familyLabel: makeFamilyLabel(familyId),
+    timeframe,
+    splitSegment,
+    dataTier,
+    totalBarsEvaluated: candles.length,
+    usableCompleteBars,
+    decision: overall.decision,
+    failureReasons: overall.failureReasons,
+    primaryHorizons: horizons,
+    groups: primaryRun.groups,
+    sensitivityChecks,
+    warnings,
+    methodologyNote,
+    diagnostics: {
+      shockAtrMult: shockMult,
+      strongClvThreshold: strongClvThr,
+      meanRelativeVolume: primaryRun.meanRelVol
+    }
+  };
+}
+
+// src/core/research/nullMarket.ts
+function createMulberry32(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = state + 1831565813 >>> 0;
+    let t = Math.imul(state ^ state >>> 15, 1 | state);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function nextGaussian(rng) {
+  const u1 = Math.max(1e-12, rng());
+  const u2 = rng();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+function generateNullMarketCandles(opts) {
+  const {
+    seed,
+    mode,
+    bars,
+    timeframe,
+    startTimeMs = Date.UTC(2025, 0, 1, 0, 0, 0)
+  } = opts;
+  const rng = createMulberry32(seed);
+  const tfMs = getTimeframeMs(timeframe);
+  const candles = [];
+  let price = 5e4;
+  const baseSigma = timeframe === "1h" ? 6e-3 : 3e-3;
+  let variance = baseSigma * baseSigma;
+  const omega = 0.08 * variance;
+  const alpha = 0.14;
+  const beta = 0.78;
+  let prevReturn = 0;
+  for (let i = 0; i < bars; i++) {
+    if (mode === "volatility_clustered_rw") {
+      variance = omega + alpha * (prevReturn * prevReturn) + beta * variance;
+      const minV = (baseSigma * 0.35) ** 2;
+      const maxV = (baseSigma * 4.5) ** 2;
+      variance = Math.max(minV, Math.min(maxV, variance));
+    } else {
+      variance = baseSigma * baseSigma;
+    }
+    const sigma = Math.sqrt(variance);
+    const z = nextGaussian(rng);
+    const ret = sigma * z;
+    prevReturn = ret;
+    const open = price;
+    const close = Math.max(1, open * Math.exp(ret));
+    const wickUp = Math.abs(nextGaussian(rng)) * sigma * 0.45 * open;
+    const wickDn = Math.abs(nextGaussian(rng)) * sigma * 0.45 * open;
+    const high = Math.max(open, close) + wickUp;
+    const low = Math.max(0.5, Math.min(open, close) - wickDn);
+    const volScale = 0.7 + 0.9 * Math.abs(z) + 0.3 * rng();
+    const volume = Math.max(1, 200 * volScale);
+    const midPrice = (open + high + low + close) / 4;
+    const quoteVolume = volume * midPrice;
+    const tradesCount = Math.max(10, Math.round(600 * volScale));
+    const rawFrac = 0.5 + 0.12 * Math.tanh(z * 0.7) + 0.07 * nextGaussian(rng);
+    const takerFrac = Math.max(0.05, Math.min(0.95, rawFrac));
+    const takerBuyBaseVolume = volume * takerFrac;
+    const takerBuyQuoteVolume = quoteVolume * takerFrac;
+    const openTime = startTimeMs + i * tfMs;
+    candles.push({
+      openTime,
+      closeTime: openTime + tfMs - 1,
+      open,
+      high,
+      low,
+      close,
+      volume,
+      quoteVolume,
+      tradesCount,
+      takerBuyBaseVolume,
+      takerBuyQuoteVolume,
+      status: "complete",
+      sourceBarsCount: 1,
+      expectedBarsCount: 1,
+      coverageRatio: 1
+    });
+    price = close;
+  }
+  return candles;
+}
+var DEFAULT_NULL_SEEDS = [101, 202, 303, 404, 505];
+var FAMILIES_TO_CHECK = [
+  "R1_taker_flow",
+  "R2_compression",
+  "R3_path_efficiency",
+  "R4_post_shock"
+];
+function runNullMarketSuite(params) {
+  const timeframe = params?.timeframe ?? "15m";
+  const barsPerSeed = Math.max(600, Math.min(4e3, Math.trunc(params?.barsPerSeed ?? 1600)));
+  const seeds = params?.seeds && params.seeds.length > 0 ? params.seeds : DEFAULT_NULL_SEEDS;
+  const modes = [];
+  for (const mode of ["random_walk", "volatility_clustered_rw"]) {
+    const entries = [];
+    let dirTotal = 0;
+    let dirFalsePasses = 0;
+    let dirMaxAbsDiff = 0;
+    let magTotal = 0;
+    let magPositive = 0;
+    const magDiffs = [];
+    for (const seed of seeds) {
+      const candles = generateNullMarketCandles({ seed, mode, bars: barsPerSeed, timeframe });
+      for (const familyId of FAMILIES_TO_CHECK) {
+        const res = runEventStudy({
+          familyId,
+          candles,
+          timeframe,
+          splitSegment: "discovery",
+          dataTier: "orderflow_native",
+          allowSyntheticDiagnostic: true,
+          includeSensitivity: false
+        });
+        for (const grp of res.groups) {
+          const primary = grp.horizons[Math.min(1, grp.horizons.length - 1)];
+          if (!primary) continue;
+          const isMagnitude = grp.directionBias === "magnitude";
+          const diff = isMagnitude ? primary.absDiffVsControlPct : primary.diffVsControlPct;
+          entries.push({
+            seed,
+            familyId,
+            checkType: isMagnitude ? "magnitude" : "directional",
+            primaryHorizonBars: primary.horizonBars,
+            groupId: grp.groupId,
+            nEvents: primary.nEvents,
+            nEff: primary.nEff,
+            diffVsControlPct: diff,
+            decision: grp.decision
+          });
+          if (isMagnitude) {
+            magTotal++;
+            if (diff > 0) magPositive++;
+            magDiffs.push(diff);
+          } else {
+            dirTotal++;
+            if (grp.decision === "PASS") dirFalsePasses++;
+            if (Math.abs(diff) > dirMaxAbsDiff) dirMaxAbsDiff = Math.abs(diff);
+          }
+        }
+      }
+    }
+    const magMeanDiff = magDiffs.length > 0 ? magDiffs.reduce((a, b) => a + b, 0) / magDiffs.length : 0;
+    modes.push({
+      mode,
+      modeLabel: mode === "random_walk" ? "\u062D\u0627\u0644\u062A \u06F1 \xB7 \u06AF\u0627\u0645 \u062A\u0635\u0627\u062F\u0641\u06CC (Random Walk)" : "\u062D\u0627\u0644\u062A \u06F2 \xB7 \u06AF\u0627\u0645 \u062A\u0635\u0627\u062F\u0641\u06CC \u0628\u0627 \u062E\u0648\u0634\u0647\u200C\u0628\u0646\u062F\u06CC \u0646\u0648\u0633\u0627\u0646 (GARCH-like RW)",
+      barsPerSeed,
+      seedsUsed: [...seeds],
+      directionalTotalChecks: dirTotal,
+      directionalFalsePasses: dirFalsePasses,
+      directionalMaxAbsDiffPct: Number(dirMaxAbsDiff.toFixed(4)),
+      magnitudeTotalChecks: magTotal,
+      magnitudePositiveChecks: magPositive,
+      magnitudeMeanDiffPct: Number(magMeanDiff.toFixed(4)),
+      entries
+    });
+  }
+  const totalFalsePasses = modes.reduce((acc, m) => acc + m.directionalFalsePasses, 0);
+  const totalDirChecks = modes.reduce((acc, m) => acc + m.directionalTotalChecks, 0);
+  const falsePassRate = totalDirChecks > 0 ? totalFalsePasses / totalDirChecks : 0;
+  return {
+    executedAt: Date.now(),
+    timeframe,
+    modes,
+    overallVerdict: falsePassRate <= 0.05 ? "clean" : "warning",
+    explanation: falsePassRate <= 0.05 ? `\u0622\u0632\u0645\u0648\u0646 \u0628\u0627\u0632\u0627\u0631 \u067E\u0648\u0686 \u0633\u0627\u0644\u0645 \u0627\u0633\u062A: \u062F\u0631 \u0645\u062C\u0645\u0648\u0639 ${totalDirChecks} \u0628\u0631\u0631\u0633\u06CC \u062C\u0647\u062A\u06CC \u0631\u0648\u06CC \u062F\u0627\u062F\u0647\u200C\u0647\u0627\u06CC \u0628\u06CC\u200C\u0645\u0639\u0646\u06CC\u060C \u0641\u0642\u0637 ${totalFalsePasses} \u0645\u0648\u0631\u062F PASS \u06A9\u0627\u0630\u0628 (${(falsePassRate * 100).toFixed(1)}%) \u062B\u0628\u062A \u0634\u062F. \u0628\u0631\u0631\u0633\u06CC\u200C\u0647\u0627\u06CC \u0627\u0646\u062F\u0627\u0632\u0647/\u0646\u0648\u0633\u0627\u0646 (R2) \u062C\u062F\u0627\u06AF\u0627\u0646\u0647 \u0627\u0632 \u0628\u0631\u0631\u0633\u06CC\u200C\u0647\u0627\u06CC \u062C\u0647\u062A\u06CC \u06AF\u0632\u0627\u0631\u0634 \u0634\u062F\u0647\u200C\u0627\u0646\u062F.` : `\u0647\u0634\u062F\u0627\u0631 \u06A9\u0627\u0644\u06CC\u0628\u0631\u0627\u0633\u06CC\u0648\u0646: \u0646\u0631\u062E PASS \u06A9\u0627\u0630\u0628 \u062F\u0631 \u0628\u0631\u0631\u0633\u06CC\u200C\u0647\u0627\u06CC \u062C\u0647\u062A\u06CC ${(falsePassRate * 100).toFixed(1)}% (${totalFalsePasses}/${totalDirChecks}) \u0627\u0633\u062A\u061B \u067E\u06CC\u0634 \u0627\u0632 \u0627\u062A\u06A9\u0627 \u0628\u0647 \u0646\u062A\u0627\u06CC\u062C \u0628\u0627\u0632\u0627\u0631 \u0648\u0627\u0642\u0639\u06CC \u0628\u0627\u06CC\u062F \u0622\u0633\u062A\u0627\u0646\u0647\u200C\u0647\u0627 \u0628\u0627\u0632\u0628\u06CC\u0646\u06CC \u0634\u0648\u0646\u062F.`
+  };
+}
 
 // src/core/strategies/analytics.ts
 function buildBucketStats(label, trades) {
@@ -25108,6 +26446,770 @@ function computeStrategyAnalytics(input) {
     byPeriod
   };
 }
+
+// src/core/strategies/trendStagedStrategy.ts
+var DEFAULT_TREND_STAGED_PARAMS = {
+  minBars: 12,
+  maxBars: 50,
+  minMovePercent: 2.5,
+  trendSearchMethod: "no_overlap",
+  gapBars: 5,
+  entryWindowMultiplier: 2,
+  tpPercentM: 60,
+  slPercentK: 30,
+  pos1SizePct: 15,
+  pos2SizePct: 25,
+  pos3SizePct: 40
+};
+function mergeTrendStagedParams(raw) {
+  const src = raw ?? {};
+  const numOrDefault = (key, def) => {
+    const val = src[key];
+    if (val === void 0 || val === null || val === "") return def;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : def;
+  };
+  const methodRaw = src.trendSearchMethod;
+  const trendSearchMethod = methodRaw === "gap_overlap" || methodRaw === "no_overlap" ? methodRaw : DEFAULT_TREND_STAGED_PARAMS.trendSearchMethod;
+  return {
+    minBars: numOrDefault("minBars", DEFAULT_TREND_STAGED_PARAMS.minBars),
+    maxBars: numOrDefault("maxBars", DEFAULT_TREND_STAGED_PARAMS.maxBars),
+    minMovePercent: numOrDefault("minMovePercent", DEFAULT_TREND_STAGED_PARAMS.minMovePercent),
+    trendSearchMethod,
+    gapBars: numOrDefault("gapBars", DEFAULT_TREND_STAGED_PARAMS.gapBars),
+    entryWindowMultiplier: numOrDefault(
+      "entryWindowMultiplier",
+      DEFAULT_TREND_STAGED_PARAMS.entryWindowMultiplier
+    ),
+    tpPercentM: numOrDefault("tpPercentM", DEFAULT_TREND_STAGED_PARAMS.tpPercentM),
+    slPercentK: numOrDefault("slPercentK", DEFAULT_TREND_STAGED_PARAMS.slPercentK),
+    pos1SizePct: numOrDefault("pos1SizePct", DEFAULT_TREND_STAGED_PARAMS.pos1SizePct),
+    pos2SizePct: numOrDefault("pos2SizePct", DEFAULT_TREND_STAGED_PARAMS.pos2SizePct),
+    pos3SizePct: numOrDefault("pos3SizePct", DEFAULT_TREND_STAGED_PARAMS.pos3SizePct)
+  };
+}
+var DEFAULT_ACCOUNT_CONFIG = {
+  initialCapital: 1e4,
+  commissionPct: 0.05,
+  slippagePct: 0.02,
+  qtyStep: 1e-4,
+  executionMode: "net_tv",
+  ambiguousBarPolicy: "tv_ohlc"
+};
+function classifyDecisionCandle(candle, threshold25, side) {
+  const eps = Math.max(1e-15, threshold25 * 1e-12);
+  const bodySize = Math.abs(candle.close - candle.open);
+  const bodyTop = Math.max(candle.open, candle.close);
+  const bodyBottom = Math.min(candle.open, candle.close);
+  const wickSize = side === "upper" ? candle.high - bodyTop : bodyBottom - candle.low;
+  const isSpike = bodySize > threshold25 + eps;
+  if (!isSpike) return "C";
+  const isLongWick = wickSize > threshold25 + eps;
+  return isLongWick ? "A" : "B";
+}
+function resolveP1Direction(trendDirection, candleClass) {
+  if (trendDirection === "bearish") {
+    return candleClass === "B" ? "short" : "long";
+  }
+  return candleClass === "B" ? "long" : "short";
+}
+function resolveFollowupDirection(prevDirection, candleClass) {
+  if (candleClass === "B") {
+    return prevDirection === "long" ? "short" : "long";
+  }
+  return prevDirection;
+}
+function detectShortestValidTrendAtBar(candles, endIdx, minBars, maxBars, minMovePercent, minAllowedStartIdx) {
+  if (endIdx < minBars - 1) return null;
+  const maxPossibleL = Math.min(maxBars, endIdx - minAllowedStartIdx + 1);
+  if (maxPossibleL < minBars) return null;
+  const endCandle = candles[endIdx];
+  const relEps = 1e-12;
+  let innerMaxHigh = -Infinity;
+  let innerMinLow = Infinity;
+  const initStart = endIdx - minBars + 1;
+  for (let k = initStart + 1; k <= endIdx - 1; k++) {
+    const c = candles[k];
+    if (c.high > innerMaxHigh) innerMaxHigh = c.high;
+    if (c.low < innerMinLow) innerMinLow = c.low;
+  }
+  let canStillBearish = true;
+  let canStillBullish = true;
+  for (let L = minBars; L <= maxPossibleL; L++) {
+    const startIdx = endIdx - L + 1;
+    const startCandle = candles[startIdx];
+    if (L > minBars) {
+      const prevStart = candles[startIdx + 1];
+      if (prevStart.high > innerMaxHigh) innerMaxHigh = prevStart.high;
+      if (prevStart.low < innerMinLow) innerMinLow = prevStart.low;
+    }
+    if (innerMinLow < endCandle.low) canStillBearish = false;
+    if (innerMaxHigh > endCandle.high) canStillBullish = false;
+    if (!canStillBearish && !canStillBullish) {
+      break;
+    }
+    let bearishCandidate = null;
+    if (canStillBearish && startCandle.high > 0 && endCandle.high <= startCandle.high && startCandle.low >= endCandle.low && innerMaxHigh <= startCandle.high) {
+      const rBear = startCandle.high - endCandle.low;
+      if (rBear > 0) {
+        const dBear = rBear / startCandle.high * 100;
+        if (dBear >= minMovePercent - relEps) {
+          bearishCandidate = {
+            direction: "bearish",
+            startIdx,
+            endIdx,
+            L,
+            R: rBear,
+            D: dBear,
+            startPrice: startCandle.high,
+            endPrice: endCandle.low,
+            minPrice: endCandle.low,
+            maxPrice: startCandle.high
+          };
+        }
+      }
+    }
+    let bullishCandidate = null;
+    if (canStillBullish && startCandle.low > 0 && endCandle.low >= startCandle.low && startCandle.high <= endCandle.high && innerMinLow >= startCandle.low) {
+      const rBull = endCandle.high - startCandle.low;
+      if (rBull > 0) {
+        const dBull = rBull / startCandle.low * 100;
+        if (dBull >= minMovePercent - relEps) {
+          bullishCandidate = {
+            direction: "bullish",
+            startIdx,
+            endIdx,
+            L,
+            R: rBull,
+            D: dBull,
+            startPrice: startCandle.low,
+            endPrice: endCandle.high,
+            minPrice: startCandle.low,
+            maxPrice: endCandle.high
+          };
+        }
+      }
+    }
+    if (bearishCandidate && bullishCandidate) {
+      return bearishCandidate.D >= bullishCandidate.D ? bearishCandidate : bullishCandidate;
+    }
+    if (bearishCandidate) return bearishCandidate;
+    if (bullishCandidate) return bullishCandidate;
+  }
+  return null;
+}
+function roundQtyToStep(rawQty, qtyStep) {
+  if (!Number.isFinite(rawQty) || rawQty <= 0) return 0;
+  if (qtyStep <= 0) return rawQty;
+  const inv = 1 / qtyStep;
+  const stepped = Math.floor((rawQty + 1e-12) * inv) / inv;
+  return stepped > 0 ? Number(stepped.toFixed(10)) : 0;
+}
+function resolveBothTargetsHit(candle, direction, policy) {
+  if (policy === "conservative_sl") return "sl";
+  if (policy === "optimistic_tp") return "tp";
+  const distToHigh = Math.abs(candle.high - candle.open);
+  const distToLow = Math.abs(candle.open - candle.low);
+  const highFirst = distToHigh <= distToLow;
+  if (direction === "long") {
+    return highFirst ? "tp" : "sl";
+  }
+  return highFirst ? "sl" : "tp";
+}
+function runTrendStagedBacktest(input) {
+  const tStartPerf = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const { datasetId, symbol, exchange, marketType, timeframe, candles, account } = input;
+  const params = mergeTrendStagedParams(input.params);
+  const warnings = [];
+  if (candles.length === 0) {
+    return {
+      strategyId: "trend_staged_v1",
+      strategyName: "\u062A\u0634\u062E\u06CC\u0635 \u0631\u0648\u0646\u062F \u0648 \u0648\u0631\u0648\u062F \u0645\u0631\u062D\u0644\u0647\u200C\u0627\u06CC (\u06F3 \u067E\u0648\u0632\u06CC\u0634\u0646)",
+      datasetId,
+      symbol,
+      exchange,
+      marketType,
+      timeframe,
+      rangeStartMs: 0,
+      rangeEndMs: 0,
+      candlesCount: 0,
+      formingBarsSkipped: 0,
+      params: { ...params },
+      account: { ...account },
+      trends: [],
+      decisionMarkers: [],
+      cycles: [],
+      trades: [],
+      equityCurve: [],
+      summary: computeStrategyAnalytics({
+        cycles: [],
+        trades: [],
+        equityCurve: [],
+        candles: [],
+        initialCapital: account.initialCapital
+      }),
+      executionMs: 0,
+      warnings: ["\u0647\u06CC\u0686 \u06A9\u0646\u062F\u0644\u06CC \u062F\u0631 \u0628\u0627\u0632\u0647 \u0627\u0646\u062A\u062E\u0627\u0628\u200C\u0634\u062F\u0647 \u0648\u062C\u0648\u062F \u0646\u062F\u0627\u0631\u062F."]
+    };
+  }
+  if (candles.length < params.minBars) {
+    warnings.push(`\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644\u200C\u0647\u0627 (${candles.length}) \u06A9\u0645\u062A\u0631 \u0627\u0632 \u062D\u062F\u0627\u0642\u0644 \u0637\u0648\u0644 \u0631\u0648\u0646\u062F (${params.minBars}) \u0627\u0633\u062A.`);
+  }
+  let cash = account.initialCapital;
+  let peakEquity = account.initialCapital;
+  const commissionRate = Math.max(0, account.commissionPct) / 100;
+  const slippageRate = Math.max(0, account.slippagePct) / 100;
+  const cycles = [];
+  const cycleById = /* @__PURE__ */ new Map();
+  const allTrades = [];
+  const allMarkers = [];
+  const openTrades = [];
+  let pendingOrders = [];
+  const equityCurve = [];
+  let lastTrendEndIdx = -1;
+  let cycleCounter = 0;
+  let tradeCounter = 0;
+  let markerCounter = 0;
+  let formingBarsSkipped = 0;
+  const computeMarkEquity = (markPrice) => {
+    let unrealized = 0;
+    for (const ot of openTrades) {
+      const diff = ot.direction === "long" ? markPrice - ot.entryPrice : ot.entryPrice - markPrice;
+      unrealized += diff * ot.qty;
+    }
+    return { equity: cash + unrealized, unrealized };
+  };
+  const closeTrade = (trade, exitBarIdx, exitTimeMs, rawExitPrice, reason, bothTargetsTouchedOnBar = false, reversingCycleId) => {
+    const exitPrice = reason === "reversed_by_cycle" ? trade.direction === "long" ? rawExitPrice * (1 - slippageRate) : rawExitPrice * (1 + slippageRate) : rawExitPrice;
+    const grossPnl = trade.direction === "long" ? (exitPrice - trade.entryPrice) * trade.qty : (trade.entryPrice - exitPrice) * trade.qty;
+    const exitComm = trade.qty * exitPrice * commissionRate;
+    cash += grossPnl - exitComm;
+    trade.exitBarIdx = exitBarIdx;
+    trade.exitTimeMs = exitTimeMs;
+    trade.exitPrice = exitPrice;
+    trade.exitReason = reason;
+    trade.grossPnl = grossPnl;
+    trade.commissionPaid += exitComm;
+    trade.netPnl = grossPnl - trade.commissionPaid;
+    trade.pnlPercentOnNotional = trade.notionalValue > 0 ? trade.netPnl / trade.notionalValue * 100 : 0;
+    trade.pnlPercentOnEquity = trade.equityAtDecision > 0 ? trade.netPnl / trade.equityAtDecision * 100 : 0;
+    trade.holdingBars = Math.max(0, exitBarIdx - trade.entryBarIdx + 1);
+    trade.bothTargetsTouchedOnBar = bothTargetsTouchedOnBar || void 0;
+    trade.reversingCycleId = reversingCycleId;
+    const cycle = cycleById.get(trade.cycleId);
+    if (cycle) {
+      cycle.totalNetPnl += trade.netPnl;
+      cycle.totalCommission += exitComm;
+    }
+    const idxInOpen = openTrades.indexOf(trade);
+    if (idxInOpen >= 0) {
+      openTrades.splice(idxInOpen, 1);
+    }
+  };
+  for (let t = 0; t < candles.length; t++) {
+    const bar = candles[t];
+    const isClosedBar = bar.status !== "forming";
+    if (!isClosedBar) {
+      formingBarsSkipped++;
+    }
+    if (pendingOrders.length > 0) {
+      const dueOrders = pendingOrders.filter((o) => o.targetOpenBarIdx === t);
+      pendingOrders = pendingOrders.filter((o) => o.targetOpenBarIdx > t);
+      for (const order of dueOrders) {
+        const cycle = cycleById.get(order.cycleId);
+        if (!cycle || cycle.status !== "active") continue;
+        if (t > cycle.windowEndBarIdx) {
+          cycle.status = "completed";
+          cycle.endReason = "time_expired";
+          cycle.endTimeMs = bar.openTime;
+          continue;
+        }
+        if (order.qty <= 0) {
+          continue;
+        }
+        if (account.executionMode === "net_tv") {
+          const opposing = openTrades.filter((ot) => ot.direction !== order.direction);
+          for (const opp of opposing) {
+            closeTrade(opp, t, bar.openTime, bar.open, "reversed_by_cycle", false, cycle.id);
+            const oppCycle = cycleById.get(opp.cycleId);
+            if (oppCycle && oppCycle.status === "active") {
+              oppCycle.status = "completed";
+              oppCycle.endReason = "reversed_by_cycle";
+              oppCycle.endTimeMs = bar.openTime;
+              oppCycle.pnlAttributable = true;
+            }
+            pendingOrders = pendingOrders.filter((p) => p.cycleId !== opp.cycleId);
+          }
+        }
+        const fillPrice = order.direction === "long" ? bar.open * (1 + slippageRate) : bar.open * (1 - slippageRate);
+        const notionalValue = order.qty * fillPrice;
+        const entryComm = notionalValue * commissionRate;
+        cash -= entryComm;
+        const tpDist = cycle.R * (params.tpPercentM / 100);
+        const slDist = cycle.R * (params.slPercentK / 100);
+        const tpPrice = order.direction === "long" ? fillPrice + tpDist : fillPrice - tpDist;
+        const slPrice = order.direction === "long" ? fillPrice - slDist : fillPrice + slDist;
+        tradeCounter++;
+        const newTrade = {
+          id: `tr_${tradeCounter}`,
+          cycleId: cycle.id,
+          cycleNumber: cycle.cycleNumber,
+          positionNumber: order.positionNumber,
+          direction: order.direction,
+          signalBarIdx: order.signalBarIdx,
+          signalTimeMs: order.signalTimeMs,
+          signalCandleClass: order.signalCandleClass,
+          entryBarIdx: t,
+          entryTimeMs: bar.openTime,
+          entryPrice: fillPrice,
+          qty: order.qty,
+          notionalValue,
+          equityAtDecision: order.equityAtDecision,
+          sizePct: order.sizePct,
+          tpPrice,
+          slPrice,
+          exitReason: "open",
+          grossPnl: 0,
+          commissionPaid: entryComm,
+          netPnl: -entryComm,
+          pnlPercentOnNotional: 0,
+          pnlPercentOnEquity: 0,
+          holdingBars: 1
+        };
+        cycle.positionsOpened = order.positionNumber;
+        cycle.totalNetPnl -= entryComm;
+        cycle.totalCommission += entryComm;
+        cycle.trades.push(newTrade);
+        allTrades.push(newTrade);
+        openTrades.push(newTrade);
+      }
+    }
+    const snapshotOpen = [...openTrades];
+    for (const trade of snapshotOpen) {
+      const tpTouched = trade.direction === "long" ? bar.high >= trade.tpPrice : bar.low <= trade.tpPrice;
+      const slTouched = trade.direction === "long" ? bar.low <= trade.slPrice : bar.high >= trade.slPrice;
+      if (!tpTouched && !slTouched) continue;
+      const bothTouched = tpTouched && slTouched;
+      const outcome = bothTouched ? resolveBothTargetsHit(bar, trade.direction, account.ambiguousBarPolicy) : tpTouched ? "tp" : "sl";
+      const cycle = cycleById.get(trade.cycleId);
+      if (!cycle) continue;
+      if (outcome === "tp") {
+        const tpFill = trade.direction === "long" ? trade.tpPrice * (1 - slippageRate * 0.25) : trade.tpPrice * (1 + slippageRate * 0.25);
+        closeTrade(trade, t, bar.closeTime, tpFill, "tp", bothTouched);
+        cycle.status = "completed";
+        cycle.endReason = "tp_hit";
+        cycle.endTimeMs = bar.closeTime;
+      } else {
+        const slFill = trade.direction === "long" ? trade.slPrice * (1 - slippageRate * 0.5) : trade.slPrice * (1 + slippageRate * 0.5);
+        closeTrade(trade, t, bar.closeTime, slFill, "sl", bothTouched);
+        if (!isClosedBar) {
+          cycle.status = "completed";
+          cycle.endReason = "open_at_end";
+          cycle.endTimeMs = bar.closeTime;
+          continue;
+        }
+        const evalSide = trade.direction === "long" ? "lower" : "upper";
+        const slCandleClass = classifyDecisionCandle(bar, cycle.threshold25, evalSide);
+        if (cycle.positionsOpened >= 3) {
+          markerCounter++;
+          const slMarker = {
+            id: `dm_${markerCounter}`,
+            cycleId: cycle.id,
+            timeMs: bar.openTime,
+            price: bar.close,
+            high: bar.high,
+            low: bar.low,
+            candleClass: slCandleClass,
+            purpose: "sl_trigger",
+            evaluatedSide: evalSide
+          };
+          cycle.decisionMarkers.push(slMarker);
+          allMarkers.push(slMarker);
+          cycle.status = "completed";
+          cycle.endReason = "sl_3_failed";
+          cycle.endTimeMs = bar.closeTime;
+        } else {
+          const nextBarIdx = t + 1;
+          const nextDir = resolveFollowupDirection(trade.direction, slCandleClass);
+          markerCounter++;
+          const slMarker = {
+            id: `dm_${markerCounter}`,
+            cycleId: cycle.id,
+            timeMs: bar.openTime,
+            price: bar.close,
+            high: bar.high,
+            low: bar.low,
+            candleClass: slCandleClass,
+            purpose: "sl_trigger",
+            evaluatedSide: evalSide,
+            resultingDirection: nextBarIdx <= cycle.windowEndBarIdx ? nextDir : void 0
+          };
+          cycle.decisionMarkers.push(slMarker);
+          allMarkers.push(slMarker);
+          if (nextBarIdx > cycle.windowEndBarIdx) {
+            cycle.status = "completed";
+            cycle.endReason = "time_expired";
+            cycle.endTimeMs = bar.closeTime;
+          } else if (nextBarIdx >= candles.length) {
+            cycle.status = "completed";
+            cycle.endReason = "no_next_bar";
+            cycle.endTimeMs = bar.closeTime;
+          } else {
+            const nextPosNum = cycle.positionsOpened + 1;
+            const sizePct = nextPosNum === 2 ? params.pos2SizePct : params.pos3SizePct;
+            const { equity: equity2 } = computeMarkEquity(bar.close);
+            const alloc = Math.max(0, equity2) * (sizePct / 100);
+            const qty = roundQtyToStep(alloc / Math.max(1e-12, bar.close), account.qtyStep);
+            pendingOrders.push({
+              cycleId: cycle.id,
+              positionNumber: nextPosNum,
+              direction: nextDir,
+              signalBarIdx: t,
+              signalTimeMs: bar.openTime,
+              signalCandleClass: slCandleClass,
+              targetOpenBarIdx: nextBarIdx,
+              sizePct,
+              qty,
+              equityAtDecision: equity2
+            });
+          }
+        }
+      }
+    }
+    if (isClosedBar) {
+      let searchAllowed = true;
+      let minAllowedStartIdx = 0;
+      if (params.trendSearchMethod === "no_overlap") {
+        minAllowedStartIdx = lastTrendEndIdx >= 0 ? lastTrendEndIdx + 1 : 0;
+        searchAllowed = t - minAllowedStartIdx + 1 >= params.minBars;
+      } else {
+        const gap = Math.max(0, Math.floor(params.gapBars));
+        searchAllowed = lastTrendEndIdx < 0 || t >= lastTrendEndIdx + gap + 1;
+        minAllowedStartIdx = 0;
+      }
+      if (searchAllowed) {
+        const detected = detectShortestValidTrendAtBar(
+          candles,
+          t,
+          params.minBars,
+          params.maxBars,
+          params.minMovePercent,
+          minAllowedStartIdx
+        );
+        if (detected) {
+          lastTrendEndIdx = t;
+          cycleCounter++;
+          const cycleId = `cyc_${cycleCounter}`;
+          const threshold25 = detected.R * 0.25;
+          const evalSide = detected.direction === "bearish" ? "lower" : "upper";
+          const endCandleClass = classifyDecisionCandle(bar, threshold25, evalSide);
+          const p1Direction = resolveP1Direction(detected.direction, endCandleClass);
+          const entryMult = Number.isFinite(params.entryWindowMultiplier) && params.entryWindowMultiplier > 0 ? params.entryWindowMultiplier : DEFAULT_TREND_STAGED_PARAMS.entryWindowMultiplier;
+          const windowBarsAllowed = Math.max(1, Math.floor(entryMult * detected.L));
+          const windowStartBarIdx = t + 1;
+          const windowEndBarIdx = t + windowBarsAllowed;
+          const trendOverlay = {
+            id: `trnd_${cycleCounter}`,
+            cycleId,
+            trendNumber: cycleCounter,
+            direction: detected.direction,
+            startTimeMs: candles[detected.startIdx].openTime,
+            endTimeMs: bar.openTime,
+            startPrice: detected.startPrice,
+            endPrice: detected.endPrice,
+            minPrice: detected.minPrice,
+            maxPrice: detected.maxPrice,
+            lengthBars: detected.L,
+            movePercent: detected.D,
+            priceRangeR: detected.R,
+            endCandleClass
+          };
+          markerCounter++;
+          const startMarker = {
+            id: `dm_${markerCounter}`,
+            cycleId,
+            timeMs: bar.openTime,
+            price: bar.close,
+            high: bar.high,
+            low: bar.low,
+            candleClass: endCandleClass,
+            purpose: "trend_end",
+            evaluatedSide: evalSide,
+            resultingDirection: p1Direction
+          };
+          allMarkers.push(startMarker);
+          const hasNextBar = t + 1 < candles.length;
+          const cycle = {
+            id: cycleId,
+            cycleNumber: cycleCounter,
+            trend: trendOverlay,
+            startBarIdx: detected.startIdx,
+            endBarIdx: t,
+            L: detected.L,
+            R: detected.R,
+            D: detected.D,
+            threshold25,
+            endCandleClass,
+            windowStartBarIdx,
+            windowEndBarIdx,
+            windowBarsAllowed,
+            entryWindowMultiplier: entryMult,
+            positionsOpened: 0,
+            trades: [],
+            decisionMarkers: [startMarker],
+            status: hasNextBar ? "active" : "completed",
+            endReason: hasNextBar ? "open_at_end" : "no_next_bar",
+            endTimeMs: bar.closeTime,
+            totalNetPnl: 0,
+            totalCommission: 0,
+            pnlAttributable: true
+          };
+          cycles.push(cycle);
+          cycleById.set(cycleId, cycle);
+          if (hasNextBar) {
+            const { equity: equity2 } = computeMarkEquity(bar.close);
+            const alloc = Math.max(0, equity2) * (params.pos1SizePct / 100);
+            const qty = roundQtyToStep(alloc / Math.max(1e-12, bar.close), account.qtyStep);
+            pendingOrders.push({
+              cycleId,
+              positionNumber: 1,
+              direction: p1Direction,
+              signalBarIdx: t,
+              signalTimeMs: bar.openTime,
+              signalCandleClass: endCandleClass,
+              targetOpenBarIdx: t + 1,
+              sizePct: params.pos1SizePct,
+              qty,
+              equityAtDecision: equity2
+            });
+          }
+        }
+      }
+    }
+    const { equity, unrealized } = computeMarkEquity(bar.close);
+    if (equity > peakEquity) peakEquity = equity;
+    const drawdownValue = Math.max(0, peakEquity - equity);
+    const drawdownPercent = peakEquity > 0 ? drawdownValue / peakEquity * 100 : 0;
+    let netUnits = 0;
+    for (const ot of openTrades) {
+      netUnits += ot.direction === "long" ? ot.qty : -ot.qty;
+    }
+    equityCurve.push({
+      barIdx: t,
+      timeMs: bar.openTime,
+      equity,
+      cash,
+      unrealizedPnl: unrealized,
+      drawdownValue,
+      drawdownPercent,
+      netPositionUnits: netUnits
+    });
+  }
+  const lastCandle = candles[candles.length - 1];
+  for (const ot of openTrades) {
+    const diff = ot.direction === "long" ? lastCandle.close - ot.entryPrice : ot.entryPrice - lastCandle.close;
+    ot.grossPnl = diff * ot.qty;
+    ot.netPnl = ot.grossPnl - ot.commissionPaid;
+    ot.pnlPercentOnNotional = ot.notionalValue > 0 ? ot.netPnl / ot.notionalValue * 100 : 0;
+    ot.pnlPercentOnEquity = ot.equityAtDecision > 0 ? ot.netPnl / ot.equityAtDecision * 100 : 0;
+    ot.holdingBars = Math.max(1, candles.length - ot.entryBarIdx);
+  }
+  for (const c of cycles) {
+    if (c.status === "active") {
+      c.status = "completed";
+      c.endReason = "open_at_end";
+      c.endTimeMs = lastCandle.closeTime;
+    }
+  }
+  const summary = computeStrategyAnalytics({
+    cycles,
+    trades: allTrades,
+    equityCurve,
+    candles,
+    initialCapital: account.initialCapital
+  });
+  const tEndPerf = typeof performance !== "undefined" ? performance.now() : Date.now();
+  return {
+    strategyId: "trend_staged_v1",
+    strategyName: "\u062A\u0634\u062E\u06CC\u0635 \u0631\u0648\u0646\u062F \u0648 \u0648\u0631\u0648\u062F \u0645\u0631\u062D\u0644\u0647\u200C\u0627\u06CC (\u06F3 \u067E\u0648\u0632\u06CC\u0634\u0646)",
+    datasetId,
+    symbol,
+    exchange,
+    marketType,
+    timeframe,
+    rangeStartMs: candles[0].openTime,
+    rangeEndMs: candles[candles.length - 1].closeTime,
+    candlesCount: candles.length,
+    formingBarsSkipped,
+    params: { ...params },
+    account: { ...account },
+    trends: cycles.map((c) => c.trend),
+    decisionMarkers: allMarkers,
+    cycles,
+    trades: allTrades,
+    equityCurve,
+    summary,
+    executionMs: Math.round(tEndPerf - tStartPerf),
+    warnings
+  };
+}
+var trendStagedStrategyDefinition = {
+  id: "trend_staged_v1",
+  name: "\u062A\u0634\u062E\u06CC\u0635 \u0631\u0648\u0646\u062F \u0648 \u0648\u0631\u0648\u062F \u0645\u0631\u062D\u0644\u0647\u200C\u0627\u06CC (\u06F3 \u067E\u0648\u0632\u06CC\u0634\u0646)",
+  shortName: "\u0631\u0648\u0646\u062F + \u06F3 \u0648\u0631\u0648\u062F \u0645\u0631\u062D\u0644\u0647\u200C\u0627\u06CC",
+  version: "1.0.0",
+  description: "\u0634\u0646\u0627\u0633\u0627\u06CC\u06CC \u0639\u0644\u0651\u06CC \u06A9\u0648\u062A\u0627\u0647\u200C\u062A\u0631\u06CC\u0646 \u0628\u0627\u0632\u0647 \u0645\u0639\u062A\u0628\u0631 \u0631\u0648\u0646\u062F\u0647\u0627\u06CC \u0635\u0639\u0648\u062F\u06CC/\u0646\u0632\u0648\u0644\u06CC \u0628\u0627 \u06A9\u0646\u062A\u0631\u0644 \u062D\u062F\u0648\u062F \u0642\u06CC\u0645\u062A\u06CC\u060C \u0637\u0628\u0642\u0647\u200C\u0628\u0646\u062F\u06CC \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0627\u0633\u067E\u0627\u06CC\u06A9/\u0634\u062F\u0648 (A/B/C)\u060C \u0648\u0631\u0648\u062F \u062A\u0627 \u06F3 \u067E\u0648\u0632\u06CC\u0634\u0646 \u0645\u0628\u062A\u0646\u06CC \u0628\u0631 Equity \u062C\u0627\u0631\u06CC\u060C \u0645\u0647\u0644\u062A \u0632\u0645\u0627\u0646\u06CC \u0642\u0627\u0628\u0644\u200C\u062A\u0646\u0638\u06CC\u0645 \u0627\u0632 \u0637\u0648\u0644 \u0631\u0648\u0646\u062F (\u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u06F2\xD7L) \u0648 \u0645\u062F\u06CC\u0631\u06CC\u062A \u0647\u0645\u200C\u0632\u0645\u0627\u0646 \u0686\u0631\u062E\u0647\u200C\u0647\u0627 \u0645\u0637\u0627\u0628\u0642 \u0645\u062F\u0644 \u062E\u0627\u0644\u0635 TradingView.",
+  defaultParams: DEFAULT_TREND_STAGED_PARAMS,
+  parameterSchema: [
+    {
+      key: "minBars",
+      label: "\u062D\u062F\u0627\u0642\u0644 \u0637\u0648\u0644 \u0631\u0648\u0646\u062F (\u06A9\u0646\u062F\u0644)",
+      group: "trend",
+      type: "number",
+      min: 2,
+      max: 200,
+      step: 1,
+      description: "\u062D\u062F\u0627\u0642\u0644 \u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0644\u0627\u0632\u0645 \u0628\u0631\u0627\u06CC \u0627\u0639\u062A\u0628\u0627\u0631\u0633\u0646\u062C\u06CC \u06CC\u06A9 \u0631\u0648\u0646\u062F (Min Bars)"
+    },
+    {
+      key: "maxBars",
+      label: "\u062D\u062F\u0627\u06A9\u062B\u0631 \u0637\u0648\u0644 \u0631\u0648\u0646\u062F (\u06A9\u0646\u062F\u0644)",
+      group: "trend",
+      type: "number",
+      min: 3,
+      max: 500,
+      step: 1,
+      description: "\u062D\u062F\u0627\u06A9\u062B\u0631 \u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0645\u062C\u0627\u0632 \u0647\u0631 \u0631\u0648\u0646\u062F (Max Bars)"
+    },
+    {
+      key: "minMovePercent",
+      label: "\u062D\u062F\u0627\u0642\u0644 \u0646\u0648\u0633\u0627\u0646 \u0631\u0648\u0646\u062F (N %)",
+      group: "trend",
+      type: "number",
+      min: 0.05,
+      max: 100,
+      step: 0.1,
+      suffix: "%",
+      description: "\u062D\u062F\u0627\u0642\u0644 \u062F\u0631\u0635\u062F \u062A\u063A\u06CC\u06CC\u0631 \u0642\u06CC\u0645\u062A \u0627\u0632 \u0627\u0628\u062A\u062F\u0627 \u062A\u0627 \u0627\u0646\u062A\u0647\u0627\u06CC \u0631\u0648\u0646\u062F (\u067E\u0627\u0631\u0627\u0645\u062A\u0631 N)"
+    },
+    {
+      key: "trendSearchMethod",
+      label: "\u0631\u0648\u0634 \u062C\u0633\u062A\u200C\u0648\u062C\u0648\u06CC \u0631\u0648\u0646\u062F\u0647\u0627",
+      group: "trend",
+      type: "select",
+      options: [
+        { value: "no_overlap", label: "\u0631\u0648\u0634 \u0627\u0648\u0644: \u0628\u062F\u0648\u0646 \u0647\u0645\u200C\u067E\u0648\u0634\u0627\u0646\u06CC (No Overlap)" },
+        { value: "gap_overlap", label: "\u0631\u0648\u0634 \u062F\u0648\u0645: \u0641\u0627\u0635\u0644\u0647\u200C\u062F\u0627\u0631 \u0628\u0627 \u0647\u0645\u200C\u067E\u0648\u0634\u0627\u0646\u06CC \u0645\u062C\u0627\u0632 (Gap Bars)" }
+      ],
+      description: "\u0646\u062D\u0648\u0647 \u0641\u0627\u0635\u0644\u0647\u200C\u06AF\u0630\u0627\u0631\u06CC \u06CC\u0627 \u0647\u0645\u200C\u067E\u0648\u0634\u0627\u0646\u06CC \u0628\u06CC\u0646 \u0631\u0648\u0646\u062F\u0647\u0627\u06CC \u0645\u062A\u0648\u0627\u0644\u06CC"
+    },
+    {
+      key: "gapBars",
+      label: "\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644 \u0641\u0627\u0635\u0644\u0647 (Gap Bars)",
+      group: "trend",
+      type: "number",
+      min: 0,
+      max: 200,
+      step: 1,
+      visibleWhen: (p) => p.trendSearchMethod === "gap_overlap",
+      description: "\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644 \u0641\u0627\u0635\u0644\u0647 \u0627\u0632 \u0627\u0646\u062A\u0647\u0627\u06CC \u0631\u0648\u0646\u062F \u0642\u0628\u0644\u06CC \u062F\u0631 \u0631\u0648\u0634 \u062F\u0648\u0645"
+    },
+    {
+      key: "entryWindowMultiplier",
+      label: "\u0636\u0631\u06CC\u0628 \u0645\u0647\u0644\u062A \u0648\u0631\u0648\u062F \u0627\u0632 \u0637\u0648\u0644 \u0631\u0648\u0646\u062F",
+      group: "trend",
+      type: "number",
+      min: 0.1,
+      max: 100,
+      step: 0.1,
+      suffix: "\xD7L",
+      description: "\u062D\u062F\u0627\u06A9\u062B\u0631 \u0645\u0647\u0644\u062A \u0645\u062C\u0627\u0632 \u0648\u0631\u0648\u062F (\u0628\u0631\u0627\u06CC P1\u060C P2 \u0648 P3) \u0628\u0631\u0627\u0628\u0631 \u0627\u0633\u062A \u0628\u0627 \u0627\u06CC\u0646 \u0636\u0631\u06CC\u0628 \xD7 \u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0631\u0648\u0646\u062F \u0634\u0646\u0627\u0633\u0627\u06CC\u06CC\u200C\u0634\u062F\u0647 (L). \u0645\u0642\u062F\u0627\u0631 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u06F2 \u0627\u0633\u062A."
+    },
+    {
+      key: "tpPercentM",
+      label: "\u0636\u0631\u06CC\u0628 \u062D\u062F \u0633\u0648\u062F \u0627\u0632 R (M %)",
+      group: "risk",
+      type: "number",
+      min: 1,
+      max: 1e3,
+      step: 1,
+      suffix: "%",
+      description: "\u0641\u0627\u0635\u0644\u0647 \u062D\u062F \u0633\u0648\u062F \u0628\u0631 \u0627\u0633\u0627\u0633 \u062F\u0631\u0635\u062F M \u0627\u0632 \u062F\u0627\u0645\u0646\u0647 \u0642\u06CC\u0645\u062A\u06CC \u0631\u0648\u0646\u062F (R)"
+    },
+    {
+      key: "slPercentK",
+      label: "\u0636\u0631\u06CC\u0628 \u062D\u062F \u0636\u0631\u0631 \u0627\u0632 R (K %)",
+      group: "risk",
+      type: "number",
+      min: 1,
+      max: 500,
+      step: 1,
+      suffix: "%",
+      description: "\u0641\u0627\u0635\u0644\u0647 \u062D\u062F \u0636\u0631\u0631 \u0628\u0631 \u0627\u0633\u0627\u0633 \u062F\u0631\u0635\u062F K \u0627\u0632 \u062F\u0627\u0645\u0646\u0647 \u0642\u06CC\u0645\u062A\u06CC \u0631\u0648\u0646\u062F (R)"
+    },
+    {
+      key: "pos1SizePct",
+      label: "\u0636\u0631\u06CC\u0628 \u062D\u062C\u0645 \u067E\u0648\u0632\u06CC\u0634\u0646 \u0627\u0648\u0644 (%)",
+      group: "sizing",
+      type: "number",
+      min: 1,
+      max: 100,
+      step: 1,
+      suffix: "%",
+      description: "\u062F\u0631\u0635\u062F \u062A\u062E\u0635\u06CC\u0635 \u0627\u0632 Equity \u0644\u062D\u0638\u0647\u200C\u0627\u06CC \u0628\u0631\u0627\u06CC \u067E\u0648\u0632\u06CC\u0634\u0646 \u0627\u0648\u0644 (P1)"
+    },
+    {
+      key: "pos2SizePct",
+      label: "\u0636\u0631\u06CC\u0628 \u062D\u062C\u0645 \u067E\u0648\u0632\u06CC\u0634\u0646 \u062F\u0648\u0645 (%)",
+      group: "sizing",
+      type: "number",
+      min: 1,
+      max: 100,
+      step: 1,
+      suffix: "%",
+      description: "\u062F\u0631\u0635\u062F \u062A\u062E\u0635\u06CC\u0635 \u0627\u0632 Equity \u0644\u062D\u0638\u0647\u200C\u0627\u06CC \u0628\u0631\u0627\u06CC \u067E\u0648\u0632\u06CC\u0634\u0646 \u062F\u0648\u0645 (P2)"
+    },
+    {
+      key: "pos3SizePct",
+      label: "\u0636\u0631\u06CC\u0628 \u062D\u062C\u0645 \u067E\u0648\u0632\u06CC\u0634\u0646 \u0633\u0648\u0645 (%)",
+      group: "sizing",
+      type: "number",
+      min: 1,
+      max: 100,
+      step: 1,
+      suffix: "%",
+      description: "\u062F\u0631\u0635\u062F \u062A\u062E\u0635\u06CC\u0635 \u0627\u0632 Equity \u0644\u062D\u0638\u0647\u200C\u0627\u06CC \u0628\u0631\u0627\u06CC \u067E\u0648\u0632\u06CC\u0634\u0646 \u0633\u0648\u0645 (P3)"
+    }
+  ],
+  validateParams(rawParams) {
+    const rawMap = rawParams ?? {};
+    const params = mergeTrendStagedParams(rawMap);
+    const errors = [];
+    if (params.minBars < 2) errors.push("\u062D\u062F\u0627\u0642\u0644 \u0637\u0648\u0644 \u0631\u0648\u0646\u062F \u0628\u0627\u06CC\u062F \u062D\u062F\u0627\u0642\u0644 \u06F2 \u06A9\u0646\u062F\u0644 \u0628\u0627\u0634\u062F.");
+    if (params.maxBars < params.minBars) {
+      errors.push("\u062D\u062F\u0627\u06A9\u062B\u0631 \u0637\u0648\u0644 \u0631\u0648\u0646\u062F \u0646\u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u062F \u06A9\u0645\u062A\u0631 \u0627\u0632 \u062D\u062F\u0627\u0642\u0644 \u0637\u0648\u0644 \u0631\u0648\u0646\u062F \u0628\u0627\u0634\u062F.");
+    }
+    if (params.minMovePercent <= 0) errors.push("\u062F\u0631\u0635\u062F \u0646\u0648\u0633\u0627\u0646 N \u0628\u0627\u06CC\u062F \u0628\u0632\u0631\u06AF\u200C\u062A\u0631 \u0627\u0632 \u0635\u0641\u0631 \u0628\u0627\u0634\u062F.");
+    if (params.trendSearchMethod === "gap_overlap" && params.gapBars < 0) {
+      errors.push("\u0645\u0642\u062F\u0627\u0631 Gap Bars \u0646\u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u062F \u0645\u0646\u0641\u06CC \u0628\u0627\u0634\u062F.");
+    }
+    const rawMult = rawMap.entryWindowMultiplier;
+    const multVal = rawMult === void 0 ? DEFAULT_TREND_STAGED_PARAMS.entryWindowMultiplier : rawMult === null || rawMult === "" ? NaN : Number(rawMult);
+    if (!Number.isFinite(multVal) || multVal <= 0 || multVal > 100) {
+      errors.push("\u0636\u0631\u06CC\u0628 \u0645\u0647\u0644\u062A \u0648\u0631\u0648\u062F \u0628\u0627\u06CC\u062F \u0628\u0632\u0631\u06AF\u200C\u062A\u0631 \u0627\u0632 \u0635\u0641\u0631 \u0648 \u062D\u062F\u0627\u06A9\u062B\u0631 \u06F1\u06F0\u06F0 \u0628\u0627\u0634\u062F.");
+    }
+    if (params.tpPercentM <= 0 || params.slPercentK <= 0) {
+      errors.push("\u0636\u0631\u0627\u06CC\u0628 M \u0648 K \u0628\u0627\u06CC\u062F \u0628\u0632\u0631\u06AF\u200C\u062A\u0631 \u0627\u0632 \u0635\u0641\u0631 \u0628\u0627\u0634\u0646\u062F.");
+    }
+    if (params.pos1SizePct <= 0 || params.pos2SizePct <= 0 || params.pos3SizePct <= 0) {
+      errors.push("\u0636\u0631\u0627\u06CC\u0628 \u062D\u062C\u0645 \u067E\u0648\u0632\u06CC\u0634\u0646\u200C\u0647\u0627 \u0628\u0627\u06CC\u062F \u0628\u0632\u0631\u06AF\u200C\u062A\u0631 \u0627\u0632 \u0635\u0641\u0631 \u0628\u0627\u0634\u0646\u062F.");
+    }
+    return { valid: errors.length === 0, errors };
+  },
+  runBacktest(input) {
+    return runTrendStagedBacktest(input);
+  }
+};
 
 // src/core/strategies/keyPriceLevels.ts
 function precomputeCandidates(candles) {
@@ -25711,14 +27813,14 @@ function calculateAlignedWilderRSI(candles, period) {
   }
   return out;
 }
-function roundQtyToStep(rawQty, qtyStep) {
+function roundQtyToStep2(rawQty, qtyStep) {
   if (!Number.isFinite(rawQty) || rawQty <= 0) return 0;
   if (qtyStep <= 0) return rawQty;
   const inv = 1 / qtyStep;
   const stepped = Math.floor((rawQty + 1e-12) * inv) / inv;
   return stepped > 0 ? Number(stepped.toFixed(10)) : 0;
 }
-function resolveBothTargetsHit(candle, direction, policy) {
+function resolveBothTargetsHit2(candle, direction, policy) {
   if (policy === "conservative_sl") return "sl";
   if (policy === "optimistic_tp") return "tp";
   const distToHigh = Math.abs(candle.high - candle.open);
@@ -26715,7 +28817,7 @@ function runFakeBreakoutBacktest(input) {
       }
       const { equity } = computeMarkEquity(refTriggerPrice);
       const alloc = Math.max(0, equity) * (params.positionSizePct / 100);
-      const qty = roundQtyToStep(alloc / Math.max(1e-12, fillPrice), account.qtyStep);
+      const qty = roundQtyToStep2(alloc / Math.max(1e-12, fillPrice), account.qtyStep);
       if (qty <= 0) {
         warnings.push(
           `\u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0627\u0641\u06CC \u0628\u0631\u0627\u06CC \u0628\u0627\u0632 \u06A9\u0631\u062F\u0646 \u067E\u0648\u0632\u06CC\u0634\u0646 P${nextStage} \u062F\u0631 \u0686\u0631\u062E\u0647 #${cycle.cycleNumber} \u0648\u062C\u0648\u062F \u0646\u062F\u0627\u0634\u062A.`
@@ -26812,7 +28914,7 @@ function runFakeBreakoutBacktest(input) {
       const slTouched = trade.direction === "long" ? checkBar.low <= trade.slPrice : checkBar.high >= trade.slPrice;
       if (!tpTouched && !slTouched) continue;
       const bothTouched = tpTouched && slTouched;
-      const outcome = bothTouched ? resolveBothTargetsHit(checkBar, trade.direction, account.ambiguousBarPolicy) : tpTouched ? "tp" : "sl";
+      const outcome = bothTouched ? resolveBothTargetsHit2(checkBar, trade.direction, account.ambiguousBarPolicy) : tpTouched ? "tp" : "sl";
       const cycle = cycleById.get(trade.cycleId);
       if (!cycle) continue;
       if (outcome === "tp") {
@@ -27031,7 +29133,7 @@ function runFakeBreakoutBacktest(input) {
           const mark = computeMarkEquity(bar.open);
           equityAtDecision = mark.equity;
           const alloc = Math.max(0, equityAtDecision) * (order.sizePct / 100);
-          qty = roundQtyToStep(alloc / Math.max(1e-12, fillPrice), account.qtyStep);
+          qty = roundQtyToStep2(alloc / Math.max(1e-12, fillPrice), account.qtyStep);
           if (qty <= 0) {
             warnings.push(
               `\u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0627\u0641\u06CC \u0628\u0631\u0627\u06CC \u0628\u0627\u0632 \u06A9\u0631\u062F\u0646 \u067E\u0648\u0632\u06CC\u0634\u0646 P${order.positionNumber} \u062F\u0631 \u0686\u0631\u062E\u0647 #${cycle.cycleNumber} \u0648\u062C\u0648\u062F \u0646\u062F\u0627\u0634\u062A.`
@@ -27218,7 +29320,7 @@ function runFakeBreakoutBacktest(input) {
         if (hasNextBar) {
           const { equity: equity2 } = computeMarkEquity(sig.signalPrice);
           const alloc = Math.max(0, equity2) * (params.positionSizePct / 100);
-          const qty = roundQtyToStep(alloc / Math.max(1e-12, sig.signalPrice), account.qtyStep);
+          const qty = roundQtyToStep2(alloc / Math.max(1e-12, sig.signalPrice), account.qtyStep);
           pendingOrders.push({
             cycleId,
             breakRecordId: record.id,
@@ -28394,55 +30496,369 @@ var fakeBreakoutStrategyDefinition = {
   }
 };
 
-// src/core/strategies/trendStagedStrategy.ts
-var DEFAULT_TREND_STAGED_PARAMS = {
-  minBars: 12,
-  maxBars: 50,
-  minMovePercent: 2.5,
-  trendSearchMethod: "no_overlap",
-  gapBars: 5,
-  entryWindowMultiplier: 2,
-  tpPercentM: 60,
-  slPercentK: 30,
-  pos1SizePct: 15,
-  pos2SizePct: 25,
-  pos3SizePct: 40
-};
-function mergeTrendStagedParams(raw) {
-  const src = raw ?? {};
-  const numOrDefault = (key, def) => {
-    const val = src[key];
-    if (val === void 0 || val === null || val === "") return def;
-    const n = Number(val);
-    return Number.isFinite(n) ? n : def;
+// src/core/strategies/registry.ts
+var STRATEGY_REGISTRY = [
+  trendStagedStrategyDefinition,
+  fakeBreakoutStrategyDefinition
+];
+function getStrategyDefinition(id) {
+  return STRATEGY_REGISTRY.find((s) => s.id === id) ?? STRATEGY_REGISTRY[0];
+}
+function executeRegisteredStrategy(input) {
+  const def = getStrategyDefinition(input.strategyId);
+  const resolvedParams = def.id === "fake_breakout_v1" ? mergeFakeBreakoutParams(input.params) : def.id === "trend_staged_v1" ? mergeTrendStagedParams(input.params) : { ...def.defaultParams, ...input.params };
+  return def.runBacktest({
+    ...input,
+    params: resolvedParams
+  });
+}
+
+// src/core/research/r7Diagnostics.ts
+var FUNDING_RATES_PER_8H_PCT = [0, 0.01, -0.01, 0.03];
+function buildFundingSensitivityTable(trades, timeframe, initialCapital) {
+  const tfHours = getTimeframeMs(timeframe) / 36e5;
+  const totalNetPnl = trades.reduce((acc, t) => acc + t.netPnlValue, 0);
+  return FUNDING_RATES_PER_8H_PCT.map((ratePct) => {
+    let fundingImpactValue = 0;
+    for (const t of trades) {
+      const holdHours = Math.max(0, t.holdingBars) * tfHours;
+      const intervals = holdHours / 8;
+      const paymentSign = t.direction === "long" ? -1 : 1;
+      fundingImpactValue += paymentSign * t.notionalValue * (ratePct / 100) * intervals;
+    }
+    const netAfter = totalNetPnl + fundingImpactValue;
+    const cap = Math.max(1, initialCapital);
+    return {
+      ratePer8hPct: ratePct,
+      label: ratePct === 0 ? "0.00% / 8h (\u067E\u0627\u06CC\u0647 \u0628\u062F\u0648\u0646 \u0641\u0627\u0646\u062F\u06CC\u0646\u06AF)" : `${ratePct > 0 ? "+" : ""}${ratePct.toFixed(2)}% / 8h (\u0633\u0646\u0627\u0631\u06CC\u0648\u06CC \u062D\u0633\u0627\u0633\u06CC\u062A)`,
+      totalFundingImpactPct: Number((fundingImpactValue / cap * 100).toFixed(4)),
+      totalFundingImpactValue: Number(fundingImpactValue.toFixed(2)),
+      netPnlValueAfterFunding: Number(netAfter.toFixed(2)),
+      netReturnPctAfterFunding: Number((netAfter / cap * 100).toFixed(4))
+    };
+  });
+}
+function getClosedTrades(strategyId, datasetId, symbol, exchange, marketType, timeframe, candles, params, account) {
+  const result = executeRegisteredStrategy({
+    strategyId,
+    datasetId,
+    symbol,
+    exchange,
+    marketType,
+    timeframe,
+    candles,
+    params,
+    account
+  });
+  return result.trades.filter((t) => t.exitReason !== "open" && Number.isFinite(t.netPnl));
+}
+function round(val, digits = 2) {
+  return Number.isFinite(val) ? Number(val.toFixed(digits)) : 0;
+}
+function runR7ANoTradeFilter(params) {
+  const account = params.account ?? DEFAULT_ACCOUNT_CONFIG;
+  const closedTrades = getClosedTrades(
+    params.strategyId,
+    params.datasetId,
+    params.symbol,
+    params.exchange,
+    params.marketType,
+    params.timeframe,
+    params.candles,
+    params.strategyParams ?? {},
+    account
+  );
+  const atr8 = computeWilderAtr(params.candles, 8);
+  const atr48 = computeWilderAtr(params.candles, 48);
+  const hasNativeTrades = params.candles.every(
+    (c) => c.tradesCount !== void 0 && c.tradesCount !== null && Number.isFinite(c.tradesCount)
+  );
+  const activitySeries = params.candles.map(
+    (c) => hasNativeTrades ? c.tradesCount : c.volume
+  );
+  let proxyNote = null;
+  let featureLabel = "";
+  let defaultOp = "lte";
+  let defaultThr = 0.75;
+  if (params.feature === "volTermRatio") {
+    featureLabel = "\u0646\u0633\u0628\u062A \u0641\u0634\u0631\u062F\u06AF\u06CC \u0646\u0648\u0633\u0627\u0646 ATR(8)/ATR(48) [\u067E\u06CC\u0634 \u0627\u0632 \u0648\u0631\u0648\u062F]";
+    defaultOp = "lte";
+    defaultThr = 0.75;
+  } else if (params.feature === "atrPercentile") {
+    featureLabel = "\u0635\u062F\u06A9 \u0646\u0648\u0633\u0627\u0646 ATR(48) \u062F\u0631 \u06F9\u06F6 \u06A9\u0646\u062F\u0644 \u06AF\u0630\u0634\u062A\u0647 [\u067E\u06CC\u0634 \u0627\u0632 \u0648\u0631\u0648\u062F]";
+    defaultOp = "lte";
+    defaultThr = 0.2;
+  } else {
+    featureLabel = hasNativeTrades ? "\u0646\u0633\u0628\u062A \u0641\u0639\u0627\u0644\u06CC\u062A tradesCount \u0628\u0647 \u0645\u06CC\u0627\u0646\u0647 \u06F9\u06F6 \u06A9\u0646\u062F\u0644 \u06AF\u0630\u0634\u062A\u0647 [\u067E\u06CC\u0634 \u0627\u0632 \u0648\u0631\u0648\u062F]" : "\u0646\u0633\u0628\u062A \u0641\u0639\u0627\u0644\u06CC\u062A volume (\u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646 tradesCount) \u0628\u0647 \u0645\u06CC\u0627\u0646\u0647 \u06F9\u06F6 \u06A9\u0646\u062F\u0644 \u06AF\u0630\u0634\u062A\u0647 [\u067E\u06CC\u0634 \u0627\u0632 \u0648\u0631\u0648\u062F]";
+    if (!hasNativeTrades) {
+      proxyNote = "\u0641\u06CC\u0644\u062F tradesCount \u06A9\u0627\u0645\u0644 \u0646\u06CC\u0633\u062A\u061B \u0641\u06CC\u0644\u062A\u0631 \u0641\u0639\u0627\u0644\u06CC\u062A \u0628\u0647\u200C\u0637\u0648\u0631 \u0634\u0641\u0627\u0641 \u0627\u0632 volume \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0645\u06CC\u200C\u06A9\u0646\u062F.";
+    }
+    defaultOp = "lte";
+    defaultThr = 0.6;
+  }
+  const operator = params.operator ?? defaultOp;
+  const threshold = params.threshold ?? defaultThr;
+  const evalFeatureAt = (idx) => {
+    if (idx < 0 || idx >= params.candles.length) return null;
+    if (params.feature === "volTermRatio") {
+      const a8 = atr8[idx];
+      const a48 = atr48[idx];
+      if (a8 === null || a48 === null || a48 <= 0) return null;
+      return a8 / a48;
+    }
+    if (params.feature === "atrPercentile") {
+      return computePriorWindowPercentileRank(atr48, idx, 96, atr48[idx], 20);
+    }
+    const cur = activitySeries[idx];
+    const med = computePriorWindowMedian(activitySeries, idx, 96, 20);
+    if (cur === null || med === null || med <= 0) return null;
+    return cur / med;
   };
-  const methodRaw = src.trendSearchMethod;
-  const trendSearchMethod = methodRaw === "gap_overlap" || methodRaw === "no_overlap" ? methodRaw : DEFAULT_TREND_STAGED_PARAMS.trendSearchMethod;
+  const kept = [];
+  const removed = [];
+  for (const t of closedTrades) {
+    const refIdx = Math.max(0, t.entryBarIdx - 1);
+    const val = evalFeatureAt(refIdx);
+    const shouldRemove = val !== null && (operator === "lte" ? val <= threshold : val >= threshold);
+    if (shouldRemove) removed.push(t);
+    else kept.push(t);
+  }
+  const sumPnl = (list) => list.reduce((a, b) => a + b.netPnl, 0);
+  const winRate = (list) => list.length > 0 ? round(list.filter((t) => t.netPnl > 0).length / list.length * 100, 1) : 0;
+  const initialNet = sumPnl(closedTrades);
+  const removedNet = sumPnl(removed);
+  const keptNet = sumPnl(kept);
+  const netImprovement = keptNet - initialNet;
+  const missedWinners = removed.filter((t) => t.netPnl > 0);
+  const avoidedLosses = removed.filter((t) => t.netPnl <= 0);
+  const warnings = [
+    "\u0646\u0631\u062E Funding \u062F\u0631 \u0627\u06CC\u0646 \u062C\u062F\u0648\u0644 \u0635\u0631\u0641\u0627\u064B \u0633\u0646\u0627\u0631\u06CC\u0648\u06CC \u062D\u0633\u0627\u0633\u06CC\u062A \u0627\u0633\u062A \u0648 \u0628\u0647\u200C\u0645\u0639\u0646\u06CC PnL \u0648\u0627\u0642\u0639\u06CC \u062A\u0627\u0631\u06CC\u062E\u06CC Funding \u0646\u06CC\u0633\u062A."
+  ];
+  if (params.dataTier === "synthetic_test") {
+    warnings.push("\u0627\u06CC\u0646 \u0622\u0632\u0645\u0648\u0646 \u0631\u0648\u06CC \u062F\u0627\u062F\u0647 \u0645\u0635\u0646\u0648\u0639\u06CC \u0627\u062C\u0631\u0627 \u0634\u062F\u0647 \u0648 \u0628\u0631\u0627\u06CC \u062A\u0635\u0645\u06CC\u0645 \u0645\u0639\u0627\u0645\u0644\u0627\u062A\u06CC \u0648\u0627\u0642\u0639\u06CC \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+  }
+  if (proxyNote) warnings.push(proxyNote);
+  const failureReasons = [];
+  if (closedTrades.length < 15) failureReasons.push("insufficient_n");
+  if (params.dataTier === "synthetic_test") failureReasons.push("synthetic_data_only");
+  if (netImprovement <= 0) failureReasons.push("weak_edge_vs_control");
+  let decision = "INCONCLUSIVE";
+  if (params.dataTier === "synthetic_test" || closedTrades.length < 15 || removed.length === 0) {
+    decision = "INCONCLUSIVE";
+  } else if (netImprovement > 0 && avoidedLosses.length >= missedWinners.length) {
+    decision = "PASS";
+  } else if (netImprovement < 0) {
+    decision = "KILL";
+  }
+  const fundingSensitivity = buildFundingSensitivityTable(
+    kept.map((t) => ({
+      notionalValue: t.notionalValue,
+      holdingBars: t.holdingBars,
+      netPnlValue: t.netPnl,
+      direction: t.direction
+    })),
+    params.timeframe,
+    account.initialCapital
+  );
   return {
-    minBars: numOrDefault("minBars", DEFAULT_TREND_STAGED_PARAMS.minBars),
-    maxBars: numOrDefault("maxBars", DEFAULT_TREND_STAGED_PARAMS.maxBars),
-    minMovePercent: numOrDefault("minMovePercent", DEFAULT_TREND_STAGED_PARAMS.minMovePercent),
-    trendSearchMethod,
-    gapBars: numOrDefault("gapBars", DEFAULT_TREND_STAGED_PARAMS.gapBars),
-    entryWindowMultiplier: numOrDefault(
-      "entryWindowMultiplier",
-      DEFAULT_TREND_STAGED_PARAMS.entryWindowMultiplier
-    ),
-    tpPercentM: numOrDefault("tpPercentM", DEFAULT_TREND_STAGED_PARAMS.tpPercentM),
-    slPercentK: numOrDefault("slPercentK", DEFAULT_TREND_STAGED_PARAMS.slPercentK),
-    pos1SizePct: numOrDefault("pos1SizePct", DEFAULT_TREND_STAGED_PARAMS.pos1SizePct),
-    pos2SizePct: numOrDefault("pos2SizePct", DEFAULT_TREND_STAGED_PARAMS.pos2SizePct),
-    pos3SizePct: numOrDefault("pos3SizePct", DEFAULT_TREND_STAGED_PARAMS.pos3SizePct)
+    familyId: "R7A_notrade_filter",
+    strategyId: params.strategyId,
+    timeframe: params.timeframe,
+    splitSegment: params.splitSegment,
+    feature: params.feature,
+    featureLabel,
+    operator,
+    threshold,
+    proxyNote,
+    initialTradesCount: closedTrades.length,
+    removedTradesCount: removed.length,
+    keptTradesCount: kept.length,
+    initialNetPnlValue: round(initialNet, 2),
+    removedNetPnlValue: round(removedNet, 2),
+    keptNetPnlValue: round(keptNet, 2),
+    netImprovementValue: round(netImprovement, 2),
+    initialWinRatePct: winRate(closedTrades),
+    keptWinRatePct: winRate(kept),
+    missedProfitableTradesCount: missedWinners.length,
+    missedProfitablePnlValue: round(sumPnl(missedWinners), 2),
+    avoidedLossTradesCount: avoidedLosses.length,
+    avoidedLossPnlValue: round(sumPnl(avoidedLosses), 2),
+    fundingSensitivity,
+    warnings,
+    decision,
+    failureReasons
   };
 }
-var DEFAULT_ACCOUNT_CONFIG = {
-  initialCapital: 1e4,
-  commissionPct: 0.05,
-  slippagePct: 0.02,
-  qtyStep: 1e-4,
-  executionMode: "net_tv",
-  ambiguousBarPolicy: "tv_ohlc"
-};
+function runR7BExitDiagnostic(params) {
+  const account = params.account ?? DEFAULT_ACCOUNT_CONFIG;
+  const closedTrades = getClosedTrades(
+    params.strategyId,
+    params.datasetId,
+    params.symbol,
+    params.exchange,
+    params.marketType,
+    params.timeframe,
+    params.candles,
+    params.strategyParams ?? {},
+    account
+  );
+  const atr48 = computeWilderAtr(params.candles, 48);
+  const roundTripCostRate = (account.commissionPct * 2 + account.slippagePct * 2) / 100;
+  const specs = [
+    {
+      id: "ts_12",
+      label: "\u062E\u0631\u0648\u062C \u0632\u0645\u0627\u0646\u06CC \u06F1\u06F2 \u06A9\u0646\u062F\u0644\u0647",
+      summary: "\u062D\u0641\u0638 TP/SL \u0627\u0635\u0644\u06CC + \u0628\u0633\u062A\u0646 \u0627\u062C\u0628\u0627\u0631\u06CC \u0631\u0648\u06CC \u06A9\u0644\u0648\u0632 \u06A9\u0646\u062F\u0644 \u06F1\u06F2 \u067E\u0633 \u0627\u0632 \u0648\u0631\u0648\u062F",
+      kind: "time_stop",
+      maxHoldBars: 12
+    },
+    {
+      id: "ts_24",
+      label: "\u062E\u0631\u0648\u062C \u0632\u0645\u0627\u0646\u06CC \u06F2\u06F4 \u06A9\u0646\u062F\u0644\u0647",
+      summary: "\u062D\u0641\u0638 TP/SL \u0627\u0635\u0644\u06CC + \u0628\u0633\u062A\u0646 \u0627\u062C\u0628\u0627\u0631\u06CC \u0631\u0648\u06CC \u06A9\u0644\u0648\u0632 \u06A9\u0646\u062F\u0644 \u06F2\u06F4 \u067E\u0633 \u0627\u0632 \u0648\u0631\u0648\u062F",
+      kind: "time_stop",
+      maxHoldBars: 24
+    },
+    {
+      id: "atr_2_1",
+      label: "TP/SL \u067E\u0648\u06CC\u0627 (2\xD7ATR / 1\xD7ATR)",
+      summary: "\u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC TP \u0648 SL \u0628\u0627 2\xD7ATR(48) \u0648 1\xD7ATR(48) \u062B\u0628\u062A\u200C\u0634\u062F\u0647 \u067E\u06CC\u0634 \u0627\u0632 \u0648\u0631\u0648\u062F",
+      kind: "atr_brackets",
+      tpAtrMult: 2,
+      slAtrMult: 1
+    },
+    {
+      id: "atr_3_1.5",
+      label: "TP/SL \u067E\u0648\u06CC\u0627 (3\xD7ATR / 1.5\xD7ATR)",
+      summary: "\u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC TP \u0648 SL \u0628\u0627 3\xD7ATR(48) \u0648 1.5\xD7ATR(48) \u062B\u0628\u062A\u200C\u0634\u062F\u0647 \u067E\u06CC\u0634 \u0627\u0632 \u0648\u0631\u0648\u062F",
+      kind: "atr_brackets",
+      tpAtrMult: 3,
+      slAtrMult: 1.5
+    }
+  ];
+  const computeTradeR = (trade, netPnl) => {
+    const riskDist = Math.abs(trade.entryPrice - trade.slPrice);
+    const riskDollar = riskDist * trade.qty;
+    if (!Number.isFinite(riskDollar) || riskDollar <= 0) return 0;
+    return netPnl / riskDollar;
+  };
+  let totalAmbiguous = 0;
+  const variants = specs.map((spec) => {
+    let baselineTotalR = 0;
+    let cfTotalR = 0;
+    let baselineNetTotal = 0;
+    let cfNetTotal = 0;
+    let ambiguousBarsCount = 0;
+    let holdBaseSum = 0;
+    let holdCfSum = 0;
+    const cfForFunding = [];
+    for (const t of closedTrades) {
+      baselineNetTotal += t.netPnl;
+      baselineTotalR += computeTradeR(t, t.netPnl);
+      holdBaseSum += t.holdingBars;
+      const atrRef = atr48[Math.max(0, t.entryBarIdx - 1)];
+      let tp = t.tpPrice;
+      let sl = t.slPrice;
+      if (spec.kind === "atr_brackets" && atrRef !== null && atrRef > 0) {
+        if (t.direction === "long") {
+          tp = t.entryPrice + (spec.tpAtrMult ?? 2) * atrRef;
+          sl = t.entryPrice - (spec.slAtrMult ?? 1) * atrRef;
+        } else {
+          tp = t.entryPrice - (spec.tpAtrMult ?? 2) * atrRef;
+          sl = t.entryPrice + (spec.slAtrMult ?? 1) * atrRef;
+        }
+      }
+      const maxIdx = spec.kind === "time_stop" ? Math.min(params.candles.length - 1, t.entryBarIdx + (spec.maxHoldBars ?? 12)) : Math.min(params.candles.length - 1, t.entryBarIdx + 200);
+      let exitPrice = params.candles[maxIdx]?.close ?? t.exitPrice ?? t.entryPrice;
+      let exitIdx = maxIdx;
+      for (let i = t.entryBarIdx + 1; i <= maxIdx; i++) {
+        const bar = params.candles[i];
+        const hitTp = t.direction === "long" ? bar.high >= tp : bar.low <= tp;
+        const hitSl = t.direction === "long" ? bar.low <= sl : bar.high >= sl;
+        if (hitTp && hitSl) {
+          ambiguousBarsCount++;
+          exitPrice = sl;
+          exitIdx = i;
+          break;
+        }
+        if (hitSl) {
+          exitPrice = sl;
+          exitIdx = i;
+          break;
+        }
+        if (hitTp) {
+          exitPrice = tp;
+          exitIdx = i;
+          break;
+        }
+      }
+      const grossCf = t.direction === "long" ? (exitPrice - t.entryPrice) * t.qty : (t.entryPrice - exitPrice) * t.qty;
+      const costCf = t.notionalValue * roundTripCostRate;
+      const netCf = grossCf - costCf;
+      const holdCf = Math.max(1, exitIdx - t.entryBarIdx);
+      cfNetTotal += netCf;
+      cfTotalR += computeTradeR(t, netCf);
+      holdCfSum += holdCf;
+      cfForFunding.push({
+        notionalValue: t.notionalValue,
+        holdingBars: holdCf,
+        netPnlValue: netCf,
+        direction: t.direction
+      });
+    }
+    totalAmbiguous += ambiguousBarsCount;
+    const count = Math.max(1, closedTrades.length);
+    return {
+      variantId: spec.id,
+      label: spec.label,
+      exitRuleSummary: spec.summary,
+      tradesEvaluated: closedTrades.length,
+      ambiguousBarsCount,
+      baselineTotalR: round(baselineTotalR, 2),
+      counterfactualTotalR: round(cfTotalR, 2),
+      deltaTotalR: round(cfTotalR - baselineTotalR, 2),
+      baselineNetPnlValue: round(baselineNetTotal, 2),
+      counterfactualNetPnlValue: round(cfNetTotal, 2),
+      deltaNetPnlValue: round(cfNetTotal - baselineNetTotal, 2),
+      avgHoldBarsBaseline: round(holdBaseSum / count, 1),
+      avgHoldBarsCounterfactual: round(holdCfSum / count, 1),
+      fundingSensitivity: buildFundingSensitivityTable(cfForFunding, params.timeframe, account.initialCapital)
+    };
+  });
+  const bestDelta = Math.max(...variants.map((v) => v.deltaNetPnlValue), -Infinity);
+  const failureReasons = [];
+  if (closedTrades.length < 15) failureReasons.push("insufficient_n");
+  if (params.dataTier === "synthetic_test") failureReasons.push("synthetic_data_only");
+  if (bestDelta <= 0) failureReasons.push("weak_edge_vs_control");
+  let decision = "INCONCLUSIVE";
+  if (params.dataTier === "synthetic_test" || closedTrades.length < 15) {
+    decision = "INCONCLUSIVE";
+  } else if (bestDelta > 0) {
+    decision = "INCONCLUSIVE";
+  } else {
+    decision = "KILL";
+  }
+  return {
+    familyId: "R7B_exit_diagnostic",
+    banner: "\u0627\u0631\u0632\u06CC\u0627\u0628\u06CC \u062A\u0634\u062E\u06CC\u0635\u06CC \u062E\u0644\u0627\u0641\u200C\u0648\u0627\u0642\u0639 \u062E\u0631\u0648\u062C \u2014 \u0646\u0647 \u0628\u06A9\u200C\u062A\u0633\u062A \u06A9\u0627\u0645\u0644",
+    strategyId: params.strategyId,
+    timeframe: params.timeframe,
+    splitSegment: params.splitSegment,
+    totalTradesEvaluated: closedTrades.length,
+    totalAmbiguousBarsResolvedSl: totalAmbiguous,
+    variants,
+    warnings: [
+      "\u0627\u0631\u0632\u06CC\u0627\u0628\u06CC \u062A\u0634\u062E\u06CC\u0635\u06CC \u062E\u0644\u0627\u0641\u200C\u0648\u0627\u0642\u0639 \u062E\u0631\u0648\u062C \u2014 \u0646\u0647 \u0628\u06A9\u200C\u062A\u0633\u062A \u06A9\u0627\u0645\u0644: \u062A\u0639\u0627\u0645\u0644 \u0686\u0631\u062E\u0647\u200C\u0647\u0627\u060C \u0648\u0631\u0648\u062F\u0647\u0627\u06CC \u067E\u0644\u0647\u200C\u0627\u06CC (P2/P3) \u0648 \u062A\u063A\u06CC\u06CC\u0631 \u0647\u0645\u067E\u0648\u0634\u0627\u0646\u06CC \u0645\u0639\u0627\u0645\u0644\u0627\u062A \u062F\u0631 \u0627\u06CC\u0646 \u0645\u0642\u0627\u06CC\u0633\u0647 \u0634\u0628\u06CC\u0647\u200C\u0633\u0627\u0632\u06CC \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.",
+      "\u062A\u0645\u0627\u0645 \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0645\u0628\u0647\u0645 (\u0628\u0631\u062E\u0648\u0631\u062F \u0647\u0645\u0632\u0645\u0627\u0646 TP \u0648 SL \u062F\u0631 \u06CC\u06A9 \u06A9\u0646\u062F\u0644) \u0628\u0647\u200C\u0635\u0648\u0631\u062A \u0645\u062D\u0627\u0641\u0638\u0647\u200C\u06A9\u0627\u0631\u0627\u0646\u0647 \u0628\u0627 \u0627\u0648\u0644\u0648\u06CC\u062A SL \u0645\u062D\u0627\u0633\u0628\u0647 \u0648 \u0634\u0645\u0627\u0631\u0634 \u0634\u062F\u0647\u200C\u0627\u0646\u062F.",
+      "\u0646\u0631\u062E Funding \u062F\u0631 \u062C\u062F\u0648\u0644 \u0635\u0631\u0641\u0627\u064B \u0633\u0646\u0627\u0631\u06CC\u0648\u06CC \u062D\u0633\u0627\u0633\u06CC\u062A \u0627\u0633\u062A \u0648 \u0628\u0647\u200C\u0645\u0639\u0646\u06CC PnL \u0648\u0627\u0642\u0639\u06CC \u062A\u0627\u0631\u06CC\u062E\u06CC Funding \u0646\u06CC\u0633\u062A."
+    ],
+    decision,
+    failureReasons
+  };
+}
+
+// server/researchStore.ts
+var import_crypto = __toESM(require("crypto"), 1);
 
 // server/db.ts
 var import_fs = __toESM(require("fs"), 1);
@@ -28458,7 +30874,7 @@ var StorageError = class extends Error {
     }
   }
 };
-var CURRENT_SCHEMA_VERSION = 1;
+var CURRENT_SCHEMA_VERSION = 2;
 var overrideDataDir = null;
 var overrideBackupsDir = null;
 var dbInstance = null;
@@ -28617,7 +31033,10 @@ function applySchemaMigrations(db) {
           low REAL NOT NULL,
           close REAL NOT NULL,
           volume REAL NOT NULL,
+          quote_volume REAL,
           trades_count INTEGER,
+          taker_buy_base_volume REAL,
+          taker_buy_quote_volume REAL,
           status TEXT NOT NULL,
           source_bars_count INTEGER,
           expected_bars_count INTEGER,
@@ -28708,6 +31127,91 @@ function applySchemaMigrations(db) {
         const epoch = `ep_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         setMetaRaw(db, "db_epoch", epoch);
       }
+      setMetaRaw(db, "schema_version", "1");
+      db.exec("PRAGMA user_version = 1");
+    }
+    if (currentVersion < 2) {
+      const candleCols = db.prepare("PRAGMA table_info(candles)").all();
+      const colNames = new Set(candleCols.map((c) => c.name));
+      if (!colNames.has("quote_volume")) {
+        db.exec("ALTER TABLE candles ADD COLUMN quote_volume REAL");
+      }
+      if (!colNames.has("taker_buy_base_volume")) {
+        db.exec("ALTER TABLE candles ADD COLUMN taker_buy_base_volume REAL");
+      }
+      if (!colNames.has("taker_buy_quote_volume")) {
+        db.exec("ALTER TABLE candles ADD COLUMN taker_buy_quote_volume REAL");
+      }
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS research_splits (
+          id TEXT PRIMARY KEY,
+          dataset_id TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          purge_bars INTEGER NOT NULL,
+          discovery_start_ms INTEGER NOT NULL,
+          discovery_end_ms INTEGER NOT NULL,
+          validation_start_ms INTEGER NOT NULL,
+          validation_end_ms INTEGER NOT NULL,
+          holdout_start_ms INTEGER NOT NULL,
+          holdout_end_ms INTEGER NOT NULL,
+          discovery_bars INTEGER NOT NULL,
+          validation_bars INTEGER NOT NULL,
+          holdout_bars INTEGER NOT NULL,
+          holdout_consumed INTEGER NOT NULL DEFAULT 0,
+          consumed_at INTEGER,
+          created_at INTEGER NOT NULL,
+          UNIQUE(dataset_id, timeframe)
+        );
+
+        CREATE TABLE IF NOT EXISTS holdout_access_logs (
+          id TEXT PRIMARY KEY,
+          split_id TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          hypothesis_id TEXT,
+          run_id TEXT,
+          candidate_summary TEXT NOT NULL,
+          accessed_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_holdout_logs_split ON holdout_access_logs(split_id, accessed_at DESC);
+
+        CREATE TABLE IF NOT EXISTS research_hypotheses (
+          id TEXT PRIMARY KEY,
+          family_id TEXT NOT NULL,
+          parent_hypothesis_id TEXT,
+          title TEXT NOT NULL,
+          direction_expectation TEXT NOT NULL,
+          horizon_bars_json TEXT NOT NULL,
+          invalidation_rule TEXT NOT NULL,
+          cost_assumption_json TEXT NOT NULL,
+          notes TEXT NOT NULL,
+          status TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_research_hypotheses_family ON research_hypotheses(family_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS research_runs (
+          id TEXT PRIMARY KEY,
+          hypothesis_id TEXT,
+          family_id TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          split_id TEXT,
+          split_segment TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          data_tier TEXT NOT NULL,
+          decision_label TEXT NOT NULL,
+          failure_reasons_json TEXT NOT NULL,
+          summary_json TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_research_runs_created ON research_runs(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_research_runs_hypothesis ON research_runs(hypothesis_id, created_at DESC);
+      `);
       setMetaRaw(db, "schema_version", String(CURRENT_SCHEMA_VERSION));
       db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);
     }
@@ -28752,8 +31256,9 @@ function migrateLegacyJsonIntoDb(db, dataDir) {
     const insertCandle = db.prepare(`
       INSERT OR IGNORE INTO candles (
         dataset_id, open_time, close_time, open, high, low, close, volume,
-        trades_count, status, source_bars_count, expected_bars_count, coverage_ratio
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        quote_volume, trades_count, taker_buy_base_volume, taker_buy_quote_volume,
+        status, source_bars_count, expected_bars_count, coverage_ratio
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const d of legacyDatasets) {
       if (!d || !d.id) continue;
@@ -28792,7 +31297,10 @@ function migrateLegacyJsonIntoDb(db, dataDir) {
               c.low,
               c.close,
               c.volume,
+              c.quoteVolume ?? null,
               c.tradesCount ?? null,
+              c.takerBuyBaseVolume ?? null,
+              c.takerBuyQuoteVolume ?? null,
               c.status ?? "complete",
               c.sourceBarsCount ?? 1,
               c.expectedBarsCount ?? 1,
@@ -28979,7 +31487,327 @@ function parseJsonColumn(raw, context) {
   }
 }
 
+// server/researchStore.ts
+function getPurgeBarsForTimeframe(timeframe) {
+  if (timeframe === "1h") return 6;
+  return 24;
+}
+function rowToSplit(row) {
+  return {
+    id: row.id,
+    datasetId: row.dataset_id,
+    timeframe: row.timeframe,
+    purgeBars: Number(row.purge_bars),
+    discoveryStartMs: Number(row.discovery_start_ms),
+    discoveryEndMs: Number(row.discovery_end_ms),
+    validationStartMs: Number(row.validation_start_ms),
+    validationEndMs: Number(row.validation_end_ms),
+    holdoutStartMs: Number(row.holdout_start_ms),
+    holdoutEndMs: Number(row.holdout_end_ms),
+    discoveryBars: Number(row.discovery_bars),
+    validationBars: Number(row.validation_bars),
+    holdoutBars: Number(row.holdout_bars),
+    holdoutConsumed: Boolean(row.holdout_consumed),
+    consumedAt: row.consumed_at === null ? null : Number(row.consumed_at),
+    createdAt: Number(row.created_at)
+  };
+}
+function getResearchSplit(datasetId, timeframe) {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM research_splits WHERE dataset_id = ? AND timeframe = ?").get(datasetId, timeframe);
+  return row ? rowToSplit(row) : null;
+}
+function createOrResetResearchSplit(datasetId, timeframe, candles, forceReset = false) {
+  const existing = getResearchSplit(datasetId, timeframe);
+  if (existing && !forceReset) {
+    return existing;
+  }
+  if (existing && existing.holdoutConsumed) {
+    throw new StorageError(
+      "\u0628\u0627\u0632\u0647 Holdout \u0627\u06CC\u0646 \u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u0642\u0628\u0644\u0627\u064B \u0645\u0635\u0631\u0641 (Consumed) \u0634\u062F\u0647 \u0648 \u0628\u0627\u0632\u0646\u0634\u0627\u0646\u06CC \u062A\u0642\u0633\u06CC\u0645\u200C\u0628\u0646\u062F\u06CC \u0628\u0631\u0627\u06CC \u062D\u0641\u0638 \u0627\u0639\u062A\u0628\u0627\u0631 \u0639\u0644\u0645\u06CC \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A.",
+      "HOLDOUT_ALREADY_CONSUMED"
+    );
+  }
+  const complete = candles.filter((c) => c.status === "complete").sort((a, b) => a.openTime - b.openTime);
+  const purgeBars = getPurgeBarsForTimeframe(timeframe);
+  const minRequired = 60 + purgeBars * 2;
+  if (complete.length < minRequired) {
+    throw new StorageError(
+      `\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u06A9\u0627\u0645\u0644 (${complete.length}) \u0628\u0631\u0627\u06CC \u062A\u0642\u0633\u06CC\u0645\u200C\u0628\u0646\u062F\u06CC \u0632\u0645\u0627\u0646\u06CC \u06F6\u06F0/\u06F2\u06F0/\u06F2\u06F0 \u0628\u0627 \u0628\u0627\u0641\u0631 Purge=${purgeBars} \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A (\u062D\u062F\u0627\u0642\u0644 ${minRequired} \u06A9\u0646\u062F\u0644 \u0646\u06CC\u0627\u0632 \u0627\u0633\u062A).`,
+      "INSUFFICIENT_CANDLES"
+    );
+  }
+  const n = complete.length;
+  const rawDiscEnd = Math.floor(n * 0.6);
+  const rawValEnd = Math.floor(n * 0.8);
+  const discStartIdx = 0;
+  const discEndIdx = Math.max(discStartIdx + 10, rawDiscEnd - purgeBars);
+  const valStartIdx = Math.min(n - 1, rawDiscEnd);
+  const valEndIdx = Math.max(valStartIdx + 10, rawValEnd - purgeBars);
+  const holdStartIdx = Math.min(n - 1, rawValEnd);
+  const holdEndIdx = n - 1;
+  if (discEndIdx <= discStartIdx || valEndIdx <= valStartIdx || holdEndIdx <= holdStartIdx) {
+    throw new StorageError("\u0628\u0627\u0632\u0647 \u06A9\u0646\u062F\u0644\u200C\u0647\u0627 \u067E\u0633 \u0627\u0632 \u0627\u0639\u0645\u0627\u0644 \u0628\u0627\u0641\u0631 Purge \u0628\u06CC\u0634 \u0627\u0632 \u062D\u062F \u06A9\u0648\u062A\u0627\u0647 \u0627\u0633\u062A.", "INSUFFICIENT_CANDLES");
+  }
+  const split = {
+    id: existing?.id ?? `spl_${import_crypto.default.randomBytes(6).toString("hex")}`,
+    datasetId,
+    timeframe,
+    purgeBars,
+    discoveryStartMs: complete[discStartIdx].openTime,
+    discoveryEndMs: complete[discEndIdx].openTime,
+    validationStartMs: complete[valStartIdx].openTime,
+    validationEndMs: complete[valEndIdx].openTime,
+    holdoutStartMs: complete[holdStartIdx].openTime,
+    holdoutEndMs: complete[holdEndIdx].openTime,
+    discoveryBars: discEndIdx - discStartIdx + 1,
+    validationBars: valEndIdx - valStartIdx + 1,
+    holdoutBars: holdEndIdx - holdStartIdx + 1,
+    holdoutConsumed: false,
+    consumedAt: null,
+    createdAt: Date.now()
+  };
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT INTO research_splits (
+        id, dataset_id, timeframe, purge_bars,
+        discovery_start_ms, discovery_end_ms,
+        validation_start_ms, validation_end_ms,
+        holdout_start_ms, holdout_end_ms,
+        discovery_bars, validation_bars, holdout_bars,
+        holdout_consumed, consumed_at, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)
+      ON CONFLICT(dataset_id, timeframe) DO UPDATE SET
+        purge_bars = excluded.purge_bars,
+        discovery_start_ms = excluded.discovery_start_ms,
+        discovery_end_ms = excluded.discovery_end_ms,
+        validation_start_ms = excluded.validation_start_ms,
+        validation_end_ms = excluded.validation_end_ms,
+        holdout_start_ms = excluded.holdout_start_ms,
+        holdout_end_ms = excluded.holdout_end_ms,
+        discovery_bars = excluded.discovery_bars,
+        validation_bars = excluded.validation_bars,
+        holdout_bars = excluded.holdout_bars,
+        created_at = excluded.created_at`
+    ).run(
+      split.id,
+      split.datasetId,
+      split.timeframe,
+      split.purgeBars,
+      split.discoveryStartMs,
+      split.discoveryEndMs,
+      split.validationStartMs,
+      split.validationEndMs,
+      split.holdoutStartMs,
+      split.holdoutEndMs,
+      split.discoveryBars,
+      split.validationBars,
+      split.holdoutBars,
+      split.createdAt
+    );
+  });
+  return getResearchSplit(datasetId, timeframe);
+}
+function sliceCandlesForSplit(allCandles, split, segment, options) {
+  if (segment === "holdout" && !options?.allowFinalHoldoutGate) {
+    throw new StorageError(
+      "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u0628\u0627\u0632\u0647 Frozen Holdout \u062F\u0631 \u0645\u0633\u06CC\u0631\u0647\u0627\u06CC \u0627\u06A9\u062A\u0634\u0627\u0641\u06CC \u0648 \u0639\u0627\u062F\u06CC \u0645\u0633\u062F\u0648\u062F \u0627\u0633\u062A. \u0641\u0642\u0637 \u0627\u0632 \u0637\u0631\u06CC\u0642 \u062F\u0631\u06AF\u0627\u0647 \u0627\u0631\u0632\u06CC\u0627\u0628\u06CC \u0646\u0647\u0627\u06CC\u06CC (Final Holdout) \u0645\u062C\u0627\u0632 \u0627\u0633\u062A.",
+      "HOLDOUT_BLOCKED"
+    );
+  }
+  let startMs = split.discoveryStartMs;
+  let endMs = split.discoveryEndMs;
+  if (segment === "validation") {
+    startMs = split.validationStartMs;
+    endMs = split.validationEndMs;
+  } else if (segment === "holdout") {
+    startMs = split.holdoutStartMs;
+    endMs = split.holdoutEndMs;
+  }
+  return allCandles.filter((c) => c.openTime >= startMs && c.openTime <= endMs);
+}
+function recordHoldoutAccessAndConsume(params) {
+  const now = Date.now();
+  const log = {
+    id: `hlog_${import_crypto.default.randomBytes(6).toString("hex")}`,
+    splitId: params.splitId,
+    datasetId: params.datasetId,
+    timeframe: params.timeframe,
+    hypothesisId: params.hypothesisId,
+    runId: params.runId,
+    candidateSummary: params.candidateSummary.slice(0, 600),
+    accessedAt: now
+  };
+  runInTransaction((db) => {
+    db.prepare(
+      "UPDATE research_splits SET holdout_consumed = 1, consumed_at = COALESCE(consumed_at, ?) WHERE id = ?"
+    ).run(now, params.splitId);
+    db.prepare(
+      `INSERT INTO holdout_access_logs (
+        id, split_id, dataset_id, timeframe, hypothesis_id, run_id, candidate_summary, accessed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      log.id,
+      log.splitId,
+      log.datasetId,
+      log.timeframe,
+      log.hypothesisId,
+      log.runId,
+      log.candidateSummary,
+      log.accessedAt
+    );
+  });
+  return log;
+}
+function listHoldoutAccessLogs(datasetId) {
+  const db = getDb();
+  const rows = datasetId ? db.prepare("SELECT * FROM holdout_access_logs WHERE dataset_id = ? ORDER BY accessed_at DESC").all(datasetId) : db.prepare("SELECT * FROM holdout_access_logs ORDER BY accessed_at DESC").all();
+  return rows.map((r) => ({
+    id: r.id,
+    splitId: r.split_id,
+    datasetId: r.dataset_id,
+    timeframe: r.timeframe,
+    hypothesisId: r.hypothesis_id,
+    runId: r.run_id,
+    candidateSummary: r.candidate_summary,
+    accessedAt: Number(r.accessed_at)
+  }));
+}
+function rowToHypothesis(r) {
+  return {
+    id: r.id,
+    familyId: r.family_id,
+    parentHypothesisId: r.parent_hypothesis_id,
+    title: r.title,
+    directionExpectation: r.direction_expectation,
+    horizonBars: parseJsonColumn(r.horizon_bars_json, `research_hypotheses(${r.id}).horizon_bars`),
+    invalidationRule: r.invalidation_rule,
+    costAssumption: parseJsonColumn(
+      r.cost_assumption_json,
+      `research_hypotheses(${r.id}).cost_assumption`
+    ),
+    notes: r.notes,
+    status: r.status,
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at)
+  };
+}
+function listResearchHypotheses() {
+  const db = getDb();
+  const rows = db.prepare("SELECT * FROM research_hypotheses ORDER BY updated_at DESC, created_at DESC").all();
+  return rows.map(rowToHypothesis);
+}
+function getResearchHypothesis(id) {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM research_hypotheses WHERE id = ?").get(id);
+  return row ? rowToHypothesis(row) : null;
+}
+function upsertResearchHypothesis(h) {
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT INTO research_hypotheses (
+        id, family_id, parent_hypothesis_id, title, direction_expectation,
+        horizon_bars_json, invalidation_rule, cost_assumption_json,
+        notes, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        family_id = excluded.family_id,
+        parent_hypothesis_id = excluded.parent_hypothesis_id,
+        title = excluded.title,
+        direction_expectation = excluded.direction_expectation,
+        horizon_bars_json = excluded.horizon_bars_json,
+        invalidation_rule = excluded.invalidation_rule,
+        cost_assumption_json = excluded.cost_assumption_json,
+        notes = excluded.notes,
+        status = excluded.status,
+        updated_at = excluded.updated_at`
+    ).run(
+      h.id,
+      h.familyId,
+      h.parentHypothesisId ?? null,
+      h.title,
+      h.directionExpectation,
+      JSON.stringify(h.horizonBars),
+      h.invalidationRule,
+      JSON.stringify(h.costAssumption),
+      h.notes,
+      h.status,
+      h.createdAt,
+      h.updatedAt
+    );
+  });
+  return h;
+}
+function deleteResearchHypothesis(id) {
+  runInTransaction((db) => {
+    db.prepare("DELETE FROM research_hypotheses WHERE id = ?").run(id);
+  });
+}
+function rowToRun(r) {
+  return {
+    id: r.id,
+    hypothesisId: r.hypothesis_id,
+    familyId: r.family_id,
+    datasetId: r.dataset_id,
+    splitId: r.split_id,
+    splitSegment: r.split_segment,
+    timeframe: r.timeframe,
+    dataTier: r.data_tier,
+    decisionLabel: r.decision_label,
+    failureReasons: parseJsonColumn(
+      r.failure_reasons_json,
+      `research_runs(${r.id}).failure_reasons`
+    ),
+    summary: parseJsonColumn(r.summary_json, `research_runs(${r.id}).summary`),
+    payload: parseJsonColumn(r.payload_json, `research_runs(${r.id}).payload`),
+    createdAt: Number(r.created_at)
+  };
+}
+function saveResearchRun(run) {
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT INTO research_runs (
+        id, hypothesis_id, family_id, dataset_id, split_id, split_segment,
+        timeframe, data_tier, decision_label, failure_reasons_json,
+        summary_json, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      run.id,
+      run.hypothesisId ?? null,
+      run.familyId,
+      run.datasetId,
+      run.splitId ?? null,
+      run.splitSegment,
+      run.timeframe,
+      run.dataTier,
+      run.decisionLabel,
+      JSON.stringify(run.failureReasons),
+      JSON.stringify(run.summary),
+      JSON.stringify(run.payload),
+      run.createdAt
+    );
+  });
+  return run;
+}
+function listResearchRuns(limit = 100) {
+  const db = getDb();
+  const safeLimit = Math.max(1, Math.min(500, Math.trunc(limit)));
+  const rows = db.prepare("SELECT * FROM research_runs ORDER BY created_at DESC LIMIT ?").all(safeLimit);
+  return rows.map(rowToRun);
+}
+function getResearchRun(id) {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM research_runs WHERE id = ?").get(id);
+  return row ? rowToRun(row) : null;
+}
+function deleteResearchRun(id) {
+  runInTransaction((db) => {
+    db.prepare("DELETE FROM research_runs WHERE id = ?").run(id);
+  });
+}
+
 // server/storage.ts
+var import_fs2 = __toESM(require("fs"), 1);
 var MAX_PINNED_RUNS = 100;
 var MAX_CANDLE_CACHE_ENTRIES = 16;
 var candlesCache = /* @__PURE__ */ new Map();
@@ -29066,8 +31894,11 @@ function setCandlesCache(datasetId, candles) {
     candles.map((c) => ({ ...c }))
   );
 }
+function toNullableNumber(val) {
+  return val !== void 0 && val !== null && Number.isFinite(val) ? Number(val) : null;
+}
 function candlesEqual(a, b) {
-  return a.openTime === b.openTime && a.closeTime === b.closeTime && a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && a.volume === b.volume && (a.tradesCount ?? null) === (b.tradesCount ?? null) && (a.status ?? "complete") === (b.status ?? "complete") && (a.sourceBarsCount ?? 1) === (b.sourceBarsCount ?? 1) && (a.expectedBarsCount ?? 1) === (b.expectedBarsCount ?? 1) && (a.coverageRatio ?? 1) === (b.coverageRatio ?? 1);
+  return a.openTime === b.openTime && a.closeTime === b.closeTime && a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && a.volume === b.volume && toNullableNumber(a.quoteVolume) === toNullableNumber(b.quoteVolume) && toNullableNumber(a.tradesCount) === toNullableNumber(b.tradesCount) && toNullableNumber(a.takerBuyBaseVolume) === toNullableNumber(b.takerBuyBaseVolume) && toNullableNumber(a.takerBuyQuoteVolume) === toNullableNumber(b.takerBuyQuoteVolume) && (a.status ?? "complete") === (b.status ?? "complete") && (a.sourceBarsCount ?? 1) === (b.sourceBarsCount ?? 1) && (a.expectedBarsCount ?? 1) === (b.expectedBarsCount ?? 1) && (a.coverageRatio ?? 1) === (b.coverageRatio ?? 1);
 }
 function hasAnyPersistentMarketData() {
   const db = getDb();
@@ -29154,7 +31985,8 @@ function loadCandles(datasetId) {
   const db = getDb();
   const rows = db.prepare(
     `SELECT open_time, close_time, open, high, low, close, volume,
-              trades_count, status, source_bars_count, expected_bars_count, coverage_ratio
+              quote_volume, trades_count, taker_buy_base_volume, taker_buy_quote_volume,
+              status, source_bars_count, expected_bars_count, coverage_ratio
        FROM candles
        WHERE dataset_id = ?
        ORDER BY open_time ASC`
@@ -29167,7 +31999,10 @@ function loadCandles(datasetId) {
     low: Number(r.low),
     close: Number(r.close),
     volume: Number(r.volume),
-    ...r.trades_count !== null ? { tradesCount: Number(r.trades_count) } : {},
+    quoteVolume: r.quote_volume === null || r.quote_volume === void 0 ? null : Number(r.quote_volume),
+    tradesCount: r.trades_count === null || r.trades_count === void 0 ? null : Number(r.trades_count),
+    takerBuyBaseVolume: r.taker_buy_base_volume === null || r.taker_buy_base_volume === void 0 ? null : Number(r.taker_buy_base_volume),
+    takerBuyQuoteVolume: r.taker_buy_quote_volume === null || r.taker_buy_quote_volume === void 0 ? null : Number(r.taker_buy_quote_volume),
     status: r.status || "complete",
     ...r.source_bars_count !== null ? { sourceBarsCount: Number(r.source_bars_count) } : {},
     ...r.expected_bars_count !== null ? { expectedBarsCount: Number(r.expected_bars_count) } : {},
@@ -29182,8 +32017,9 @@ function saveCandles(datasetId, candles) {
     const upsertStmt = db.prepare(
       `INSERT INTO candles (
         dataset_id, open_time, close_time, open, high, low, close, volume,
-        trades_count, status, source_bars_count, expected_bars_count, coverage_ratio
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        quote_volume, trades_count, taker_buy_base_volume, taker_buy_quote_volume,
+        status, source_bars_count, expected_bars_count, coverage_ratio
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(dataset_id, open_time) DO UPDATE SET
         close_time = excluded.close_time,
         open = excluded.open,
@@ -29191,7 +32027,10 @@ function saveCandles(datasetId, candles) {
         low = excluded.low,
         close = excluded.close,
         volume = excluded.volume,
+        quote_volume = excluded.quote_volume,
         trades_count = excluded.trades_count,
+        taker_buy_base_volume = excluded.taker_buy_base_volume,
+        taker_buy_quote_volume = excluded.taker_buy_quote_volume,
         status = excluded.status,
         source_bars_count = excluded.source_bars_count,
         expected_bars_count = excluded.expected_bars_count,
@@ -29218,7 +32057,10 @@ function saveCandles(datasetId, candles) {
             c.low,
             c.close,
             c.volume,
-            c.tradesCount ?? null,
+            toNullableNumber(c.quoteVolume),
+            toNullableNumber(c.tradesCount),
+            toNullableNumber(c.takerBuyBaseVolume),
+            toNullableNumber(c.takerBuyQuoteVolume),
             c.status ?? "complete",
             c.sourceBarsCount ?? 1,
             c.expectedBarsCount ?? 1,
@@ -29254,7 +32096,10 @@ function saveCandles(datasetId, candles) {
         c.low,
         c.close,
         c.volume,
-        c.tradesCount ?? null,
+        toNullableNumber(c.quoteVolume),
+        toNullableNumber(c.tradesCount),
+        toNullableNumber(c.takerBuyBaseVolume),
+        toNullableNumber(c.takerBuyQuoteVolume),
         c.status ?? "complete",
         c.sourceBarsCount ?? 1,
         c.expectedBarsCount ?? 1,
@@ -29273,8 +32118,9 @@ function appendOrMergeCandlesBatch(datasetId, candles) {
     const upsertStmt = db.prepare(
       `INSERT INTO candles (
         dataset_id, open_time, close_time, open, high, low, close, volume,
-        trades_count, status, source_bars_count, expected_bars_count, coverage_ratio
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        quote_volume, trades_count, taker_buy_base_volume, taker_buy_quote_volume,
+        status, source_bars_count, expected_bars_count, coverage_ratio
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(dataset_id, open_time) DO UPDATE SET
         close_time = excluded.close_time,
         open = excluded.open,
@@ -29282,7 +32128,10 @@ function appendOrMergeCandlesBatch(datasetId, candles) {
         low = excluded.low,
         close = excluded.close,
         volume = excluded.volume,
+        quote_volume = excluded.quote_volume,
         trades_count = excluded.trades_count,
+        taker_buy_base_volume = excluded.taker_buy_base_volume,
+        taker_buy_quote_volume = excluded.taker_buy_quote_volume,
         status = excluded.status,
         source_bars_count = excluded.source_bars_count,
         expected_bars_count = excluded.expected_bars_count,
@@ -29299,7 +32148,10 @@ function appendOrMergeCandlesBatch(datasetId, candles) {
         c.low,
         c.close,
         c.volume,
-        c.tradesCount ?? null,
+        toNullableNumber(c.quoteVolume),
+        toNullableNumber(c.tradesCount),
+        toNullableNumber(c.takerBuyBaseVolume),
+        toNullableNumber(c.takerBuyQuoteVolume),
         c.status ?? "complete",
         c.sourceBarsCount ?? 1,
         c.expectedBarsCount ?? 1,
@@ -29818,7 +32670,8 @@ function rebuildDatasetMetadataFromCandles(base, candles, invalidDroppedIncremen
     base.baseTimeframe,
     gaps,
     (base.quality?.invalidCandlesDropped ?? 0) + invalidDroppedIncrement,
-    (base.quality?.duplicateCandlesRemoved ?? 0) + duplicatesRemovedIncrement
+    (base.quality?.duplicateCandlesRemoved ?? 0) + duplicatesRemovedIncrement,
+    base.exchange
   );
   return {
     ...normalizeDatasetRecord(base),
@@ -30080,6 +32933,513 @@ function importFullBackup(rawBackup, mode = "merge") {
   };
 }
 
+// server/researchRoutes.ts
+var VALID_EVENT_FAMILIES = /* @__PURE__ */ new Set([
+  "R1_taker_flow",
+  "R2_compression",
+  "R3_path_efficiency",
+  "R4_post_shock"
+]);
+var VALID_ALL_FAMILIES = /* @__PURE__ */ new Set([
+  "R1_taker_flow",
+  "R2_compression",
+  "R3_path_efficiency",
+  "R4_post_shock",
+  "R7A_notrade_filter",
+  "R7B_exit_diagnostic",
+  "null_market"
+]);
+function mapError(res, err, fallback) {
+  if (err instanceof StorageError) {
+    const status = err.code === "NOT_FOUND" ? 404 : err.code === "HOLDOUT_BLOCKED" || err.code === "HOLDOUT_ALREADY_CONSUMED" ? 403 : 400;
+    res.status(status).json({ error: err.message, code: err.code });
+    return;
+  }
+  const msg = err instanceof Error ? err.message : fallback;
+  res.status(400).json({ error: msg || fallback });
+}
+function getSeriesForTimeframe(datasetId, targetTf) {
+  const dataset = getDataset(datasetId);
+  if (!dataset) {
+    throw new StorageError("\u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", "NOT_FOUND");
+  }
+  if (!isTimeframeCompatible(dataset.baseTimeframe, targetTf)) {
+    throw new StorageError(
+      `\u062A\u0628\u062F\u06CC\u0644 \u062A\u0627\u06CC\u0645\u200C\u0641\u0631\u06CC\u0645 \u0627\u0632 ${dataset.baseTimeframe} \u0628\u0647 ${targetTf} \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A`,
+      "INCOMPATIBLE_TIMEFRAME"
+    );
+  }
+  const baseCandles = loadCandles(dataset.id);
+  const candles = dataset.baseTimeframe === targetTf ? baseCandles : aggregateCandles(baseCandles, dataset.baseTimeframe, targetTf);
+  return { dataset, candles };
+}
+function buildProvenanceReport(datasetId, timeframe) {
+  const dataset = getDataset(datasetId);
+  if (!dataset) {
+    throw new StorageError("\u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", "NOT_FOUND");
+  }
+  const tf = timeframe && isTimeframeCompatible(dataset.baseTimeframe, timeframe) ? timeframe : dataset.baseTimeframe;
+  const baseCandles = loadCandles(dataset.id);
+  const candles = dataset.baseTimeframe === tf ? baseCandles : aggregateCandles(baseCandles, dataset.baseTimeframe, tf);
+  const gaps = detectDataGaps(candles, tf, dataset.requestedStartTime, dataset.requestedEndTime);
+  const quality = computeQualitySummary(candles, tf, gaps, 0, 0, dataset.exchange);
+  const supp = quality.supplementaryFields ?? computeSupplementaryFieldsSummary(candles);
+  const dataTier = quality.dataTier ?? computeDatasetDataTier(dataset.exchange, supp);
+  const r1Eligible = supp.quoteVolume.status === "native" && supp.takerBuyQuoteVolume.status === "native";
+  let r1BlockReason = null;
+  if (!r1Eligible) {
+    r1BlockReason = supp.takerBuyQuoteVolume.status === "missing" ? "\u0641\u06CC\u0644\u062F takerBuyQuoteVolume \u062F\u0631 \u0627\u06CC\u0646 \u0645\u0646\u0628\u0639 \u062F\u0627\u062F\u0647 \u0648\u062C\u0648\u062F \u0646\u062F\u0627\u0631\u062F (\u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u0628\u0627 CLV \u0645\u0633\u062F\u0648\u062F \u0627\u0633\u062A)." : `\u067E\u0648\u0634\u0634 \u0641\u06CC\u0644\u062F\u0647\u0627\u06CC \u0628\u0648\u0645\u06CC \u0633\u0641\u0627\u0631\u0634 \u0646\u0627\u0642\u0635 \u0627\u0633\u062A (quoteVolume: ${supp.quoteVolume.coveragePercent}%, takerBuyQuoteVolume: ${supp.takerBuyQuoteVolume.coveragePercent}%).`;
+  }
+  const tradesNative = supp.tradesCount.status === "native";
+  return {
+    datasetId: dataset.id,
+    exchange: dataset.exchange,
+    marketType: dataset.marketType ?? "spot",
+    symbol: dataset.symbol,
+    baseTimeframe: tf,
+    candleCount: candles.length,
+    completeCount: quality.completeCandles,
+    incompleteCount: quality.incompleteCandles,
+    formingCount: quality.formingCandles,
+    firstCandleTime: candles.length > 0 ? candles[0].openTime : null,
+    lastCandleTime: candles.length > 0 ? candles[candles.length - 1].openTime : null,
+    gapCount: gaps.length,
+    coveragePercent: quality.coveragePercent,
+    dataTier,
+    supplementaryFields: supp,
+    r1Eligible,
+    r1BlockReason,
+    r2ActivityProxy: tradesNative ? "tradesCount" : "volume",
+    r2DegradationNote: tradesNative ? null : "\u0641\u06CC\u0644\u062F tradesCount \u06A9\u0627\u0645\u0644 \u0646\u06CC\u0633\u062A\u061B \u0646\u0633\u0628\u062A \u0641\u0639\u0627\u0644\u06CC\u062A \u062F\u0631 R2 \u0628\u0647\u200C\u0637\u0648\u0631 \u0634\u0641\u0627\u0641 \u0628\u0647 volume \u062A\u0646\u0632\u0644 \u062F\u0627\u062F\u0647 \u0645\u06CC\u200C\u0634\u0648\u062F.",
+    isSyntheticWarning: dataset.exchange === "simulator"
+  };
+}
+function summarizeEventStudy(result) {
+  const bestGroup = result.groups.find((g) => g.decision === "PASS") ?? result.groups[0];
+  const primary = bestGroup?.horizons[Math.min(1, (bestGroup?.horizons.length ?? 1) - 1)];
+  const isMag = bestGroup?.directionBias === "magnitude";
+  const metricVal = primary ? `${(isMag ? primary.absDiffVsControlPct : primary.diffVsControlPct) >= 0 ? "+" : ""}${(isMag ? primary.absDiffVsControlPct : primary.diffVsControlPct).toFixed(3)}%` : "\u2014";
+  return {
+    headline: bestGroup ? bestGroup.groupLabel : result.familyLabel,
+    primaryMetricLabel: isMag ? "\u0394|Ret| vs Ctrl" : "\u0394Ret vs Ctrl",
+    primaryMetricValue: metricVal,
+    nEvents: primary?.nEvents ?? 0,
+    nEff: primary?.nEff ?? 0,
+    familyLabel: result.familyLabel
+  };
+}
+function sanitizeCostAssumption(raw) {
+  if (!raw || typeof raw !== "object") return DEFAULT_COST_ASSUMPTION;
+  const obj = raw;
+  const fee = Number(obj.feeBpsPerSide);
+  const slip = Number(obj.slippageBpsPerSide);
+  return {
+    feeBpsPerSide: Number.isFinite(fee) && fee >= 0 && fee <= 100 ? fee : DEFAULT_COST_ASSUMPTION.feeBpsPerSide,
+    slippageBpsPerSide: Number.isFinite(slip) && slip >= 0 && slip <= 100 ? slip : DEFAULT_COST_ASSUMPTION.slippageBpsPerSide
+  };
+}
+function registerResearchRoutes(app) {
+  app.get("/api/research/datasets/:id/provenance", (req, res) => {
+    try {
+      const tf = typeof req.query.timeframe === "string" ? req.query.timeframe : void 0;
+      const provenance = buildProvenanceReport(req.params.id, tf);
+      res.json({ provenance });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0628\u0631\u0631\u0633\u06CC \u0645\u0646\u0634\u0623 \u0648 \u06A9\u06CC\u0641\u06CC\u062A \u0641\u06CC\u0644\u062F\u0647\u0627\u06CC \u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647");
+    }
+  });
+  app.get("/api/research/datasets/:id/split", (req, res) => {
+    try {
+      const dataset = getDataset(req.params.id);
+      if (!dataset) {
+        res.status(404).json({ error: "\u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F" });
+        return;
+      }
+      const tf = typeof req.query.timeframe === "string" && req.query.timeframe.trim() ? req.query.timeframe.trim() : dataset.baseTimeframe;
+      const split = getResearchSplit(dataset.id, tf);
+      const holdoutLogs = listHoldoutAccessLogs(dataset.id).filter((l) => l.timeframe === tf);
+      res.json({ split, holdoutLogs });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u062F\u0631\u06CC\u0627\u0641\u062A \u062A\u0642\u0633\u06CC\u0645\u200C\u0628\u0646\u062F\u06CC \u0632\u0645\u0627\u0646\u06CC");
+    }
+  });
+  app.post("/api/research/datasets/:id/split", (req, res) => {
+    try {
+      const tf = typeof req.body?.timeframe === "string" ? req.body.timeframe : void 0;
+      const forceReset = Boolean(req.body?.forceReset);
+      const dataset = getDataset(req.params.id);
+      if (!dataset) {
+        res.status(404).json({ error: "\u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F" });
+        return;
+      }
+      const targetTf = tf ?? dataset.baseTimeframe;
+      const { candles } = getSeriesForTimeframe(dataset.id, targetTf);
+      const split = createOrResetResearchSplit(dataset.id, targetTf, candles, forceReset);
+      const holdoutLogs = listHoldoutAccessLogs(dataset.id).filter((l) => l.timeframe === targetTf);
+      res.status(201).json({ split, holdoutLogs });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0627\u06CC\u062C\u0627\u062F \u062A\u0642\u0633\u06CC\u0645\u200C\u0628\u0646\u062F\u06CC \u0632\u0645\u0627\u0646\u06CC \u06F6\u06F0/\u06F2\u06F0/\u06F2\u06F0");
+    }
+  });
+  app.get("/api/research/hypotheses", (_req, res) => {
+    try {
+      res.json({ hypotheses: listResearchHypotheses() });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u062E\u0648\u0627\u0646\u062F\u0646 \u0641\u0647\u0631\u0633\u062A \u0641\u0631\u0636\u06CC\u0647\u200C\u0647\u0627");
+    }
+  });
+  app.post("/api/research/hypotheses", (req, res) => {
+    try {
+      const body = req.body;
+      if (!body || typeof body !== "object") {
+        res.status(400).json({ error: "\u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0641\u0631\u0636\u06CC\u0647 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A" });
+        return;
+      }
+      const familyId = body.familyId;
+      if (!VALID_ALL_FAMILIES.has(familyId)) {
+        res.status(400).json({ error: "\u062E\u0627\u0646\u0648\u0627\u062F\u0647 \u0641\u0631\u0636\u06CC\u0647 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A" });
+        return;
+      }
+      const title = String(body.title ?? "").trim().slice(0, 160);
+      if (!title) {
+        res.status(400).json({ error: "\u0639\u0646\u0648\u0627\u0646 \u0641\u0631\u0636\u06CC\u0647 \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A" });
+        return;
+      }
+      const now = Date.now();
+      const existing = body.id ? getResearchHypothesis(String(body.id)) : null;
+      const validDir = /* @__PURE__ */ new Set([
+        "continuation",
+        "mean_reversion",
+        "volatility_expansion",
+        "diagnostic"
+      ]);
+      const validStatus = /* @__PURE__ */ new Set([
+        "draft",
+        "active",
+        "passed",
+        "killed",
+        "inconclusive"
+      ]);
+      const horizons = Array.isArray(body.horizonBars) ? body.horizonBars.map(Number).filter((n) => Number.isFinite(n) && n >= 1 && n <= 200).slice(0, 6) : [4, 12, 24];
+      const hypothesis = {
+        id: existing?.id ?? `hyp_${import_crypto2.default.randomBytes(5).toString("hex")}`,
+        familyId,
+        parentHypothesisId: body.parentHypothesisId ? String(body.parentHypothesisId) : null,
+        title,
+        directionExpectation: validDir.has(body.directionExpectation) ? body.directionExpectation : "diagnostic",
+        horizonBars: horizons.length > 0 ? horizons : [4, 12, 24],
+        invalidationRule: String(body.invalidationRule ?? "").trim().slice(0, 500),
+        costAssumption: sanitizeCostAssumption(body.costAssumption),
+        notes: String(body.notes ?? "").trim().slice(0, 1200),
+        status: validStatus.has(body.status) ? body.status : "active",
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now
+      };
+      upsertResearchHypothesis(hypothesis);
+      res.status(existing ? 200 : 201).json({ hypothesis });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u062B\u0628\u062A \u0641\u0631\u0636\u06CC\u0647 \u067E\u0698\u0648\u0647\u0634\u06CC");
+    }
+  });
+  app.delete("/api/research/hypotheses/:id", (req, res) => {
+    try {
+      deleteResearchHypothesis(req.params.id);
+      res.json({ ok: true });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u062D\u0630\u0641 \u0641\u0631\u0636\u06CC\u0647");
+    }
+  });
+  app.get("/api/research/runs", (req, res) => {
+    try {
+      const limit = Number(req.query.limit ?? 100);
+      res.json({ runs: listResearchRuns(Number.isFinite(limit) ? limit : 100) });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u062E\u0648\u0627\u0646\u062F\u0646 \u062F\u0641\u062A\u0631 \u062B\u0628\u062A \u0622\u0632\u0645\u0627\u06CC\u0634\u200C\u0647\u0627");
+    }
+  });
+  app.delete("/api/research/runs/:id", (req, res) => {
+    try {
+      deleteResearchRun(req.params.id);
+      res.json({ ok: true });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u062D\u0630\u0641 \u06AF\u0632\u0627\u0631\u0634 \u0622\u0632\u0645\u0627\u06CC\u0634");
+    }
+  });
+  app.post("/api/research/runs/execute", (req, res) => {
+    try {
+      const body = req.body;
+      if (!body || typeof body !== "object") {
+        res.status(400).json({ error: "\u0628\u062F\u0646\u0647 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0627\u062C\u0631\u0627\u06CC \u067E\u0698\u0648\u0647\u0634 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A" });
+        return;
+      }
+      if (body.splitSegment === "holdout") {
+        res.status(403).json({
+          error: "\u0627\u062C\u0631\u0627\u06CC \u0627\u06A9\u062A\u0634\u0627\u0641\u06CC \u0631\u0648\u06CC \u0628\u0627\u0632\u0647 Frozen Holdout \u0645\u0633\u062F\u0648\u062F \u0627\u0633\u062A. \u0628\u0631\u0627\u06CC \u0628\u0631\u0631\u0633\u06CC \u0646\u0647\u0627\u06CC\u06CC \u0641\u0642\u0637 \u0627\u0632 \u062F\u0631\u06AF\u0627\u0647 /api/research/holdout/evaluate \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0646\u06CC\u062F.",
+          code: "HOLDOUT_BLOCKED"
+        });
+        return;
+      }
+      const splitSegment = body.splitSegment === "validation" ? "validation" : "discovery";
+      const familyId = body.familyId;
+      if (!VALID_EVENT_FAMILIES.has(familyId)) {
+        res.status(400).json({ error: "\u062E\u0627\u0646\u0648\u0627\u062F\u0647 \u0622\u0632\u0645\u0627\u06CC\u0634 R1\u2013R4 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A" });
+        return;
+      }
+      const datasetId = String(body.datasetId ?? "").trim();
+      const timeframe = String(body.timeframe ?? "").trim();
+      const { dataset, candles } = getSeriesForTimeframe(datasetId, timeframe);
+      const split = createOrResetResearchSplit(dataset.id, timeframe, candles, false);
+      const sliced = sliceCandlesForSplit(candles, split, splitSegment);
+      const provenance = buildProvenanceReport(dataset.id, timeframe);
+      const result = runEventStudy({
+        familyId,
+        candles: sliced,
+        timeframe,
+        splitSegment,
+        exchange: dataset.exchange,
+        dataTier: provenance.dataTier,
+        costAssumption: sanitizeCostAssumption(body.costAssumption),
+        includeSensitivity: Boolean(body.includeSensitivity),
+        options: body.options
+      });
+      const run = {
+        id: `rr_${import_crypto2.default.randomBytes(6).toString("hex")}`,
+        hypothesisId: body.hypothesisId ? String(body.hypothesisId) : null,
+        familyId,
+        datasetId: dataset.id,
+        splitId: split.id,
+        splitSegment,
+        timeframe,
+        dataTier: result.dataTier,
+        decisionLabel: result.decision,
+        failureReasons: result.failureReasons,
+        summary: summarizeEventStudy(result),
+        payload: result,
+        createdAt: Date.now()
+      };
+      saveResearchRun(run);
+      res.status(201).json({ run, result, split });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0627\u062C\u0631\u0627\u06CC \u0645\u0637\u0627\u0644\u0639\u0647 \u0631\u0648\u06CC\u062F\u0627\u062F (Event Study)");
+    }
+  });
+  app.post("/api/research/holdout/evaluate", (req, res) => {
+    try {
+      const body = req.body;
+      if (!body?.confirmConsume) {
+        res.status(400).json({ error: "\u062A\u0623\u06CC\u06CC\u062F \u0622\u06AF\u0627\u0647\u0627\u0646\u0647 \u0645\u0635\u0631\u0641 \u06CC\u06A9\u200C\u0628\u0627\u0631\u0647 Holdout \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
+        return;
+      }
+      const sourceRun = body.sourceRunId ? getResearchRun(body.sourceRunId) : null;
+      if (!sourceRun) {
+        res.status(404).json({ error: "\u06AF\u0632\u0627\u0631\u0634 \u0622\u0632\u0645\u0627\u06CC\u0634 \u0645\u0628\u0646\u0627 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F" });
+        return;
+      }
+      if (!VALID_EVENT_FAMILIES.has(sourceRun.familyId)) {
+        res.status(400).json({ error: "\u062F\u0631\u06AF\u0627\u0647 \u0646\u0647\u0627\u06CC\u06CC Holdout \u062F\u0631 \u0646\u0633\u062E\u0647 \u06F1 \u0628\u0631\u0627\u06CC \u062E\u0627\u0646\u0648\u0627\u062F\u0647\u200C\u0647\u0627\u06CC R1\u2013R4 \u062A\u0639\u0631\u06CC\u0641 \u0634\u062F\u0647 \u0627\u0633\u062A." });
+        return;
+      }
+      const { dataset, candles } = getSeriesForTimeframe(sourceRun.datasetId, sourceRun.timeframe);
+      const split = getResearchSplit(dataset.id, sourceRun.timeframe);
+      if (!split) {
+        res.status(404).json({ error: "\u062A\u0642\u0633\u06CC\u0645\u200C\u0628\u0646\u062F\u06CC \u0632\u0645\u0627\u0646\u06CC \u0628\u0631\u0627\u06CC \u0627\u06CC\u0646 \u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F" });
+        return;
+      }
+      const holdoutCandles = sliceCandlesForSplit(candles, split, "holdout", {
+        allowFinalHoldoutGate: true
+      });
+      const provenance = buildProvenanceReport(dataset.id, sourceRun.timeframe);
+      const result = runEventStudy({
+        familyId: sourceRun.familyId,
+        candles: holdoutCandles,
+        timeframe: sourceRun.timeframe,
+        splitSegment: "holdout",
+        exchange: dataset.exchange,
+        dataTier: provenance.dataTier,
+        includeSensitivity: false
+      });
+      const runId = `rr_hold_${import_crypto2.default.randomBytes(5).toString("hex")}`;
+      const run = {
+        id: runId,
+        hypothesisId: sourceRun.hypothesisId,
+        familyId: sourceRun.familyId,
+        datasetId: dataset.id,
+        splitId: split.id,
+        splitSegment: "holdout",
+        timeframe: sourceRun.timeframe,
+        dataTier: result.dataTier,
+        decisionLabel: result.decision,
+        failureReasons: result.failureReasons,
+        summary: summarizeEventStudy(result),
+        payload: result,
+        createdAt: Date.now()
+      };
+      saveResearchRun(run);
+      const accessLog = recordHoldoutAccessAndConsume({
+        splitId: split.id,
+        datasetId: dataset.id,
+        timeframe: sourceRun.timeframe,
+        hypothesisId: sourceRun.hypothesisId,
+        runId,
+        candidateSummary: String(body.candidateSummary ?? "").trim() || `Final Holdout check for ${sourceRun.id} (${sourceRun.familyId})`
+      });
+      res.status(201).json({
+        run,
+        result,
+        accessLog,
+        split: getResearchSplit(dataset.id, sourceRun.timeframe)
+      });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0627\u0631\u0632\u06CC\u0627\u0628\u06CC \u0646\u0647\u0627\u06CC\u06CC Holdout");
+    }
+  });
+  app.post("/api/research/null-market/run", (req, res) => {
+    try {
+      const timeframe = req.body?.timeframe === "1h" ? "1h" : "15m";
+      const barsPerSeed = Number(req.body?.barsPerSeed ?? 1400);
+      const seeds = Array.isArray(req.body?.seeds) ? req.body.seeds.map(Number).filter((s) => Number.isFinite(s)).slice(0, 10) : void 0;
+      const report = runNullMarketSuite({ timeframe, barsPerSeed, seeds });
+      const run = {
+        id: `rr_null_${import_crypto2.default.randomBytes(5).toString("hex")}`,
+        hypothesisId: null,
+        familyId: "null_market",
+        datasetId: "synthetic_null_market",
+        splitId: null,
+        splitSegment: "synthetic",
+        timeframe,
+        dataTier: "synthetic_test",
+        decisionLabel: report.overallVerdict === "clean" ? "PASS" : "INCONCLUSIVE",
+        failureReasons: report.overallVerdict === "clean" ? [] : ["weak_edge_vs_control"],
+        summary: {
+          headline: report.overallVerdict === "clean" ? "\u06A9\u0627\u0644\u06CC\u0628\u0631\u0627\u0633\u06CC\u0648\u0646 \u0628\u0627\u0632\u0627\u0631 \u067E\u0648\u0686 \u0633\u0627\u0644\u0645" : "\u0647\u0634\u062F\u0627\u0631 PASS \u06A9\u0627\u0630\u0628",
+          primaryMetricLabel: "False PASS",
+          primaryMetricValue: `${report.modes.reduce((a, m) => a + m.directionalFalsePasses, 0)}/${report.modes.reduce(
+            (a, m) => a + m.directionalTotalChecks,
+            0
+          )}`,
+          nEvents: report.modes.reduce((a, m) => a + m.directionalTotalChecks + m.magnitudeTotalChecks, 0),
+          nEff: report.modes[0]?.seedsUsed.length ?? 0,
+          familyLabel: "Null-Market Calibration"
+        },
+        payload: report,
+        createdAt: Date.now()
+      };
+      saveResearchRun(run);
+      res.status(201).json({ run, report });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0627\u062C\u0631\u0627\u06CC \u0622\u0632\u0645\u0648\u0646 \u0628\u0627\u0632\u0627\u0631 \u067E\u0648\u0686 (Null-Market)");
+    }
+  });
+  app.post("/api/research/r7/run", (req, res) => {
+    try {
+      const body = req.body;
+      if (body?.splitSegment === "holdout") {
+        res.status(403).json({
+          error: "\u0627\u062C\u0631\u0627\u06CC \u062A\u0634\u062E\u06CC\u0635\u06CC R7 \u0631\u0648\u06CC \u0628\u0627\u0632\u0647 Frozen Holdout \u0645\u0633\u062F\u0648\u062F \u0627\u0633\u062A.",
+          code: "HOLDOUT_BLOCKED"
+        });
+        return;
+      }
+      const mode = body?.mode === "R7B" ? "R7B" : "R7A";
+      const strategyId = body?.strategyId === "fake_breakout_v1" ? "fake_breakout_v1" : "trend_staged_v1";
+      const splitSegment = body?.splitSegment === "validation" ? "validation" : "discovery";
+      const datasetId = String(body?.datasetId ?? "").trim();
+      const timeframe = String(body?.timeframe ?? "").trim();
+      const { dataset, candles } = getSeriesForTimeframe(datasetId, timeframe);
+      const split = createOrResetResearchSplit(dataset.id, timeframe, candles, false);
+      const sliced = sliceCandlesForSplit(candles, split, splitSegment);
+      const provenance = buildProvenanceReport(dataset.id, timeframe);
+      if (mode === "R7A") {
+        const allowedFeatures = /* @__PURE__ */ new Set([
+          "volTermRatio",
+          "atrPercentile",
+          "activityRatio"
+        ]);
+        const feature = allowedFeatures.has(body.feature) ? body.feature : "volTermRatio";
+        const result2 = runR7ANoTradeFilter({
+          strategyId,
+          datasetId: dataset.id,
+          symbol: dataset.symbol,
+          exchange: dataset.exchange,
+          marketType: dataset.marketType ?? "spot",
+          timeframe,
+          splitSegment,
+          dataTier: provenance.dataTier,
+          candles: sliced,
+          feature,
+          operator: body.operator === "gte" ? "gte" : "lte",
+          threshold: Number.isFinite(Number(body.threshold)) ? Number(body.threshold) : void 0,
+          strategyParams: body.strategyParams
+        });
+        const run2 = {
+          id: `rr_r7a_${import_crypto2.default.randomBytes(5).toString("hex")}`,
+          hypothesisId: body.hypothesisId ?? null,
+          familyId: "R7A_notrade_filter",
+          datasetId: dataset.id,
+          splitId: split.id,
+          splitSegment,
+          timeframe,
+          dataTier: provenance.dataTier,
+          decisionLabel: result2.decision,
+          failureReasons: result2.failureReasons,
+          summary: {
+            headline: `R7-A \u0641\u06CC\u0644\u062A\u0631 ${feature} \u0631\u0648\u06CC ${strategyId}`,
+            primaryMetricLabel: "\u0394Net PnL",
+            primaryMetricValue: `${result2.netImprovementValue >= 0 ? "+" : ""}${result2.netImprovementValue.toFixed(2)}`,
+            nEvents: result2.initialTradesCount,
+            nEff: result2.keptTradesCount,
+            familyLabel: "R7-A No-Trade Filter"
+          },
+          payload: result2,
+          createdAt: Date.now()
+        };
+        saveResearchRun(run2);
+        res.status(201).json({ run: run2, result: result2, split });
+        return;
+      }
+      const result = runR7BExitDiagnostic({
+        strategyId,
+        datasetId: dataset.id,
+        symbol: dataset.symbol,
+        exchange: dataset.exchange,
+        marketType: dataset.marketType ?? "spot",
+        timeframe,
+        splitSegment,
+        dataTier: provenance.dataTier,
+        candles: sliced,
+        strategyParams: body.strategyParams
+      });
+      const bestVariant = [...result.variants].sort((a, b) => b.deltaNetPnlValue - a.deltaNetPnlValue)[0];
+      const run = {
+        id: `rr_r7b_${import_crypto2.default.randomBytes(5).toString("hex")}`,
+        hypothesisId: body.hypothesisId ?? null,
+        familyId: "R7B_exit_diagnostic",
+        datasetId: dataset.id,
+        splitId: split.id,
+        splitSegment,
+        timeframe,
+        dataTier: provenance.dataTier,
+        decisionLabel: result.decision,
+        failureReasons: result.failureReasons,
+        summary: {
+          headline: `R7-B \u0627\u0631\u0632\u06CC\u0627\u0628\u06CC \u062A\u0634\u062E\u06CC\u0635\u06CC \u062E\u0631\u0648\u062C \u0631\u0648\u06CC ${strategyId}`,
+          primaryMetricLabel: "Best \u0394PnL",
+          primaryMetricValue: bestVariant ? `${bestVariant.deltaNetPnlValue >= 0 ? "+" : ""}${bestVariant.deltaNetPnlValue.toFixed(2)}` : "\u2014",
+          nEvents: result.totalTradesEvaluated,
+          nEff: result.totalAmbiguousBarsResolvedSl,
+          familyLabel: "R7-B Exit Diagnostic"
+        },
+        payload: result,
+        createdAt: Date.now()
+      };
+      saveResearchRun(run);
+      res.status(201).json({ run, result, split });
+    } catch (err) {
+      mapError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0627\u062C\u0631\u0627\u06CC \u062A\u062D\u0644\u06CC\u0644 \u062A\u0634\u062E\u06CC\u0635\u06CC R7");
+    }
+  });
+}
+
 // server/ingestion.ts
 var activeRunners = /* @__PURE__ */ new Map();
 var activeDatasetJobs = /* @__PURE__ */ new Map();
@@ -30115,7 +33475,8 @@ function updateDatasetFromCandles(dataset, candles, invalidDroppedIncrement = 0,
     dataset.baseTimeframe,
     gaps,
     dataset.quality.invalidCandlesDropped + invalidDroppedIncrement,
-    dataset.quality.duplicateCandlesRemoved + duplicatesRemovedIncrement
+    dataset.quality.duplicateCandlesRemoved + duplicatesRemovedIncrement,
+    dataset.exchange
   );
   const updated = {
     ...dataset,
@@ -30672,7 +34033,8 @@ async function initializeIngestionStore() {
     tf,
     gaps,
     normalized.invalidDropped,
-    normalized.duplicatesRemoved
+    normalized.duplicatesRemoved,
+    "simulator"
   );
   upsertDataset({
     id: datasetId,
@@ -31345,6 +34707,7 @@ async function startServer() {
       void gracefulShutdown("HTTP_SHUTDOWN");
     }, 60);
   });
+  registerResearchRoutes(app);
   app.use("/api", (err, _req, res, _next) => {
     handleRouteError(res, err, "\u062E\u0637\u0627\u06CC \u062F\u0627\u062E\u0644\u06CC \u0633\u0631\u0648\u0631", 500);
   });

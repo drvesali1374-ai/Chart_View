@@ -255,3 +255,75 @@ test('detectDataGaps detects regular and 1M calendar gaps accurately', () => {
   assert.equal(mGaps.length, 1);
   assert.equal(mGaps[0].missingBars, 2);
 });
+
+test('aggregateCandles emits explicit null when ANY sub-bar misses a supplementary field and preserves real zeros', () => {
+  const start = Date.UTC(2026, 2, 1, 0, 0, 0);
+  // Bucket 1: 4x 15m bars -> 1h where 1 bar is missing takerBuyQuoteVolume -> MUST emit null (never partial sum!)
+  const mixedBars: Candle[] = [0, 1, 2, 3].map((i) => ({
+    openTime: start + i * 15 * 60_000,
+    closeTime: start + (i + 1) * 15 * 60_000 - 1,
+    open: 100,
+    high: 102,
+    low: 99,
+    close: 101,
+    volume: 10,
+    quoteVolume: 1000,
+    tradesCount: 5,
+    takerBuyBaseVolume: 6,
+    takerBuyQuoteVolume: i === 2 ? null : 600,
+    status: 'complete',
+    sourceBarsCount: 1,
+    expectedBarsCount: 1,
+    coverageRatio: 1,
+  }));
+
+  // Bucket 2: 4x 15m bars -> 1h where all bars have REAL 0 takerBuyQuoteVolume -> MUST emit 0 (not null!)
+  const hour2 = start + 3_600_000;
+  const zeroBars: Candle[] = [0, 1, 2, 3].map((i) => ({
+    openTime: hour2 + i * 15 * 60_000,
+    closeTime: hour2 + (i + 1) * 15 * 60_000 - 1,
+    open: 101,
+    high: 103,
+    low: 100,
+    close: 102,
+    volume: 10,
+    quoteVolume: 1000,
+    tradesCount: 0,
+    takerBuyBaseVolume: 0,
+    takerBuyQuoteVolume: 0,
+    status: 'complete',
+    sourceBarsCount: 1,
+    expectedBarsCount: 1,
+    coverageRatio: 1,
+  }));
+
+  const agg = aggregateCandles([...mixedBars, ...zeroBars], '15m', '1h', hour2 + 7_200_000);
+  assert.equal(agg.length, 2);
+
+  // Mixed bucket
+  assert.equal(agg[0].quoteVolume, 4000);
+  assert.equal(agg[0].tradesCount, 20);
+  assert.equal(agg[0].takerBuyBaseVolume, 24);
+  assert.equal(agg[0].takerBuyQuoteVolume, null, 'Partial supplementary field MUST emit explicit null');
+
+  // All-zero bucket
+  assert.equal(agg[1].quoteVolume, 4000);
+  assert.equal(agg[1].tradesCount, 0);
+  assert.equal(agg[1].takerBuyBaseVolume, 0);
+  assert.equal(agg[1].takerBuyQuoteVolume, 0, 'Real zero MUST remain 0');
+
+  const qNative = computeQualitySummary(zeroBars, '15m', [], 0, 0, 'binance');
+  assert.equal(qNative.dataTier, 'orderflow_native');
+  assert.equal(qNative.supplementaryFields?.takerBuyQuoteVolume.status, 'native');
+  assert.equal(qNative.supplementaryFields?.takerBuyQuoteVolume.zeroCount, 4);
+  assert.equal(qNative.supplementaryFields?.takerBuyQuoteVolume.nullCount, 0);
+
+  const qPartial = computeQualitySummary(mixedBars, '15m', [], 0, 0, 'binance');
+  assert.equal(qPartial.dataTier, 'ohlcv_only');
+  assert.equal(qPartial.supplementaryFields?.takerBuyQuoteVolume.status, 'partial');
+  assert.equal(qPartial.supplementaryFields?.takerBuyQuoteVolume.nullCount, 1);
+
+  const qSim = computeQualitySummary(zeroBars, '15m', [], 0, 0, 'simulator');
+  assert.equal(qSim.dataTier, 'synthetic_test');
+});
+

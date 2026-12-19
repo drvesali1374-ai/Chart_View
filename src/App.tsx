@@ -47,6 +47,7 @@ import { TopNav, type ActiveSection } from './components/TopNav';
 import { DataManagerView } from './components/DataManagerView';
 import { ChartWorkspace, type ChartFocusRequest } from './components/ChartWorkspace';
 import { StrategyWorkspace } from './components/StrategyWorkspace';
+import { ResearchLabView } from './components/research/ResearchLabView';
 
 const RESTORE_CANDLE_CHUNK_SIZE = 2000;
 
@@ -185,7 +186,12 @@ export default function App() {
         setInitialPresets(activeBoot.presets ?? []);
         setInitialPinnedRuns(activeBoot.pinnedRuns ?? []);
 
-        if (ws.activeSection === 'data' || ws.activeSection === 'chart' || ws.activeSection === 'strategy') {
+        if (
+          ws.activeSection === 'data' ||
+          ws.activeSection === 'chart' ||
+          ws.activeSection === 'strategy' ||
+          ws.activeSection === 'research'
+        ) {
           setActiveSection(ws.activeSection);
         }
 
@@ -438,7 +444,13 @@ export default function App() {
         onSelectSection={handleSelectSection}
         onPrimaryAction={() =>
           handleSelectSection(
-            activeSection === 'data' ? 'chart' : activeSection === 'chart' ? 'strategy' : 'data'
+            activeSection === 'data'
+              ? 'chart'
+              : activeSection === 'chart'
+                ? 'strategy'
+                : activeSection === 'strategy'
+                  ? 'research'
+                  : 'data'
           )
         }
       />
@@ -524,6 +536,13 @@ export default function App() {
               onPinnedRunDeleted={(id) => void removeVaultPinnedRun(id)}
             />
           </div>
+          {activeSection === 'research' && (
+            <ResearchLabView
+              datasets={datasets}
+              selectedDatasetId={selectedDatasetId}
+              onSelectDataset={handleSelectDataset}
+            />
+          )}
         </>
       )}
     </div>

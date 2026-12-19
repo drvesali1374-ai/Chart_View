@@ -2,7 +2,11 @@ import type {
   Candle,
   CandleStatus,
   DataGap,
+  DatasetDataTier,
   DatasetQualitySummary,
+  ExchangeId,
+  SupplementaryFieldQuality,
+  SupplementaryFieldsSummary,
   TimeframeId,
 } from '../types/market';
 
@@ -402,12 +406,79 @@ export function detectDataGaps(
   return gaps;
 }
 
+function inspectNumericField(
+  candles: Candle[],
+  picker: (c: Candle) => number | null | undefined
+): SupplementaryFieldQuality {
+  const total = candles.length;
+  let presentCount = 0;
+  let nullCount = 0;
+  let zeroCount = 0;
+  let nonZeroCount = 0;
+
+  for (const c of candles) {
+    const val = picker(c);
+    if (val === undefined || val === null || !Number.isFinite(val)) {
+      nullCount++;
+    } else {
+      presentCount++;
+      if (val === 0) zeroCount++;
+      else nonZeroCount++;
+    }
+  }
+
+  const coveragePercent =
+    total > 0 ? Number(((presentCount / total) * 100).toFixed(2)) : 0;
+
+  let status: SupplementaryFieldQuality['status'] = 'missing';
+  if (total > 0 && presentCount === total) {
+    status = 'native';
+  } else if (presentCount > 0) {
+    status = 'partial';
+  }
+
+  return {
+    status,
+    presentCount,
+    nullCount,
+    zeroCount,
+    nonZeroCount,
+    coveragePercent,
+  };
+}
+
+export function computeSupplementaryFieldsSummary(candles: Candle[]): SupplementaryFieldsSummary {
+  return {
+    quoteVolume: inspectNumericField(candles, (c) => c.quoteVolume),
+    tradesCount: inspectNumericField(candles, (c) => c.tradesCount),
+    takerBuyBaseVolume: inspectNumericField(candles, (c) => c.takerBuyBaseVolume),
+    takerBuyQuoteVolume: inspectNumericField(candles, (c) => c.takerBuyQuoteVolume),
+  };
+}
+
+export function computeDatasetDataTier(
+  exchange: ExchangeId | undefined,
+  supplementaryFields: SupplementaryFieldsSummary
+): DatasetDataTier {
+  if (exchange === 'simulator') {
+    return 'synthetic_test';
+  }
+  if (
+    supplementaryFields.quoteVolume.status === 'native' &&
+    supplementaryFields.takerBuyQuoteVolume.status === 'native'
+  ) {
+    return 'orderflow_native';
+  }
+  return 'ohlcv_only';
+}
+
 export function computeQualitySummary(
   candles: Candle[],
   timeframe: TimeframeId,
   gaps: DataGap[],
   invalidCandlesDropped = 0,
-  duplicateCandlesRemoved = 0
+  duplicateCandlesRemoved = 0,
+  exchange?: ExchangeId
 ): DatasetQualitySummary {
   let completeCandles = 0;
   let incompleteCandles = 0;
@@ -424,6 +495,9 @@ export function computeQualitySummary(
   const coveragePercent =
     totalExpected > 0 ? Math.min(100, Number(((candles.length / totalExpected) * 100).toFixed(2))) : 0;
 
+  const supplementaryFields = computeSupplementaryFieldsSummary(candles);
+  const dataTier = computeDatasetDataTier(exchange, supplementaryFields);
+
   return {
     totalCandles: candles.length,
     completeCandles,
@@ -434,7 +508,13 @@ export function computeQualitySummary(
     gapCount: gaps.length,
     totalMissingBars,
     coveragePercent,
+    dataTier,
+    supplementaryFields,
   };
+}
+
+function isFiniteOptional(val: number | null | undefined): val is number {
+  return val !== undefined && val !== null && Number.isFinite(val);
 }
 
 /**
@@ -442,7 +522,9 @@ export function computeQualitySummary(
  * calendar/market boundaries.
  * - Never fabricates empty gap bars.
  * - Distinguishes 'complete', 'forming', and 'incomplete' aggregated candles.
- * - Preserves supplementary fields (quoteVolume, tradesCount, takerBuy*).
+ * - Preserves supplementary fields ONLY when ALL constituent bars in the bucket have
+ *   that field (presentCount === sourceBarsCount); otherwise emits explicit null so
+ *   partial sums are never divided against full bucket volume.
  */
 export function aggregateCandles(
   baseCandles: Candle[],
@@ -473,13 +555,13 @@ export function aggregateCandles(
   let close = 0;
   let volume = 0;
   let quoteVolume = 0;
-  let hasQuoteVolume = false;
+  let quoteVolumeCount = 0;
   let tradesCount = 0;
-  let hasTradesCount = false;
+  let tradesCountPresent = 0;
   let takerBuyBaseVolume = 0;
-  let hasTakerBuyBase = false;
+  let takerBuyBaseCount = 0;
   let takerBuyQuoteVolume = 0;
-  let hasTakerBuyQuote = false;
+  let takerBuyQuoteCount = 0;
   let sourceBarsCount = 0;
   let hasNonCompleteSource = false;
 
@@ -503,16 +585,15 @@ export function aggregateCandles(
       low,
       close,
       volume,
+      quoteVolume: quoteVolumeCount === sourceBarsCount ? quoteVolume : null,
+      tradesCount: tradesCountPresent === sourceBarsCount ? tradesCount : null,
+      takerBuyBaseVolume: takerBuyBaseCount === sourceBarsCount ? takerBuyBaseVolume : null,
+      takerBuyQuoteVolume: takerBuyQuoteCount === sourceBarsCount ? takerBuyQuoteVolume : null,
       status,
       sourceBarsCount,
       expectedBarsCount,
       coverageRatio,
     };
-
-    if (hasQuoteVolume) aggregated.quoteVolume = quoteVolume;
-    if (hasTradesCount) aggregated.tradesCount = tradesCount;
-    if (hasTakerBuyBase) aggregated.takerBuyBaseVolume = takerBuyBaseVolume;
-    if (hasTakerBuyQuote) aggregated.takerBuyQuoteVolume = takerBuyQuoteVolume;
 
     result.push(aggregated);
   };
@@ -530,14 +611,34 @@ export function aggregateCandles(
       low = c.low;
       close = c.close;
       volume = c.volume;
-      quoteVolume = c.quoteVolume ?? 0;
-      hasQuoteVolume = c.quoteVolume !== undefined;
-      tradesCount = c.tradesCount ?? 0;
-      hasTradesCount = c.tradesCount !== undefined;
-      takerBuyBaseVolume = c.takerBuyBaseVolume ?? 0;
-      hasTakerBuyBase = c.takerBuyBaseVolume !== undefined;
-      takerBuyQuoteVolume = c.takerBuyQuoteVolume ?? 0;
-      hasTakerBuyQuote = c.takerBuyQuoteVolume !== undefined;
+      if (isFiniteOptional(c.quoteVolume)) {
+        quoteVolume = c.quoteVolume;
+        quoteVolumeCount = 1;
+      } else {
+        quoteVolume = 0;
+        quoteVolumeCount = 0;
+      }
+      if (isFiniteOptional(c.tradesCount)) {
+        tradesCount = c.tradesCount;
+        tradesCountPresent = 1;
+      } else {
+        tradesCount = 0;
+        tradesCountPresent = 0;
+      }
+      if (isFiniteOptional(c.takerBuyBaseVolume)) {
+        takerBuyBaseVolume = c.takerBuyBaseVolume;
+        takerBuyBaseCount = 1;
+      } else {
+        takerBuyBaseVolume = 0;
+        takerBuyBaseCount = 0;
+      }
+      if (isFiniteOptional(c.takerBuyQuoteVolume)) {
+        takerBuyQuoteVolume = c.takerBuyQuoteVolume;
+        takerBuyQuoteCount = 1;
+      } else {
+        takerBuyQuoteVolume = 0;
+        takerBuyQuoteCount = 0;
+      }
       sourceBarsCount = 1;
       hasNonCompleteSource = c.status !== 'complete';
     } else {
@@ -545,21 +646,21 @@ export function aggregateCandles(
       if (c.low < low) low = c.low;
       close = c.close;
       volume += c.volume;
-      if (c.quoteVolume !== undefined) {
+      if (isFiniteOptional(c.quoteVolume)) {
         quoteVolume += c.quoteVolume;
-        hasQuoteVolume = true;
+        quoteVolumeCount++;
       }
-      if (c.tradesCount !== undefined) {
+      if (isFiniteOptional(c.tradesCount)) {
         tradesCount += c.tradesCount;
-        hasTradesCount = true;
+        tradesCountPresent++;
       }
-      if (c.takerBuyBaseVolume !== undefined) {
+      if (isFiniteOptional(c.takerBuyBaseVolume)) {
         takerBuyBaseVolume += c.takerBuyBaseVolume;
-        hasTakerBuyBase = true;
+        takerBuyBaseCount++;
       }
-      if (c.takerBuyQuoteVolume !== undefined) {
+      if (isFiniteOptional(c.takerBuyQuoteVolume)) {
         takerBuyQuoteVolume += c.takerBuyQuoteVolume;
-        hasTakerBuyQuote = true;
+        takerBuyQuoteCount++;
       }
       sourceBarsCount++;
       if (c.status !== 'complete') {

@@ -1015,6 +1015,32 @@ export function DataManagerView({
                 </div>
               </div>
 
+              {selectedDataset.quality.dataTier && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-slate-400">سطح داده پژوهشی:</span>
+                  <span
+                    className={`px-2 py-0.5 rounded font-mono ${
+                      selectedDataset.quality.dataTier === 'orderflow_native'
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                        : selectedDataset.quality.dataTier === 'synthetic_test'
+                        ? 'bg-amber-500/15 text-amber-300 border border-amber-500/35'
+                        : 'bg-slate-700/70 text-slate-200 border border-slate-600/70'
+                    }`}
+                  >
+                    {selectedDataset.quality.dataTier}
+                  </span>
+                  {selectedDataset.quality.supplementaryFields && (
+                    <span className="text-slate-400 tabular-nums">
+                      · quoteVolume: {selectedDataset.quality.supplementaryFields.quoteVolume.status} (
+                      {selectedDataset.quality.supplementaryFields.quoteVolume.coveragePercent}%) · takerBuyQuote:{' '}
+                      {selectedDataset.quality.supplementaryFields.takerBuyQuoteVolume.status} (
+                      {selectedDataset.quality.supplementaryFields.takerBuyQuoteVolume.coveragePercent}%) · tradesCount:{' '}
+                      {selectedDataset.quality.supplementaryFields.tradesCount.status}
+                    </span>
+                  )}
+                </div>
+              )}
+
               {/* Gap Analysis Section */}
               {selectedDataset.gaps.length > 0 && (
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 space-y-2.5">
@@ -1171,7 +1197,9 @@ export function DataManagerView({
                               {c.volume.toLocaleString('en-US', { maximumFractionDigits: 4 })}
                             </td>
                             <td className="py-2 px-3 text-right text-slate-400">
-                              {c.tradesCount !== undefined ? c.tradesCount.toLocaleString('en-US') : '—'}
+                              {c.tradesCount !== undefined && c.tradesCount !== null
+                                ? c.tradesCount.toLocaleString('en-US')
+                                : '—'}
                             </td>
                             <td className="py-2 px-3 text-right whitespace-nowrap">
                               {c.status === 'complete' ? (

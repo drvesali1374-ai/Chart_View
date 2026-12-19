@@ -31,14 +31,14 @@ export interface Candle {
   low: number;
   close: number;
   volume: number;
-  /** Quote asset volume (optional supplementary exchange field) */
-  quoteVolume?: number;
-  /** Number of trades inside candle (optional) */
-  tradesCount?: number;
-  /** Taker buy base asset volume (optional) */
-  takerBuyBaseVolume?: number;
-  /** Taker buy quote asset volume (optional) */
-  takerBuyQuoteVolume?: number;
+  /** Quote asset volume (optional supplementary exchange field; explicit null when unavailable) */
+  quoteVolume?: number | null;
+  /** Number of trades inside candle (optional; explicit null when unavailable) */
+  tradesCount?: number | null;
+  /** Taker buy base asset volume (optional; explicit null when unavailable) */
+  takerBuyBaseVolume?: number | null;
+  /** Taker buy quote asset volume (optional; explicit null when unavailable) */
+  takerBuyQuoteVolume?: number | null;
   /** Completeness state of this candle */
   status: CandleStatus;
   /** Number of constituent base bars when aggregated (1 for base candles) */
@@ -64,6 +64,26 @@ export interface DataGap {
   note: string;
 }
 
+export type DatasetDataTier = 'orderflow_native' | 'ohlcv_only' | 'synthetic_test';
+
+export type SupplementaryFieldStatus = 'native' | 'partial' | 'missing';
+
+export interface SupplementaryFieldQuality {
+  status: SupplementaryFieldStatus;
+  presentCount: number;
+  nullCount: number;
+  zeroCount: number;
+  nonZeroCount: number;
+  coveragePercent: number;
+}
+
+export interface SupplementaryFieldsSummary {
+  quoteVolume: SupplementaryFieldQuality;
+  tradesCount: SupplementaryFieldQuality;
+  takerBuyBaseVolume: SupplementaryFieldQuality;
+  takerBuyQuoteVolume: SupplementaryFieldQuality;
+}
+
 export interface DatasetQualitySummary {
   totalCandles: number;
   completeCandles: number;
@@ -74,6 +94,8 @@ export interface DatasetQualitySummary {
   gapCount: number;
   totalMissingBars: number;
   coveragePercent: number;
+  dataTier?: DatasetDataTier;
+  supplementaryFields?: SupplementaryFieldsSummary;
 }
 
 export interface DatasetMetadata {

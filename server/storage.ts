@@ -212,6 +212,10 @@ function setCandlesCache(datasetId: string, candles: Candle[]): void {
   );
 }
 
+function toNullableNumber(val: number | null | undefined): number | null {
+  return val !== undefined && val !== null && Number.isFinite(val) ? Number(val) : null;
+}
+
 function candlesEqual(a: Candle, b: Candle): boolean {
   return (
     a.openTime === b.openTime &&
@@ -221,7 +225,10 @@ function candlesEqual(a: Candle, b: Candle): boolean {
     a.low === b.low &&
     a.close === b.close &&
     a.volume === b.volume &&
-    (a.tradesCount ?? null) === (b.tradesCount ?? null) &&
+    toNullableNumber(a.quoteVolume) === toNullableNumber(b.quoteVolume) &&
+    toNullableNumber(a.tradesCount) === toNullableNumber(b.tradesCount) &&
+    toNullableNumber(a.takerBuyBaseVolume) === toNullableNumber(b.takerBuyBaseVolume) &&
+    toNullableNumber(a.takerBuyQuoteVolume) === toNullableNumber(b.takerBuyQuoteVolume) &&
     (a.status ?? 'complete') === (b.status ?? 'complete') &&
     (a.sourceBarsCount ?? 1) === (b.sourceBarsCount ?? 1) &&
     (a.expectedBarsCount ?? 1) === (b.expectedBarsCount ?? 1) &&
@@ -327,7 +334,8 @@ export function loadCandles(datasetId: string): Candle[] {
   const rows = db
     .prepare(
       `SELECT open_time, close_time, open, high, low, close, volume,
-              trades_count, status, source_bars_count, expected_bars_count, coverage_ratio
+              quote_volume, trades_count, taker_buy_base_volume, taker_buy_quote_volume,
+              status, source_bars_count, expected_bars_count, coverage_ratio
        FROM candles
        WHERE dataset_id = ?
        ORDER BY open_time ASC`
@@ -340,7 +348,10 @@ export function loadCandles(datasetId: string): Candle[] {
     low: number;
     close: number;
     volume: number;
+    quote_volume: number | null;
     trades_count: number | null;
+    taker_buy_base_volume: number | null;
+    taker_buy_quote_volume: number | null;
     status: string;
     source_bars_count: number | null;
     expected_bars_count: number | null;
@@ -355,7 +366,16 @@ export function loadCandles(datasetId: string): Candle[] {
     low: Number(r.low),
     close: Number(r.close),
     volume: Number(r.volume),
-    ...(r.trades_count !== null ? { tradesCount: Number(r.trades_count) } : {}),
+    quoteVolume: r.quote_volume === null || r.quote_volume === undefined ? null : Number(r.quote_volume),
+    tradesCount: r.trades_count === null || r.trades_count === undefined ? null : Number(r.trades_count),
+    takerBuyBaseVolume:
+      r.taker_buy_base_volume === null || r.taker_buy_base_volume === undefined
+        ? null
+        : Number(r.taker_buy_base_volume),
+    takerBuyQuoteVolume:
+      r.taker_buy_quote_volume === null || r.taker_buy_quote_volume === undefined
+        ? null
+        : Number(r.taker_buy_quote_volume),
     status: (r.status || 'complete') as Candle['status'],
     ...(r.source_bars_count !== null ? { sourceBarsCount: Number(r.source_bars_count) } : {}),
     ...(r.expected_bars_count !== null ? { expectedBarsCount: Number(r.expected_bars_count) } : {}),
@@ -373,8 +393,9 @@ export function saveCandles(datasetId: string, candles: Candle[]): void {
     const upsertStmt = db.prepare(
       `INSERT INTO candles (
         dataset_id, open_time, close_time, open, high, low, close, volume,
-        trades_count, status, source_bars_count, expected_bars_count, coverage_ratio
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        quote_volume, trades_count, taker_buy_base_volume, taker_buy_quote_volume,
+        status, source_bars_count, expected_bars_count, coverage_ratio
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(dataset_id, open_time) DO UPDATE SET
         close_time = excluded.close_time,
         open = excluded.open,
@@ -382,7 +403,10 @@ export function saveCandles(datasetId: string, candles: Candle[]): void {
         low = excluded.low,
         close = excluded.close,
         volume = excluded.volume,
+        quote_volume = excluded.quote_volume,
         trades_count = excluded.trades_count,
+        taker_buy_base_volume = excluded.taker_buy_base_volume,
+        taker_buy_quote_volume = excluded.taker_buy_quote_volume,
         status = excluded.status,
         source_bars_count = excluded.source_bars_count,
         expected_bars_count = excluded.expected_bars_count,
@@ -411,7 +435,10 @@ export function saveCandles(datasetId: string, candles: Candle[]): void {
             c.low,
             c.close,
             c.volume,
-            c.tradesCount ?? null,
+            toNullableNumber(c.quoteVolume),
+            toNullableNumber(c.tradesCount),
+            toNullableNumber(c.takerBuyBaseVolume),
+            toNullableNumber(c.takerBuyQuoteVolume),
             c.status ?? 'complete',
             c.sourceBarsCount ?? 1,
             c.expectedBarsCount ?? 1,
@@ -453,7 +480,10 @@ export function saveCandles(datasetId: string, candles: Candle[]): void {
         c.low,
         c.close,
         c.volume,
-        c.tradesCount ?? null,
+        toNullableNumber(c.quoteVolume),
+        toNullableNumber(c.tradesCount),
+        toNullableNumber(c.takerBuyBaseVolume),
+        toNullableNumber(c.takerBuyQuoteVolume),
         c.status ?? 'complete',
         c.sourceBarsCount ?? 1,
         c.expectedBarsCount ?? 1,
@@ -475,8 +505,9 @@ export function appendOrMergeCandlesBatch(datasetId: string, candles: Candle[]):
     const upsertStmt = db.prepare(
       `INSERT INTO candles (
         dataset_id, open_time, close_time, open, high, low, close, volume,
-        trades_count, status, source_bars_count, expected_bars_count, coverage_ratio
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        quote_volume, trades_count, taker_buy_base_volume, taker_buy_quote_volume,
+        status, source_bars_count, expected_bars_count, coverage_ratio
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(dataset_id, open_time) DO UPDATE SET
         close_time = excluded.close_time,
         open = excluded.open,
@@ -484,7 +515,10 @@ export function appendOrMergeCandlesBatch(datasetId: string, candles: Candle[]):
         low = excluded.low,
         close = excluded.close,
         volume = excluded.volume,
+        quote_volume = excluded.quote_volume,
         trades_count = excluded.trades_count,
+        taker_buy_base_volume = excluded.taker_buy_base_volume,
+        taker_buy_quote_volume = excluded.taker_buy_quote_volume,
         status = excluded.status,
         source_bars_count = excluded.source_bars_count,
         expected_bars_count = excluded.expected_bars_count,
@@ -502,7 +536,10 @@ export function appendOrMergeCandlesBatch(datasetId: string, candles: Candle[]):
         c.low,
         c.close,
         c.volume,
-        c.tradesCount ?? null,
+        toNullableNumber(c.quoteVolume),
+        toNullableNumber(c.tradesCount),
+        toNullableNumber(c.takerBuyBaseVolume),
+        toNullableNumber(c.takerBuyQuoteVolume),
         c.status ?? 'complete',
         c.sourceBarsCount ?? 1,
         c.expectedBarsCount ?? 1,
@@ -1197,7 +1234,8 @@ function rebuildDatasetMetadataFromCandles(
     base.baseTimeframe,
     gaps,
     (base.quality?.invalidCandlesDropped ?? 0) + invalidDroppedIncrement,
-    (base.quality?.duplicateCandlesRemoved ?? 0) + duplicatesRemovedIncrement
+    (base.quality?.duplicateCandlesRemoved ?? 0) + duplicatesRemovedIncrement,
+    base.exchange
   );
   return {
     ...normalizeDatasetRecord(base),

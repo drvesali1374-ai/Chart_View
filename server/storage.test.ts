@@ -561,3 +561,159 @@ test('Full backup export/import creates safety snapshot on replace, normalizes l
   );
 });
 
+test('SQLite preserves 0 vs null for quoteVolume and takerBuy* across save, delta update, export/import, and backup', () => {
+  const dirA = makeTempDir('chart_view_of_a_');
+  const dirB = makeTempDir('chart_view_of_b_');
+  setStorageDataDirForTests(dirA);
+
+  const ds = makeTestDataset('binance_futures_BTCUSDT_15m', 'BTCUSDT', 'binance');
+  ds.marketType = 'futures';
+  ds.baseTimeframe = '15m';
+  upsertDataset(ds);
+
+  const t0 = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const cNative: Candle = {
+    openTime: t0,
+    closeTime: t0 + 900_000 - 1,
+    open: 90000,
+    high: 90500,
+    low: 89900,
+    close: 90300,
+    volume: 12.5,
+    quoteVolume: 1128750.25,
+    tradesCount: 432,
+    takerBuyBaseVolume: 7.2,
+    takerBuyQuoteVolume: 650160.5,
+    status: 'complete',
+    sourceBarsCount: 1,
+    expectedBarsCount: 1,
+    coverageRatio: 1,
+  };
+  const cZero: Candle = {
+    openTime: t0 + 900_000,
+    closeTime: t0 + 1_800_000 - 1,
+    open: 90300,
+    high: 90300,
+    low: 90300,
+    close: 90300,
+    volume: 0,
+    quoteVolume: 0,
+    tradesCount: 0,
+    takerBuyBaseVolume: 0,
+    takerBuyQuoteVolume: 0,
+    status: 'complete',
+    sourceBarsCount: 1,
+    expectedBarsCount: 1,
+    coverageRatio: 1,
+  };
+  const cNull: Candle = {
+    openTime: t0 + 1_800_000,
+    closeTime: t0 + 2_700_000 - 1,
+    open: 90300,
+    high: 90400,
+    low: 90200,
+    close: 90350,
+    volume: 5,
+    quoteVolume: null,
+    tradesCount: null,
+    takerBuyBaseVolume: null,
+    takerBuyQuoteVolume: null,
+    status: 'complete',
+    sourceBarsCount: 1,
+    expectedBarsCount: 1,
+    coverageRatio: 1,
+  };
+
+  saveCandles(ds.id, [cNative, cZero, cNull]);
+
+  // Delta update modifying ONLY takerBuyQuoteVolume must be detected by candlesEqual
+  const cNativeUpdated: Candle = { ...cNative, takerBuyQuoteVolume: 700000.75 };
+  saveCandles(ds.id, [cNativeUpdated, cZero, cNull]);
+
+  // Reopen DB cold
+  clearStorageCacheForTests();
+  closeDatabase();
+
+  const reloaded = loadCandles(ds.id);
+  assert.equal(reloaded.length, 3);
+  assert.equal(reloaded[0].quoteVolume, 1128750.25);
+  assert.equal(reloaded[0].tradesCount, 432);
+  assert.equal(reloaded[0].takerBuyBaseVolume, 7.2);
+  assert.equal(reloaded[0].takerBuyQuoteVolume, 700000.75);
+
+  assert.equal(reloaded[1].quoteVolume, 0);
+  assert.equal(reloaded[1].tradesCount, 0);
+  assert.equal(reloaded[1].takerBuyBaseVolume, 0);
+  assert.equal(reloaded[1].takerBuyQuoteVolume, 0);
+
+  assert.equal(reloaded[2].quoteVolume, null);
+  assert.equal(reloaded[2].tradesCount, null);
+  assert.equal(reloaded[2].takerBuyBaseVolume, null);
+  assert.equal(reloaded[2].takerBuyQuoteVolume, null);
+
+  // Verify dataset export/import keeps 0 vs null
+  const pkg = exportDatasetPackage(ds.id);
+  setStorageDataDirForTests(dirB);
+  importDatasetPackage(pkg, 'overwrite');
+  const imported = loadCandles(ds.id);
+  assert.equal(imported[0].takerBuyQuoteVolume, 700000.75);
+  assert.equal(imported[1].takerBuyQuoteVolume, 0);
+  assert.equal(imported[2].takerBuyQuoteVolume, null);
+  assert.equal(getDataset(ds.id)?.quality.dataTier, 'ohlcv_only');
+  assert.equal(getDataset(ds.id)?.quality.supplementaryFields?.takerBuyQuoteVolume.status, 'partial');
+  assert.equal(getDataset(ds.id)?.quality.supplementaryFields?.takerBuyQuoteVolume.zeroCount, 1);
+  assert.equal(getDataset(ds.id)?.quality.supplementaryFields?.takerBuyQuoteVolume.nullCount, 1);
+});
+
+test('SQLite v1 -> v2 migration adds nullable supplementary columns without turning missing legacy values into 0', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = makeTempDir('chart_view_mig_v2_');
+  const dbPath = path.join(dir, 'chart_view.db');
+  const legacyDb = new DatabaseSync(dbPath);
+  legacyDb.exec(`
+    CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE datasets (
+      id TEXT PRIMARY KEY, exchange TEXT NOT NULL, market_type TEXT NOT NULL DEFAULT 'spot',
+      symbol TEXT NOT NULL, base_timeframe TEXT NOT NULL, requested_start_time INTEGER NOT NULL,
+      requested_end_time INTEGER NOT NULL, first_candle_time INTEGER, last_candle_time INTEGER,
+      candle_count INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, last_error TEXT,
+      quality_json TEXT NOT NULL, gaps_json TEXT NOT NULL
+    );
+    CREATE TABLE candles (
+      dataset_id TEXT NOT NULL REFERENCES datasets(id) ON DELETE CASCADE,
+      open_time INTEGER NOT NULL, close_time INTEGER NOT NULL,
+      open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL,
+      volume REAL NOT NULL, trades_count INTEGER, status TEXT NOT NULL,
+      source_bars_count INTEGER, expected_bars_count INTEGER, coverage_ratio REAL,
+      PRIMARY KEY (dataset_id, open_time)
+    ) WITHOUT ROWID;
+    INSERT INTO app_meta VALUES ('legacy_json_migrated', '1', 1);
+    INSERT INTO app_meta VALUES ('simulator_seeded', '1', 1);
+    INSERT INTO datasets VALUES ('legacy_ds', 'binance', 'spot', 'ETHUSDT', '15m', 1000, 2000, 1000, 1000, 1, 1, 1, 1, 'complete', NULL, '{}', '[]');
+    INSERT INTO candles VALUES ('legacy_ds', 1000, 1899, 100, 110, 90, 105, 50, 12, 'complete', 1, 1, 1);
+    PRAGMA user_version = 1;
+  `);
+  legacyDb.close();
+
+  setStorageDataDirForTests(dir);
+  const candles = loadCandles('legacy_ds');
+  assert.equal(candles.length, 1);
+  assert.equal(candles[0].tradesCount, 12);
+  assert.equal(candles[0].quoteVolume, null, 'Legacy missing quote_volume must migrate as NULL, never 0');
+  assert.equal(candles[0].takerBuyBaseVolume, null);
+  assert.equal(candles[0].takerBuyQuoteVolume, null);
+
+  // Research tables should exist after migration
+  const db = getDb();
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+    .all() as Array<{ name: string }>;
+  const names = new Set(tables.map((t) => t.name));
+  assert.ok(names.has('research_splits'));
+  assert.ok(names.has('holdout_access_logs'));
+  assert.ok(names.has('research_hypotheses'));
+  assert.ok(names.has('research_runs'));
+});
+
+

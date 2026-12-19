@@ -27,7 +27,7 @@ export class StorageError extends Error {
   }
 }
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 let overrideDataDir: string | null = null;
 let overrideBackupsDir: string | null = null;
@@ -217,7 +217,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
           low REAL NOT NULL,
           close REAL NOT NULL,
           volume REAL NOT NULL,
+          quote_volume REAL,
           trades_count INTEGER,
+          taker_buy_base_volume REAL,
+          taker_buy_quote_volume REAL,
           status TEXT NOT NULL,
           source_bars_count INTEGER,
           expected_bars_count INTEGER,
@@ -309,6 +312,95 @@ function applySchemaMigrations(db: DatabaseSync): void {
         const epoch = `ep_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         setMetaRaw(db, 'db_epoch', epoch);
       }
+      setMetaRaw(db, 'schema_version', '1');
+      db.exec('PRAGMA user_version = 1');
+    }
+
+    if (currentVersion < 2) {
+      const candleCols = db.prepare('PRAGMA table_info(candles)').all() as Array<{ name: string }>;
+      const colNames = new Set(candleCols.map((c) => c.name));
+      // Explicit NULL (no DEFAULT 0) so legacy missing values are never mistaken for real zeros.
+      if (!colNames.has('quote_volume')) {
+        db.exec('ALTER TABLE candles ADD COLUMN quote_volume REAL');
+      }
+      if (!colNames.has('taker_buy_base_volume')) {
+        db.exec('ALTER TABLE candles ADD COLUMN taker_buy_base_volume REAL');
+      }
+      if (!colNames.has('taker_buy_quote_volume')) {
+        db.exec('ALTER TABLE candles ADD COLUMN taker_buy_quote_volume REAL');
+      }
+
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS research_splits (
+          id TEXT PRIMARY KEY,
+          dataset_id TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          purge_bars INTEGER NOT NULL,
+          discovery_start_ms INTEGER NOT NULL,
+          discovery_end_ms INTEGER NOT NULL,
+          validation_start_ms INTEGER NOT NULL,
+          validation_end_ms INTEGER NOT NULL,
+          holdout_start_ms INTEGER NOT NULL,
+          holdout_end_ms INTEGER NOT NULL,
+          discovery_bars INTEGER NOT NULL,
+          validation_bars INTEGER NOT NULL,
+          holdout_bars INTEGER NOT NULL,
+          holdout_consumed INTEGER NOT NULL DEFAULT 0,
+          consumed_at INTEGER,
+          created_at INTEGER NOT NULL,
+          UNIQUE(dataset_id, timeframe)
+        );
+
+        CREATE TABLE IF NOT EXISTS holdout_access_logs (
+          id TEXT PRIMARY KEY,
+          split_id TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          hypothesis_id TEXT,
+          run_id TEXT,
+          candidate_summary TEXT NOT NULL,
+          accessed_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_holdout_logs_split ON holdout_access_logs(split_id, accessed_at DESC);
+
+        CREATE TABLE IF NOT EXISTS research_hypotheses (
+          id TEXT PRIMARY KEY,
+          family_id TEXT NOT NULL,
+          parent_hypothesis_id TEXT,
+          title TEXT NOT NULL,
+          direction_expectation TEXT NOT NULL,
+          horizon_bars_json TEXT NOT NULL,
+          invalidation_rule TEXT NOT NULL,
+          cost_assumption_json TEXT NOT NULL,
+          notes TEXT NOT NULL,
+          status TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_research_hypotheses_family ON research_hypotheses(family_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS research_runs (
+          id TEXT PRIMARY KEY,
+          hypothesis_id TEXT,
+          family_id TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          split_id TEXT,
+          split_segment TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          data_tier TEXT NOT NULL,
+          decision_label TEXT NOT NULL,
+          failure_reasons_json TEXT NOT NULL,
+          summary_json TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_research_runs_created ON research_runs(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_research_runs_hypothesis ON research_runs(hypothesis_id, created_at DESC);
+      `);
+
       setMetaRaw(db, 'schema_version', String(CURRENT_SCHEMA_VERSION));
       db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);
     }
@@ -361,8 +453,9 @@ function migrateLegacyJsonIntoDb(db: DatabaseSync, dataDir: string): void {
     const insertCandle = db.prepare(`
       INSERT OR IGNORE INTO candles (
         dataset_id, open_time, close_time, open, high, low, close, volume,
-        trades_count, status, source_bars_count, expected_bars_count, coverage_ratio
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        quote_volume, trades_count, taker_buy_base_volume, taker_buy_quote_volume,
+        status, source_bars_count, expected_bars_count, coverage_ratio
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     for (const d of legacyDatasets) {
@@ -403,7 +496,10 @@ function migrateLegacyJsonIntoDb(db: DatabaseSync, dataDir: string): void {
               c.low,
               c.close,
               c.volume,
+              c.quoteVolume ?? null,
               c.tradesCount ?? null,
+              c.takerBuyBaseVolume ?? null,
+              c.takerBuyQuoteVolume ?? null,
               c.status ?? 'complete',
               c.sourceBarsCount ?? 1,
               c.expectedBarsCount ?? 1,

@@ -13,6 +13,19 @@ import type {
   StrategyPreset,
   WorkspacePersistedState,
 } from '../types/strategy';
+import type {
+  EventStudyResult,
+  ExecuteResearchRunRequest,
+  HoldoutAccessLog,
+  NullMarketReport,
+  R7AFilterFeature,
+  R7AResult,
+  R7BResult,
+  ResearchDatasetProvenance,
+  ResearchHypothesis,
+  ResearchRunRecord,
+  ResearchSplit,
+} from '../types/research';
 
 export interface ExchangeInfo {
   id: ExchangeId;
@@ -418,5 +431,137 @@ export async function importFullBackupRemote(
   });
   return handleJson(res);
 }
+
+// ============================================================
+// Research Lab v1.0 API Client
+// ============================================================
+
+export async function fetchDatasetProvenance(
+  datasetId: string,
+  timeframe?: TimeframeId
+): Promise<ResearchDatasetProvenance> {
+  const qs = timeframe ? `?timeframe=${encodeURIComponent(timeframe)}` : '';
+  const res = await fetch(`/api/research/datasets/${encodeURIComponent(datasetId)}/provenance${qs}`);
+  const data = await handleJson<{ provenance: ResearchDatasetProvenance }>(res);
+  return data.provenance;
+}
+
+export async function fetchResearchSplit(
+  datasetId: string,
+  timeframe?: TimeframeId
+): Promise<{ split: ResearchSplit | null; holdoutLogs: HoldoutAccessLog[] }> {
+  const qs = timeframe ? `?timeframe=${encodeURIComponent(timeframe)}` : '';
+  const res = await fetch(`/api/research/datasets/${encodeURIComponent(datasetId)}/split${qs}`);
+  return handleJson(res);
+}
+
+export async function createResearchSplitRemote(
+  datasetId: string,
+  timeframe: TimeframeId,
+  forceReset = false
+): Promise<{ split: ResearchSplit; holdoutLogs: HoldoutAccessLog[] }> {
+  const res = await fetch(`/api/research/datasets/${encodeURIComponent(datasetId)}/split`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ timeframe, forceReset }),
+  });
+  return handleJson(res);
+}
+
+export async function fetchResearchHypotheses(): Promise<ResearchHypothesis[]> {
+  const res = await fetch('/api/research/hypotheses');
+  const data = await handleJson<{ hypotheses: ResearchHypothesis[] }>(res);
+  return data.hypotheses;
+}
+
+export async function saveResearchHypothesisRemote(
+  payload: Partial<ResearchHypothesis>
+): Promise<ResearchHypothesis> {
+  const res = await fetch('/api/research/hypotheses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await handleJson<{ hypothesis: ResearchHypothesis }>(res);
+  return data.hypothesis;
+}
+
+export async function deleteResearchHypothesisRemote(id: string): Promise<void> {
+  const res = await fetch(`/api/research/hypotheses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await handleJson(res);
+}
+
+export async function fetchResearchRuns(limit = 100): Promise<ResearchRunRecord[]> {
+  const res = await fetch(`/api/research/runs?limit=${encodeURIComponent(String(limit))}`);
+  const data = await handleJson<{ runs: ResearchRunRecord[] }>(res);
+  return data.runs;
+}
+
+export async function deleteResearchRunRemote(id: string): Promise<void> {
+  const res = await fetch(`/api/research/runs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await handleJson(res);
+}
+
+export async function executeResearchRunRemote(
+  req: ExecuteResearchRunRequest
+): Promise<{ run: ResearchRunRecord; result: EventStudyResult; split: ResearchSplit }> {
+  const res = await fetch('/api/research/runs/execute', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  return handleJson(res);
+}
+
+export async function evaluateFinalHoldoutRemote(payload: {
+  sourceRunId: string;
+  confirmConsume: true;
+  candidateSummary: string;
+}): Promise<{
+  run: ResearchRunRecord;
+  result: EventStudyResult;
+  accessLog: HoldoutAccessLog;
+  split: ResearchSplit;
+}> {
+  const res = await fetch('/api/research/holdout/evaluate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function runNullMarketRemote(payload?: {
+  timeframe?: TimeframeId;
+  barsPerSeed?: number;
+  seeds?: number[];
+}): Promise<{ run: ResearchRunRecord; report: NullMarketReport }> {
+  const res = await fetch('/api/research/null-market/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload ?? {}),
+  });
+  return handleJson(res);
+}
+
+export async function runR7DiagnosticRemote(payload: {
+  mode: 'R7A' | 'R7B';
+  strategyId: 'trend_staged_v1' | 'fake_breakout_v1';
+  datasetId: string;
+  timeframe: TimeframeId;
+  splitSegment: 'discovery' | 'validation';
+  hypothesisId?: string | null;
+  feature?: R7AFilterFeature;
+  operator?: 'lte' | 'gte';
+  threshold?: number;
+}): Promise<{ run: ResearchRunRecord; result: R7AResult | R7BResult; split: ResearchSplit }> {
+  const res = await fetch('/api/research/r7/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
 
 

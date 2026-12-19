@@ -102,7 +102,8 @@ function updateDatasetFromCandles(
     dataset.baseTimeframe,
     gaps,
     dataset.quality.invalidCandlesDropped + invalidDroppedIncrement,
-    dataset.quality.duplicateCandlesRemoved + duplicatesRemovedIncrement
+    dataset.quality.duplicateCandlesRemoved + duplicatesRemovedIncrement,
+    dataset.exchange
   );
 
   const updated: DatasetMetadata = {
@@ -815,7 +816,8 @@ export async function initializeIngestionStore() {
     tf,
     gaps,
     normalized.invalidDropped,
-    normalized.duplicatesRemoved
+    normalized.duplicatesRemoved,
+    'simulator'
   );
 
   upsertDataset({

@@ -586,7 +586,7 @@ export interface StrategyActiveConfig {
 }
 
 export interface WorkspacePersistedState {
-  activeSection?: 'data' | 'chart' | 'strategy';
+  activeSection?: 'data' | 'chart' | 'strategy' | 'research';
   selectedDatasetId?: string | null;
   selectedStrategyId?: string;
   strategyWorkspace?: {
