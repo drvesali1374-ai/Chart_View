@@ -8,6 +8,7 @@ import type {
   ResearchDecisionLabel,
   ResearchEventFamilyId,
   ResearchFailureReason,
+  ResearchNarrative,
   SensitivityCheckResult,
   SlippageStressEntry,
   SplitSegment,
@@ -173,6 +174,191 @@ export function computeSpearmanRankIc(xs: number[], ys: number[]): number | null
 function roundNum(val: number, digits = 4): number {
   if (!Number.isFinite(val)) return 0;
   return Number(val.toFixed(digits));
+}
+
+/**
+ * Abramowitz & Stegun approximation for erf(x). Max error ~1.5e-7.
+ */
+function erfApprox(x: number): number {
+  const sign = x < 0 ? -1 : 1;
+  const ax = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * ax);
+  const y =
+    1 -
+    (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t +
+      0.254829592) *
+      t) *
+      Math.exp(-ax * ax);
+  return sign * y;
+}
+
+/**
+ * Approximate two-sided normal p-value from z-score (Simple SE approximation, NOT bootstrap).
+ */
+export function twoSidedNormalPValue(zAbs: number): number | null {
+  if (!Number.isFinite(zAbs) || zAbs < 0) return null;
+  const p = 1 - erfApprox(zAbs / Math.SQRT2);
+  return Math.max(0, Math.min(1, roundNum(p, 5)));
+}
+
+/**
+ * Benjamini-Hochberg step-up False Discovery Rate (FDR) adjusted q-values.
+ * Preserves null slots and guarantees 0 <= q <= 1 and monotonicity along sorted p-values.
+ */
+export function computeBhFdrQValues(pValues: Array<number | null>): Array<number | null> {
+  const out: Array<number | null> = new Array(pValues.length).fill(null);
+  const valid: Array<{ idx: number; p: number }> = [];
+  for (let i = 0; i < pValues.length; i++) {
+    const p = pValues[i];
+    if (p !== null && Number.isFinite(p)) {
+      valid.push({ idx: i, p: Math.max(0, Math.min(1, p)) });
+    }
+  }
+  const m = valid.length;
+  if (m === 0) return out;
+
+  valid.sort((a, b) => a.p - b.p);
+  const rawQ = new Array<number>(m);
+  for (let r = 0; r < m; r++) {
+    rawQ[r] = Math.min(1, (valid[r].p * m) / (r + 1));
+  }
+  // Enforce backward monotonicity (step-up)
+  for (let r = m - 2; r >= 0; r--) {
+    if (rawQ[r] > rawQ[r + 1]) rawQ[r] = rawQ[r + 1];
+  }
+  for (let r = 0; r < m; r++) {
+    out[valid[r].idx] = roundNum(rawQ[r], 5);
+  }
+  return out;
+}
+
+function enrichGroupsWithBhFdr(groups: EventStudyGroupResult[]): number {
+  const refs: Array<{ h: HorizonMetrics; p: number | null }> = [];
+  for (const g of groups) {
+    for (const h of g.horizons) {
+      refs.push({ h, p: h.simplePValueApprox ?? null });
+    }
+  }
+  const qs = computeBhFdrQValues(refs.map((r) => r.p));
+  for (let i = 0; i < refs.length; i++) {
+    refs[i].h.bhFdrQValue = qs[i];
+  }
+  return refs.filter((r) => r.p !== null).length;
+}
+
+export function buildEventStudyNarrative(result: EventStudyResult): ResearchNarrative {
+  if (result.decision === 'BLOCKED') {
+    return {
+      headlineFa: 'این آزمایش به‌دلیل نبود فیلدهای واقعی مسدود شده است.',
+      confidenceLevel: 'none',
+      confidenceLabelFa: 'مسدود (داده ناکافی)',
+      strengths: ['سیستم از جایگزینی جعلی (مانند CLV به‌جای takerBuyQuoteVolume) جلوگیری کرد.'],
+      weaknesses: result.warnings.length > 0 ? result.warnings.slice(0, 2) : ['فیلدهای بومی سفارش کامل نیستند.'],
+      recommendationFa: 'ابتدا از بخش مدیریت داده یک مجموعه Binance Futures با فیلدهای بومی کامل دریافت کنید.',
+    };
+  }
+
+  const bestGroup = result.groups.find((g) => g.decision === 'PASS') ?? result.groups[0];
+  const primary = bestGroup?.horizons[Math.min(1, (bestGroup?.horizons.length ?? 1) - 1)];
+  const strengths: string[] = [];
+  const weaknesses: string[] = [];
+
+  if (!bestGroup || !primary) {
+    return {
+      headlineFa: 'نمونه معتبری برای تحلیل در این بازه یافت نشد.',
+      confidenceLevel: 'none',
+      confidenceLabelFa: 'نامشخص',
+      strengths: [],
+      weaknesses: ['تعداد رخدادهای معتبر صفر یا بسیار پایین است.'],
+      recommendationFa: 'بازه تاریخی بزرگ‌تر دریافت کنید یا آستانه فیلتر را بررسی نمایید.',
+    };
+  }
+
+  const isMag = bestGroup.directionBias === 'magnitude';
+  const diff = isMag ? primary.absDiffVsControlPct : primary.diffVsControlPct;
+  const s1x = primary.slippageStress.find((s) => s.multiplier === 1);
+
+  if (primary.nEff >= 40) {
+    strengths.push(`حجم نمونه مؤثر قابل‌توجه است (N_eff = ${primary.nEff} از ${primary.nEvents} رخداد).`);
+  } else if (primary.nEff >= 15) {
+    weaknesses.push(`حجم نمونه مؤثر متوسط است (N_eff = ${primary.nEff})؛ واریانس نتیجه هنوز بالاست.`);
+  } else {
+    weaknesses.push(`حجم نمونه مؤثر بسیار کم است (N_eff = ${primary.nEff} < 15) و امکان نتیجه‌گیری وجود ندارد.`);
+  }
+
+  if (diff > 0 && !isMag) {
+    strengths.push(`اختلاف بازده با گروه کنترل هم‌تراز مثبت است (${diff >= 0 ? '+' : ''}${diff.toFixed(3)}%).`);
+  } else if (diff > 0.05 && isMag) {
+    strengths.push(`میانگین دامنه حرکت (|Ret|) نسبت به کنترل افزایش داشته است (+${diff.toFixed(3)}%).`);
+  } else if (diff <= 0) {
+    weaknesses.push(`اثر خام در افق اصلی بهتر از گروه کنترل نبود (${diff.toFixed(3)}%).`);
+  }
+
+  if (primary.blockStabilityPct >= 75) {
+    strengths.push(`پایداری علامت در بلوک‌های زمانی خوب است (${primary.blockStabilityPct}%).`);
+  } else if (primary.blockStabilityPct < 60 && primary.blockSigns.length >= 2) {
+    weaknesses.push(`علامت اثر در طول زمان ناپایدار است (پایداری ${primary.blockStabilityPct}%).`);
+  }
+
+  if (!isMag && s1x) {
+    if (s1x.netMeanAfterCostPct > 0) {
+      strengths.push(`پس از کسر کارمزد و اسلیپیج پایه (1×)، میانگین خالص مثبت مانده است (+${s1x.netMeanAfterCostPct.toFixed(3)}%).`);
+    } else {
+      weaknesses.push(`پس از کسر هزینه‌های پایه (1×)، اثر به ناحیه منفی افت می‌کند (${s1x.netMeanAfterCostPct.toFixed(3)}%).`);
+    }
+  }
+
+  if (primary.bhFdrQValue !== null && primary.bhFdrQValue !== undefined) {
+    if (primary.bhFdrQValue <= 0.1) {
+      strengths.push(`مقدار تعدیل‌شده آزمون چندگانه (BH-FDR q = ${primary.bhFdrQValue}) قابل‌قبول است.`);
+    } else {
+      weaknesses.push(`پس از تعدیل آزمون چندگانه، احتمال کاذب بودن بالا است (BH-FDR q = ${primary.bhFdrQValue}).`);
+    }
+  }
+
+  if (result.dataTier === 'synthetic_test') {
+    weaknesses.push('این خروجی روی داده مصنوعی (Simulator) تولید شده و فاقد اعتبار معاملاتی واقعی است.');
+  }
+
+  let confidenceLevel: ResearchNarrative['confidenceLevel'] = 'low';
+  let confidenceLabelFa = 'اعتماد پایین';
+  if (result.dataTier === 'synthetic_test' || primary.nEff < 15) {
+    confidenceLevel = 'none';
+    confidenceLabelFa = 'غیرقابل اتکا (نمونه/داده ناکافی)';
+  } else if (result.decision === 'PASS' && primary.nEff >= 40 && primary.blockStabilityPct >= 75) {
+    confidenceLevel = 'high';
+    confidenceLabelFa = 'اعتماد بالا در این بازه';
+  } else if (result.decision === 'PASS' || (primary.nEff >= 25 && primary.blockStabilityPct >= 60)) {
+    confidenceLevel = 'medium';
+    confidenceLabelFa = 'اعتماد متوسط';
+  }
+
+  let headlineFa = '';
+  let recommendationFa = '';
+  if (result.decision === 'PASS') {
+    headlineFa = `گروه «${bestGroup.groupLabel}» معیارهای اولیه را در بازه ${result.splitSegment} پشت سر گذاشت.`;
+    recommendationFa =
+      result.splitSegment === 'discovery'
+        ? 'بدون تغییر پارامترها، همین آزمایش را روی Validation و حداقل یک نماد دیگر بررسی کنید.'
+        : result.splitSegment === 'validation'
+        ? 'نتیجه روی Validation حفظ شد؛ در صورت تکرار بین چند نماد، می‌توانید به بررسی R7-A یا Holdout نهایی فکر کنید.'
+        : 'ارزیابی نهایی Holdout انجام و این بازه مصرف شد.';
+  } else if (result.decision === 'KILL') {
+    headlineFa = `در این آزمایش مزیت آماری و اقتصادی پایداری دیده نشد (${result.familyLabel}).`;
+    recommendationFa = 'این نسخه از فرضیه را کنار بگذارید یا به ثبت نتیجه منفی در دفتر پژوهش بسنده کنید.';
+  } else {
+    headlineFa = `نتیجه در بازه ${result.splitSegment} قطعی نیست (INCONCLUSIVE).`;
+    recommendationFa = 'نمونه بزرگ‌تر (داده چندساله) جمع‌آوری کنید یا نقاط ضعف فهرست‌شده در بالا را برطرف نمایید.';
+  }
+
+  return {
+    headlineFa,
+    confidenceLevel,
+    confidenceLabelFa,
+    strengths,
+    weaknesses,
+    recommendationFa,
+  };
 }
 
 /**
@@ -346,6 +532,11 @@ function buildHorizonMetrics(
   const sd = sampleStd(eventReturns);
   const simpleSePct =
     sd !== null && nEff > 1 ? roundNum(sd / Math.sqrt(nEff), 4) : null;
+  const activeDiff = directionBias === 'magnitude' ? absDiffVsControlPct : diffVsControlPct;
+  const simplePValueApprox =
+    simpleSePct !== null && simpleSePct > 0
+      ? twoSidedNormalPValue(Math.abs(activeDiff) / simpleSePct)
+      : null;
 
   // Compute Spearman Rank IC across events + sampled controls (max 3000 controls for speed)
   const icX: number[] = [];
@@ -431,6 +622,8 @@ function buildHorizonMetrics(
     diffVsControlPct: roundNum(diffVsControlPct, 4),
     absDiffVsControlPct: roundNum(absDiffVsControlPct, 4),
     simpleSePct,
+    simplePValueApprox,
+    bhFdrQValue: null,
     rankIc,
     mfeMedianPct: roundNum(quantileSorted(mfeSorted, 0.5) || 0, 4),
     mfeP25Pct: roundNum(quantileSorted(mfeSorted, 0.25) || 0, 4),
@@ -627,7 +820,7 @@ export function runEventStudy(params: EventStudyRunParams): EventStudyResult {
       warnings.push(
         'اجرای R1 مسدود شد: فیلدهای بومی quoteVolume و takerBuyQuoteVolume به‌صورت کامل (native) در این مجموعه داده موجود نیستند. جایگزینی با CLV در این آزمایشگاه مجاز نیست.'
       );
-      return {
+      const blockedRes: EventStudyResult = {
         familyId,
         familyLabel: makeFamilyLabel(familyId),
         timeframe,
@@ -647,7 +840,11 @@ export function runEventStudy(params: EventStudyRunParams): EventStudyResult {
           takerBuyQuoteVolumeStatus: tbqStatus,
           clvSubstitutionUsed: 'NO (Blocked by design)',
         },
+        bhFdrApplied: false,
+        testsCountInRun: 0,
       };
+      blockedRes.narrative = buildEventStudyNarrative(blockedRes);
+      return blockedRes;
     }
 
     const qWindow = Math.max(24, Math.min(300, Math.trunc(options.r1QuantileWindow ?? 96)));
@@ -725,7 +922,8 @@ export function runEventStudy(params: EventStudyRunParams): EventStudyResult {
     }
 
     const overall = summarizeOverallDecision([bullGroup, bearGroup], dataTier, allowSyntheticDiagnostic);
-    return {
+    const testsCount = enrichGroupsWithBhFdr([bullGroup, bearGroup]);
+    const res: EventStudyResult = {
       familyId,
       familyLabel: makeFamilyLabel(familyId),
       timeframe,
@@ -746,7 +944,11 @@ export function runEventStudy(params: EventStudyRunParams): EventStudyResult {
         meanAbsClvDivergence: meanAbsClvDiv,
         clvSubstitutionUsed: 'NO',
       },
+      bhFdrApplied: testsCount > 0,
+      testsCountInRun: testsCount,
     };
+    res.narrative = buildEventStudyNarrative(res);
+    return res;
   }
 
   // R2 — Compression & Duration
@@ -868,7 +1070,8 @@ export function runEventStudy(params: EventStudyRunParams): EventStudyResult {
     }
 
     const overall = summarizeOverallDecision(groups, dataTier, allowSyntheticDiagnostic);
-    return {
+    const testsCount = enrichGroupsWithBhFdr(groups);
+    const res: EventStudyResult = {
       familyId,
       familyLabel: makeFamilyLabel(familyId),
       timeframe,
@@ -888,7 +1091,11 @@ export function runEventStudy(params: EventStudyRunParams): EventStudyResult {
         durationSplitBars: durSplit,
         activityProxy,
       },
+      bhFdrApplied: testsCount > 0,
+      testsCountInRun: testsCount,
     };
+    res.narrative = buildEventStudyNarrative(res);
+    return res;
   }
 
   // R3 — Path Efficiency & Deceleration
@@ -1000,7 +1207,8 @@ export function runEventStudy(params: EventStudyRunParams): EventStudyResult {
     }
 
     const overall = summarizeOverallDecision(primaryRun.groups, dataTier, allowSyntheticDiagnostic);
-    return {
+    const testsCount = enrichGroupsWithBhFdr(primaryRun.groups);
+    const res: EventStudyResult = {
       familyId,
       familyLabel: makeFamilyLabel(familyId),
       timeframe,
@@ -1021,7 +1229,11 @@ export function runEventStudy(params: EventStudyRunParams): EventStudyResult {
         erThreshold: erThr,
         meanDecelerationDiagnostic: primaryRun.meanDecel,
       },
+      bhFdrApplied: testsCount > 0,
+      testsCountInRun: testsCount,
     };
+    res.narrative = buildEventStudyNarrative(res);
+    return res;
   }
 
   // R4 — Post-Shock Dynamics
@@ -1137,7 +1349,8 @@ export function runEventStudy(params: EventStudyRunParams): EventStudyResult {
   }
 
   const overall = summarizeOverallDecision(primaryRun.groups, dataTier, allowSyntheticDiagnostic);
-  return {
+  const testsCount = enrichGroupsWithBhFdr(primaryRun.groups);
+  const res: EventStudyResult = {
     familyId,
     familyLabel: makeFamilyLabel(familyId),
     timeframe,
@@ -1157,5 +1370,9 @@ export function runEventStudy(params: EventStudyRunParams): EventStudyResult {
       strongClvThreshold: strongClvThr,
       meanRelativeVolume: primaryRun.meanRelVol,
     },
+    bhFdrApplied: testsCount > 0,
+    testsCountInRun: testsCount,
   };
+  res.narrative = buildEventStudyNarrative(res);
+  return res;
 }

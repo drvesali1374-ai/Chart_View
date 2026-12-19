@@ -3,14 +3,18 @@ import type { Express, Response } from 'express';
 import type { Candle, TimeframeId } from '../src/types/market';
 import type {
   CostAssumption,
+  CrossDatasetEntry,
   DirectionExpectation,
   ExecuteResearchRunRequest,
   HypothesisStatus,
+  InteractionFeatureId,
   R7AFilterFeature,
+  R7BCustomExitSpec,
   ResearchDatasetProvenance,
   ResearchEventFamilyId,
   ResearchFamilyId,
   ResearchHypothesis,
+  ResearchRunConfig,
   ResearchRunRecord,
   ResearchRunSummary,
 } from '../src/types/research';
@@ -23,7 +27,9 @@ import {
   detectDataGaps,
   isTimeframeCompatible,
 } from '../src/core/timeframes';
-import { runEventStudy } from '../src/core/research/eventStudy';
+import { summarizeCrossDatasetResults } from '../src/core/research/crossDataset';
+import { runInteractionExplorer } from '../src/core/research/discovery';
+import { getResearchHorizons, runEventStudy } from '../src/core/research/eventStudy';
 import { runNullMarketSuite } from '../src/core/research/nullMarket';
 import { runR7ANoTradeFilter, runR7BExitDiagnostic } from '../src/core/research/r7Diagnostics';
 import {
@@ -31,6 +37,7 @@ import {
   deleteResearchHypothesis,
   deleteResearchRun,
   getResearchHypothesis,
+  getResearchLedgerStats,
   getResearchRun,
   getResearchSplit,
   listHoldoutAccessLogs,
@@ -39,6 +46,7 @@ import {
   recordHoldoutAccessAndConsume,
   saveResearchRun,
   sliceCandlesForSplit,
+  updateResearchHypothesisPartial,
   upsertResearchHypothesis,
 } from './researchStore';
 import { getDataset, loadCandles, StorageError } from './storage';
@@ -58,6 +66,29 @@ const VALID_ALL_FAMILIES = new Set<ResearchFamilyId>([
   'R7A_notrade_filter',
   'R7B_exit_diagnostic',
   'null_market',
+  'interaction_discovery',
+  'cross_dataset_validation',
+]);
+
+const VALID_INTERACTION_FEATURES = new Set<InteractionFeatureId>([
+  'volTermRatio',
+  'atrPercentile',
+  'activityRatio',
+  'pathEfficiency',
+  'clv',
+  'absBodyAtr',
+  'takerImbalance',
+  'utcSession',
+]);
+
+const VALID_R7A_FEATURES = new Set<R7AFilterFeature>([
+  'volTermRatio',
+  'atrPercentile',
+  'activityRatio',
+  'takerImbalance',
+  'pathEfficiency',
+  'clv',
+  'shockBodyAtr',
 ]);
 
 function mapError(res: Response, err: unknown, fallback: string): void {
@@ -308,12 +339,58 @@ export function registerResearchRoutes(app: Express): void {
     }
   });
 
+  app.patch('/api/research/hypotheses/:id', (req, res) => {
+    try {
+      const validStatus = new Set<HypothesisStatus>([
+        'draft',
+        'active',
+        'passed',
+        'killed',
+        'inconclusive',
+      ]);
+      const body = (req.body ?? {}) as {
+        status?: string;
+        notes?: string;
+        invalidationRule?: string;
+        title?: string;
+      };
+      const updated = updateResearchHypothesisPartial(req.params.id, {
+        status: validStatus.has(body.status as HypothesisStatus)
+          ? (body.status as HypothesisStatus)
+          : undefined,
+        notes: typeof body.notes === 'string' ? body.notes : undefined,
+        invalidationRule: typeof body.invalidationRule === 'string' ? body.invalidationRule : undefined,
+        title: typeof body.title === 'string' ? body.title : undefined,
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'فرضیه یافت نشد' });
+        return;
+      }
+      res.json({ hypothesis: updated });
+    } catch (err) {
+      mapError(res, err, 'خطا در به‌روزرسانی وضعیت فرضیه');
+    }
+  });
+
   app.delete('/api/research/hypotheses/:id', (req, res) => {
     try {
       deleteResearchHypothesis(req.params.id);
       res.json({ ok: true });
     } catch (err) {
       mapError(res, err, 'خطا در حذف فرضیه');
+    }
+  });
+
+  // Ledger stats (multiple-testing & trial count awareness)
+  app.get('/api/research/ledger/stats', (req, res) => {
+    try {
+      const datasetId =
+        typeof req.query.datasetId === 'string' && req.query.datasetId.trim()
+          ? req.query.datasetId.trim()
+          : undefined;
+      res.json({ stats: getResearchLedgerStats(datasetId) });
+    } catch (err) {
+      mapError(res, err, 'خطا در محاسبه آمار دفتر پژوهش');
     }
   });
 
@@ -324,6 +401,19 @@ export function registerResearchRoutes(app: Express): void {
       res.json({ runs: listResearchRuns(Number.isFinite(limit) ? limit : 100) });
     } catch (err) {
       mapError(res, err, 'خطا در خواندن دفتر ثبت آزمایش‌ها');
+    }
+  });
+
+  app.get('/api/research/runs/:id', (req, res) => {
+    try {
+      const run = getResearchRun(req.params.id);
+      if (!run) {
+        res.status(404).json({ error: 'گزارش آزمایش یافت نشد' });
+        return;
+      }
+      res.json({ run });
+    } catch (err) {
+      mapError(res, err, 'خطا در خواندن جزئیات گزارش آزمایش');
     }
   });
 
@@ -367,6 +457,12 @@ export function registerResearchRoutes(app: Express): void {
       const sliced = sliceCandlesForSplit(candles, split, splitSegment);
 
       const provenance = buildProvenanceReport(dataset.id, timeframe);
+      const costAssumption = sanitizeCostAssumption(body.costAssumption);
+      const runConfig: ResearchRunConfig = {
+        costAssumption,
+        options: body.options,
+        includeSensitivity: Boolean(body.includeSensitivity),
+      };
       const result = runEventStudy({
         familyId,
         candles: sliced,
@@ -374,7 +470,7 @@ export function registerResearchRoutes(app: Express): void {
         splitSegment,
         exchange: dataset.exchange,
         dataTier: provenance.dataTier,
-        costAssumption: sanitizeCostAssumption(body.costAssumption),
+        costAssumption,
         includeSensitivity: Boolean(body.includeSensitivity),
         options: body.options,
       });
@@ -391,6 +487,7 @@ export function registerResearchRoutes(app: Express): void {
         decisionLabel: result.decision,
         failureReasons: result.failureReasons,
         summary: summarizeEventStudy(result),
+        config: runConfig,
         payload: result,
         createdAt: Date.now(),
       };
@@ -428,10 +525,26 @@ export function registerResearchRoutes(app: Express): void {
         res.status(404).json({ error: 'تقسیم‌بندی زمانی برای این مجموعه داده یافت نشد' });
         return;
       }
+      if (split.holdoutConsumed) {
+        res.status(403).json({
+          error: 'بازه Holdout این مجموعه داده قبلاً مصرف شده است و امکان اجرای مجدد آن وجود ندارد.',
+          code: 'HOLDOUT_ALREADY_CONSUMED',
+        });
+        return;
+      }
+      const provenance = buildProvenanceReport(dataset.id, sourceRun.timeframe);
+      if (provenance.dataTier === 'synthetic_test') {
+        res.status(400).json({
+          error: 'مصرف یک‌باره Final Holdout روی داده مصنوعی (Simulator) غیرضروری و مسدود است.',
+          code: 'SYNTHETIC_DATA_ONLY',
+        });
+        return;
+      }
       const holdoutCandles = sliceCandlesForSplit(candles, split, 'holdout', {
         allowFinalHoldoutGate: true,
       });
-      const provenance = buildProvenanceReport(dataset.id, sourceRun.timeframe);
+      const replayedCost = sanitizeCostAssumption(sourceRun.config?.costAssumption);
+      const replayedOptions = sourceRun.config?.options;
       const result = runEventStudy({
         familyId: sourceRun.familyId as ResearchEventFamilyId,
         candles: holdoutCandles,
@@ -439,7 +552,9 @@ export function registerResearchRoutes(app: Express): void {
         splitSegment: 'holdout',
         exchange: dataset.exchange,
         dataTier: provenance.dataTier,
+        costAssumption: replayedCost,
         includeSensitivity: false,
+        options: replayedOptions,
       });
 
       const runId = `rr_hold_${crypto.randomBytes(5).toString('hex')}`;
@@ -455,6 +570,7 @@ export function registerResearchRoutes(app: Express): void {
         decisionLabel: result.decision,
         failureReasons: result.failureReasons,
         summary: summarizeEventStudy(result),
+        config: { costAssumption: replayedCost, options: replayedOptions },
         payload: result,
         createdAt: Date.now(),
       };
@@ -480,10 +596,264 @@ export function registerResearchRoutes(app: Express): void {
     }
   });
 
+  // Feature Interaction Discovery (Discovery -> Validation ONLY, Holdout strictly blocked!)
+  app.post('/api/research/discover/interactions', (req, res) => {
+    try {
+      const body = req.body as {
+        datasetId?: string;
+        timeframe?: TimeframeId;
+        splitSegment?: string;
+        featureA?: InteractionFeatureId;
+        featureB?: InteractionFeatureId;
+        horizonBars?: number;
+        directionMode?: 'signed_long' | 'magnitude';
+        hypothesisId?: string | null;
+      };
+      if (body?.splitSegment === 'holdout') {
+        res.status(403).json({
+          error: 'کاوش تعامل ویژگی‌ها روی بازه Frozen Holdout مسدود است.',
+          code: 'HOLDOUT_BLOCKED',
+        });
+        return;
+      }
+      const datasetId = String(body?.datasetId ?? '').trim();
+      const timeframe = String(body?.timeframe ?? '').trim() as TimeframeId;
+      const featureA = body?.featureA as InteractionFeatureId;
+      const featureB = body?.featureB as InteractionFeatureId;
+      if (!VALID_INTERACTION_FEATURES.has(featureA) || !VALID_INTERACTION_FEATURES.has(featureB)) {
+        res.status(400).json({ error: 'ویژگی‌های انتخاب‌شده برای کاوش تعامل نامعتبر هستند.' });
+        return;
+      }
+      if (featureA === featureB) {
+        res.status(400).json({ error: 'لطفاً دو ویژگی متفاوت برای مقایسه دو‌به‌دو انتخاب کنید.' });
+        return;
+      }
+
+      const { dataset, candles } = getSeriesForTimeframe(datasetId, timeframe);
+      const split = createOrResetResearchSplit(dataset.id, timeframe, candles, false);
+      const discoveryCandles = sliceCandlesForSplit(candles, split, 'discovery');
+      const validationCandles = sliceCandlesForSplit(candles, split, 'validation');
+      const provenance = buildProvenanceReport(dataset.id, timeframe);
+
+      const defaultHorizons = getResearchHorizons(timeframe);
+      const horizonBars = Number.isFinite(Number(body?.horizonBars))
+        ? Number(body.horizonBars)
+        : defaultHorizons[Math.min(1, defaultHorizons.length - 1)];
+
+      const result = runInteractionExplorer({
+        discoveryCandles,
+        validationCandles,
+        timeframe,
+        dataTier: provenance.dataTier,
+        featureA,
+        featureB,
+        horizonBars,
+        directionMode: body?.directionMode === 'magnitude' ? 'magnitude' : 'signed_long',
+      });
+
+      const run: ResearchRunRecord = {
+        id: `rr_disc_${crypto.randomBytes(5).toString('hex')}`,
+        hypothesisId: body?.hypothesisId ?? null,
+        familyId: 'interaction_discovery',
+        datasetId: dataset.id,
+        splitId: split.id,
+        splitSegment: 'discovery',
+        timeframe,
+        dataTier: provenance.dataTier,
+        decisionLabel: result.decision,
+        failureReasons: result.failureReasons,
+        summary: {
+          headline: `تعامل ${featureA} × ${featureB}`,
+          primaryMetricLabel: 'Candidates',
+          primaryMetricValue: `${result.candidatesCount}/${result.totalTrialsCount}`,
+          nEvents: result.totalTrialsCount,
+          nEff: result.candidatesCount,
+          familyLabel: 'Interaction Discovery',
+        },
+        config: { featureA, featureB, horizonBars },
+        payload: result,
+        createdAt: Date.now(),
+      };
+      saveResearchRun(run);
+      res.status(201).json({ run, result, split });
+    } catch (err) {
+      mapError(res, err, 'خطا در اجرای کاوش تعامل ویژگی‌ها');
+    }
+  });
+
+  // Cross-Dataset / Multi-Symbol Validation (Discovery or Validation ONLY, Holdout strictly blocked!)
+  app.post('/api/research/cross-validate', (req, res) => {
+    try {
+      const body = req.body as {
+        familyId?: ResearchEventFamilyId;
+        datasetIds?: string[];
+        timeframe?: TimeframeId;
+        splitSegment?: string;
+        targetGroupId?: string;
+        costAssumption?: CostAssumption;
+        options?: ExecuteResearchRunRequest['options'];
+      };
+      if (body?.splitSegment === 'holdout') {
+        res.status(403).json({
+          error: 'راستی‌آزمایی میان‌نمادی روی بازه Frozen Holdout مسدود است.',
+          code: 'HOLDOUT_BLOCKED',
+        });
+        return;
+      }
+      const familyId = body?.familyId as ResearchEventFamilyId;
+      if (!VALID_EVENT_FAMILIES.has(familyId)) {
+        res.status(400).json({ error: 'خانواده آزمایش R1–R4 نامعتبر است.' });
+        return;
+      }
+      const datasetIds = Array.isArray(body?.datasetIds)
+        ? [...new Set(body.datasetIds.map((id) => String(id).trim()).filter(Boolean))].slice(0, 8)
+        : [];
+      if (datasetIds.length === 0) {
+        res.status(400).json({ error: 'حداقل یک مجموعه داده انتخاب کنید.' });
+        return;
+      }
+      const splitSegment = body?.splitSegment === 'validation' ? 'validation' : 'discovery';
+      const costAssumption = sanitizeCostAssumption(body?.costAssumption);
+
+      const entries: CrossDatasetEntry[] = [];
+      let familyLabel = String(familyId);
+      let resolvedGroupId = body?.targetGroupId ? String(body.targetGroupId) : '';
+      let resolvedGroupLabel = '';
+
+      for (const dsId of datasetIds) {
+        const ds = getDataset(dsId);
+        if (!ds) continue;
+        const targetTf =
+          body?.timeframe && isTimeframeCompatible(ds.baseTimeframe, body.timeframe)
+            ? body.timeframe
+            : ds.baseTimeframe;
+        try {
+          const { dataset, candles } = getSeriesForTimeframe(ds.id, targetTf);
+          const split = createOrResetResearchSplit(dataset.id, targetTf, candles, false);
+          const sliced = sliceCandlesForSplit(candles, split, splitSegment);
+          const provenance = buildProvenanceReport(dataset.id, targetTf);
+          const study = runEventStudy({
+            familyId,
+            candles: sliced,
+            timeframe: targetTf,
+            splitSegment,
+            exchange: dataset.exchange,
+            dataTier: provenance.dataTier,
+            costAssumption,
+            includeSensitivity: false,
+            options: body?.options,
+          });
+          familyLabel = study.familyLabel;
+          const chosenGroup =
+            (resolvedGroupId && study.groups.find((g) => g.groupId === resolvedGroupId)) ||
+            study.groups[0];
+
+          if (chosenGroup && !resolvedGroupId) {
+            resolvedGroupId = chosenGroup.groupId;
+          }
+          if (chosenGroup && !resolvedGroupLabel) {
+            resolvedGroupLabel = chosenGroup.groupLabel;
+          }
+
+          const primary = chosenGroup?.horizons[Math.min(1, (chosenGroup?.horizons.length ?? 1) - 1)];
+          const isMag = chosenGroup?.directionBias === 'magnitude';
+          entries.push({
+            datasetId: dataset.id,
+            symbol: dataset.symbol,
+            exchange: dataset.exchange,
+            marketType: dataset.marketType ?? 'spot',
+            timeframe: targetTf,
+            splitSegment,
+            dataTier: provenance.dataTier,
+            decision: chosenGroup ? chosenGroup.decision : study.decision,
+            groupId: chosenGroup?.groupId ?? resolvedGroupId,
+            groupLabel: chosenGroup?.groupLabel ?? 'مسدود',
+            directionBias: chosenGroup?.directionBias ?? 'long',
+            primaryHorizonBars: primary?.horizonBars ?? 0,
+            nEvents: primary?.nEvents ?? 0,
+            nEff: primary?.nEff ?? 0,
+            diffVsControlPct: primary
+              ? isMag
+                ? primary.absDiffVsControlPct
+                : primary.diffVsControlPct
+              : 0,
+            netAfter1xCostPct: primary?.slippageStress[0]?.netMeanAfterCostPct ?? 0,
+            blockStabilityPct: primary?.blockStabilityPct ?? 0,
+            note: study.decision === 'BLOCKED' ? study.warnings[0] ?? 'مسدود' : null,
+          });
+        } catch (innerErr) {
+          entries.push({
+            datasetId: ds.id,
+            symbol: ds.symbol,
+            exchange: ds.exchange,
+            marketType: ds.marketType ?? 'spot',
+            timeframe: targetTf,
+            splitSegment,
+            dataTier: 'ohlcv_only',
+            decision: 'INCONCLUSIVE',
+            groupId: resolvedGroupId,
+            groupLabel: resolvedGroupLabel || familyId,
+            directionBias: 'long',
+            primaryHorizonBars: 0,
+            nEvents: 0,
+            nEff: 0,
+            diffVsControlPct: 0,
+            netAfter1xCostPct: 0,
+            blockStabilityPct: 0,
+            note: innerErr instanceof Error ? innerErr.message : 'خطا در ارزیابی نماد',
+          });
+        }
+      }
+
+      const result = summarizeCrossDatasetResults({
+        sourceFamilyId: familyId,
+        familyLabel,
+        targetGroupId: resolvedGroupId || 'default',
+        targetGroupLabel: resolvedGroupLabel || familyLabel,
+        splitSegment,
+        entries,
+      });
+
+      const run: ResearchRunRecord = {
+        id: `rr_xds_${crypto.randomBytes(5).toString('hex')}`,
+        hypothesisId: null,
+        familyId: 'cross_dataset_validation',
+        datasetId: datasetIds.join(',').slice(0, 120),
+        splitId: null,
+        splitSegment,
+        timeframe: body?.timeframe ?? (entries[0]?.timeframe ?? '15m'),
+        dataTier: entries.some((e) => e.dataTier === 'orderflow_native')
+          ? 'orderflow_native'
+          : entries.some((e) => e.dataTier === 'ohlcv_only')
+          ? 'ohlcv_only'
+          : 'synthetic_test',
+        decisionLabel: result.decision,
+        failureReasons: result.failureReasons,
+        summary: {
+          headline: `میان‌نمادی ${familyId} (${entries.length} نماد)`,
+          primaryMetricLabel: 'Sign Agree',
+          primaryMetricValue: `${result.signAgreementPct}%`,
+          nEvents: result.evaluatedCount,
+          nEff: result.totalNEff,
+          familyLabel: 'Cross-Dataset Validation',
+        },
+        config: { datasetIds, costAssumption, options: body?.options },
+        payload: result,
+        createdAt: Date.now(),
+      };
+      saveResearchRun(run);
+      res.status(201).json({ run, result });
+    } catch (err) {
+      mapError(res, err, 'خطا در راستی‌آزمایی میان‌نمادی');
+    }
+  });
+
   // Null-Market 2-mode calibration suite
   app.post('/api/research/null-market/run', (req, res) => {
     try {
-      const timeframe = (req.body?.timeframe === '1h' ? '1h' : '15m') as TimeframeId;
+      const requestedTf = String(req.body?.timeframe ?? '15m').trim() as TimeframeId;
+      const supportedNullTfs = new Set<TimeframeId>(['5m', '15m', '30m', '1h', '4h']);
+      const timeframe: TimeframeId = supportedNullTfs.has(requestedTf) ? requestedTf : '15m';
       const barsPerSeed = Number(req.body?.barsPerSeed ?? 1400);
       const seeds = Array.isArray(req.body?.seeds)
         ? req.body.seeds.map(Number).filter((s: number) => Number.isFinite(s)).slice(0, 10)
@@ -535,6 +905,8 @@ export function registerResearchRoutes(app: Express): void {
         feature?: R7AFilterFeature;
         operator?: 'lte' | 'gte';
         threshold?: number;
+        compareValidation?: boolean;
+        customExits?: R7BCustomExitSpec[];
         strategyParams?: Record<string, unknown>;
       };
       if (body?.splitSegment === 'holdout') {
@@ -556,14 +928,11 @@ export function registerResearchRoutes(app: Express): void {
       const provenance = buildProvenanceReport(dataset.id, timeframe);
 
       if (mode === 'R7A') {
-        const allowedFeatures = new Set<R7AFilterFeature>([
-          'volTermRatio',
-          'atrPercentile',
-          'activityRatio',
-        ]);
-        const feature: R7AFilterFeature = allowedFeatures.has(body.feature as R7AFilterFeature)
+        const feature: R7AFilterFeature = VALID_R7A_FEATURES.has(body.feature as R7AFilterFeature)
           ? (body.feature as R7AFilterFeature)
           : 'volTermRatio';
+        const op = body.operator === 'gte' ? 'gte' : 'lte';
+        const thr = Number.isFinite(Number(body.threshold)) ? Number(body.threshold) : undefined;
         const result = runR7ANoTradeFilter({
           strategyId,
           datasetId: dataset.id,
@@ -575,10 +944,29 @@ export function registerResearchRoutes(app: Express): void {
           dataTier: provenance.dataTier,
           candles: sliced,
           feature,
-          operator: body.operator === 'gte' ? 'gte' : 'lte',
-          threshold: Number.isFinite(Number(body.threshold)) ? Number(body.threshold) : undefined,
+          operator: op,
+          threshold: thr,
           strategyParams: body.strategyParams,
         });
+
+        if (body.compareValidation && splitSegment === 'discovery' && result.decision !== 'BLOCKED') {
+          const valCandles = sliceCandlesForSplit(candles, split, 'validation');
+          result.validationComparison = runR7ANoTradeFilter({
+            strategyId,
+            datasetId: dataset.id,
+            symbol: dataset.symbol,
+            exchange: dataset.exchange,
+            marketType: dataset.marketType ?? 'spot',
+            timeframe,
+            splitSegment: 'validation',
+            dataTier: provenance.dataTier,
+            candles: valCandles,
+            feature,
+            operator: result.operator,
+            threshold: result.threshold,
+            strategyParams: body.strategyParams,
+          });
+        }
 
         const run: ResearchRunRecord = {
           id: `rr_r7a_${crypto.randomBytes(5).toString('hex')}`,
@@ -599,6 +987,7 @@ export function registerResearchRoutes(app: Express): void {
             nEff: result.keptTradesCount,
             familyLabel: 'R7-A No-Trade Filter',
           },
+          config: { strategyId, feature, operator: result.operator, threshold: result.threshold },
           payload: result,
           createdAt: Date.now(),
         };
@@ -607,6 +996,7 @@ export function registerResearchRoutes(app: Express): void {
         return;
       }
 
+      const customExits = Array.isArray(body.customExits) ? body.customExits : undefined;
       const result = runR7BExitDiagnostic({
         strategyId,
         datasetId: dataset.id,
@@ -618,6 +1008,7 @@ export function registerResearchRoutes(app: Express): void {
         dataTier: provenance.dataTier,
         candles: sliced,
         strategyParams: body.strategyParams,
+        customExits,
       });
 
       const bestVariant = [...result.variants].sort((a, b) => b.deltaNetPnlValue - a.deltaNetPnlValue)[0];

@@ -539,8 +539,10 @@ export default function App() {
           {activeSection === 'research' && (
             <ResearchLabView
               datasets={datasets}
+              jobs={jobs}
               selectedDatasetId={selectedDatasetId}
               onSelectDataset={handleSelectDataset}
+              onRefreshDatasets={() => void refreshAll()}
             />
           )}
         </>

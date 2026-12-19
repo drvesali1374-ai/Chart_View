@@ -716,4 +716,123 @@ test('SQLite v1 -> v2 migration adds nullable supplementary columns without turn
   assert.ok(names.has('research_runs'));
 });
 
+test('Full backup export/import preserves NULL, Research Lab tables, run config, and monotonic Holdout consumption', async () => {
+  const {
+    createOrResetResearchSplit,
+    getResearchRun,
+    getResearchSplit,
+    listHoldoutAccessLogs,
+    listResearchHypotheses,
+    recordHoldoutAccessAndConsume,
+    saveResearchRun,
+    upsertResearchHypothesis,
+  } = await import('./researchStore');
+  const { generateNullMarketCandles } = await import('../src/core/research/nullMarket');
+
+  const dirSrc = makeTempDir('chart_view_rbkp_src_');
+  const dirDst = makeTempDir('chart_view_rbkp_dst_');
+  setStorageDataDirForTests(dirSrc);
+  setBackupsDirForTests(path.join(dirSrc, 'backups'));
+
+  const ds = makeTestDataset('binance_futures_BTCUSDT_15m', 'BTCUSDT', 'binance');
+  ds.marketType = 'futures';
+  ds.baseTimeframe = '15m';
+  upsertDataset(ds);
+
+  const candles = generateNullMarketCandles({
+    seed: 314,
+    mode: 'random_walk',
+    bars: 400,
+    timeframe: '15m',
+  }).map((c, idx) => (idx === 5 ? { ...c, takerBuyQuoteVolume: null } : c));
+  saveCandles(ds.id, candles);
+
+  const split = createOrResetResearchSplit(ds.id, '15m', candles);
+  const now = Date.now();
+  upsertResearchHypothesis({
+    id: 'hyp_bkp_1',
+    familyId: 'R3_path_efficiency',
+    parentHypothesisId: null,
+    title: 'فرضیه بکاپ',
+    directionExpectation: 'continuation',
+    horizonBars: [4, 12],
+    invalidationRule: 'q > 0.15',
+    costAssumption: { feeBpsPerSide: 4, slippageBpsPerSide: 2 },
+    notes: 'تست بازیابی',
+    status: 'active',
+    createdAt: now,
+    updatedAt: now,
+  });
+  saveResearchRun({
+    id: 'run_bkp_1',
+    hypothesisId: 'hyp_bkp_1',
+    familyId: 'R3_path_efficiency',
+    datasetId: ds.id,
+    splitId: split.id,
+    splitSegment: 'discovery',
+    timeframe: '15m',
+    dataTier: 'ohlcv_only',
+    decisionLabel: 'INCONCLUSIVE',
+    failureReasons: [],
+    summary: {
+      headline: 'تست بکاپ',
+      primaryMetricLabel: 'Δ',
+      primaryMetricValue: '+0.10%',
+      nEvents: 20,
+      nEff: 14,
+      familyLabel: 'R3',
+    },
+    config: {
+      costAssumption: { feeBpsPerSide: 5, slippageBpsPerSide: 3 },
+      includeSensitivity: true,
+    },
+    payload: {
+      executedAt: now,
+      timeframe: '15m',
+      modes: [],
+      overallVerdict: 'clean',
+      explanation: 'backup roundtrip stub',
+    },
+    createdAt: now,
+  });
+
+  // Export backup BEFORE consuming Holdout
+  const preConsumeBackup = exportFullBackup();
+  assert.equal(preConsumeBackup.schemaVersion, 2);
+  assert.equal(preConsumeBackup.researchSplits?.length, 1);
+  assert.equal(preConsumeBackup.researchHypotheses?.length, 1);
+  assert.equal(preConsumeBackup.researchRuns?.length, 1);
+
+  // Now consume Holdout in source DB!
+  recordHoldoutAccessAndConsume({
+    splitId: split.id,
+    datasetId: ds.id,
+    timeframe: '15m',
+    hypothesisId: 'hyp_bkp_1',
+    runId: 'run_bkp_1',
+    candidateSummary: 'consumed before old backup restore',
+  });
+  assert.equal(getResearchSplit(ds.id, '15m')?.holdoutConsumed, true);
+  assert.equal(listHoldoutAccessLogs(ds.id).length, 1);
+
+  // Restoring OLD pre-consume backup in replace mode MUST preserve holdout_consumed=1 AND audit logs!
+  const restoreOld = importFullBackup(preConsumeBackup, 'replace');
+  assert.equal(getResearchSplit(ds.id, '15m')?.holdoutConsumed, true);
+  assert.equal(listHoldoutAccessLogs(ds.id).length, 1);
+  assert.ok(restoreOld.warnings.some((w) => w.toLowerCase().includes('holdout')));
+
+  // Restoring into a fresh DB preserves NULL, hypotheses, and run.config
+  setStorageDataDirForTests(dirDst);
+  setBackupsDirForTests(path.join(dirDst, 'backups'));
+  const restoreFresh = importFullBackup(preConsumeBackup, 'replace');
+  assert.equal(restoreFresh.restoredSplits, 1);
+  assert.equal(restoreFresh.restoredHypotheses, 1);
+  assert.equal(restoreFresh.restoredResearchRuns, 1);
+  assert.equal(loadCandles(ds.id)[5].takerBuyQuoteVolume, null);
+  assert.equal(listResearchHypotheses()[0]?.id, 'hyp_bkp_1');
+  assert.equal(getResearchRun('run_bkp_1')?.config?.costAssumption?.feeBpsPerSide, 5);
+  assert.equal(getResearchRun('run_bkp_1')?.config?.costAssumption?.slippageBpsPerSide, 3);
+});
+
+
 

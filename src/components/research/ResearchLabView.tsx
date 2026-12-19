@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Database, FlaskConical, SlidersHorizontal, X } from 'lucide-react';
-import type { TimeframeId } from '../../types/market';
+import { BookOpen, Compass, Database, FlaskConical, SlidersHorizontal, X } from 'lucide-react';
+import type { IngestionJob, TimeframeId } from '../../types/market';
 import type {
+  CrossDatasetResult,
   DirectionExpectation,
   EventStudyResult,
+  ExecuteResearchRunRequest,
   HoldoutAccessLog,
+  HypothesisStatus,
+  InteractionExplorerResult,
+  InteractionFeatureId,
   NullMarketReport,
   R7AFilterFeature,
   R7AResult,
+  R7BCustomExitSpec,
   R7BResult,
   ResearchDatasetProvenance,
   ResearchEventFamilyId,
   ResearchHypothesis,
+  ResearchLedgerStats,
   ResearchRunRecord,
   ResearchSplit,
 } from '../../types/research';
@@ -23,35 +30,45 @@ import {
   executeResearchRunRemote,
   fetchDatasetProvenance,
   fetchResearchHypotheses,
+  fetchResearchLedgerStats,
   fetchResearchRuns,
   fetchResearchSplit,
+  runCrossDatasetValidationRemote,
+  runInteractionDiscoveryRemote,
   runNullMarketRemote,
   runR7DiagnosticRemote,
   saveResearchHypothesisRemote,
+  updateResearchHypothesisRemote,
   type DatasetWithCompat,
 } from '../../services/api';
 import { DatasetsSplitTab } from './DatasetsSplitTab';
+import { DiscoverTab } from './DiscoverTab';
 import { ExperimentsTab } from './ExperimentsTab';
 import { R7DiagnosticsTab } from './R7DiagnosticsTab';
 import { ResearchLedgerTab } from './ResearchLedgerTab';
 
-type ResearchSubTab = 'datasets' | 'experiments' | 'r7' | 'ledger';
+type ResearchSubTab = 'datasets' | 'experiments' | 'discover' | 'r7' | 'ledger';
 
 interface ResearchLabViewProps {
   datasets: DatasetWithCompat[];
+  jobs?: IngestionJob[];
   selectedDatasetId: string | null;
   onSelectDataset: (datasetId: string) => void;
+  onRefreshDatasets?: () => void;
 }
 
 export function ResearchLabView({
   datasets,
+  jobs = [],
   selectedDatasetId,
   onSelectDataset,
+  onRefreshDatasets,
 }: ResearchLabViewProps) {
   const [activeTab, setActiveTab] = useState<ResearchSubTab>('datasets');
-  const activeDsId = selectedDatasetId && datasets.some((d) => d.id === selectedDatasetId)
-    ? selectedDatasetId
-    : datasets[0]?.id ?? '';
+  const activeDsId =
+    selectedDatasetId && datasets.some((d) => d.id === selectedDatasetId)
+      ? selectedDatasetId
+      : datasets[0]?.id ?? '';
   const activeDs = datasets.find((d) => d.id === activeDsId);
 
   const [timeframe, setTimeframe] = useState<TimeframeId>(activeDs?.baseTimeframe ?? '15m');
@@ -60,8 +77,11 @@ export function ResearchLabView({
   const [holdoutLogs, setHoldoutLogs] = useState<HoldoutAccessLog[]>([]);
   const [hypotheses, setHypotheses] = useState<ResearchHypothesis[]>([]);
   const [runs, setRuns] = useState<ResearchRunRecord[]>([]);
+  const [ledgerStats, setLedgerStats] = useState<ResearchLedgerStats | null>(null);
 
   const [latestEventStudy, setLatestEventStudy] = useState<EventStudyResult | null>(null);
+  const [latestCrossDataset, setLatestCrossDataset] = useState<CrossDatasetResult | null>(null);
+  const [latestInteraction, setLatestInteraction] = useState<InteractionExplorerResult | null>(null);
   const [latestNullMarket, setLatestNullMarket] = useState<NullMarketReport | null>(null);
   const [latestR7A, setLatestR7A] = useState<R7AResult | null>(null);
   const [latestR7B, setLatestR7B] = useState<R7BResult | null>(null);
@@ -85,9 +105,14 @@ export function ResearchLabView({
 
   const loadLedger = useCallback(async () => {
     try {
-      const [hList, rList] = await Promise.all([fetchResearchHypotheses(), fetchResearchRuns(100)]);
+      const [hList, rList, statsData] = await Promise.all([
+        fetchResearchHypotheses(),
+        fetchResearchRuns(100),
+        fetchResearchLedgerStats(),
+      ]);
       setHypotheses(hList);
       setRuns(rList);
+      setLedgerStats(statsData);
     } catch (err) {
       setBanner({
         kind: 'error',
@@ -181,6 +206,7 @@ export function ResearchLabView({
     includeSensitivity: boolean;
     feeBpsPerSide: number;
     slippageBpsPerSide: number;
+    options?: ExecuteResearchRunRequest['options'];
   }) => {
     if (!activeDsId) return;
     setRunning(true);
@@ -197,6 +223,7 @@ export function ResearchLabView({
           feeBpsPerSide: payload.feeBpsPerSide,
           slippageBpsPerSide: payload.slippageBpsPerSide,
         },
+        options: payload.options,
       });
       setLatestEventStudy(res.result);
       setSplit(res.split);
@@ -212,11 +239,75 @@ export function ResearchLabView({
     }
   };
 
+  const handleRunCrossDataset = async (payload: {
+    familyId: ResearchEventFamilyId;
+    datasetIds: string[];
+    splitSegment: 'discovery' | 'validation';
+    feeBpsPerSide: number;
+    slippageBpsPerSide: number;
+    options?: ExecuteResearchRunRequest['options'];
+  }) => {
+    setRunning(true);
+    setBanner(null);
+    try {
+      const res = await runCrossDatasetValidationRemote({
+        familyId: payload.familyId,
+        datasetIds: payload.datasetIds,
+        timeframe,
+        splitSegment: payload.splitSegment,
+        costAssumption: {
+          feeBpsPerSide: payload.feeBpsPerSide,
+          slippageBpsPerSide: payload.slippageBpsPerSide,
+        },
+        options: payload.options,
+      });
+      setLatestCrossDataset(res.result);
+      await loadLedger();
+      setBanner({
+        kind: 'info',
+        message: `راستی‌آزمایی میان‌نمادی روی ${payload.datasetIds.length} مجموعه داده ثبت شد (${res.result.decision}).`,
+      });
+    } catch (err) {
+      setBanner({ kind: 'error', message: err instanceof Error ? err.message : 'خطا در راستی‌آزمایی میان‌نمادی' });
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleRunInteraction = async (payload: {
+    featureA: InteractionFeatureId;
+    featureB: InteractionFeatureId;
+    horizonBars: number;
+    directionMode: 'signed_long' | 'magnitude';
+  }) => {
+    if (!activeDsId) return;
+    setRunning(true);
+    setBanner(null);
+    try {
+      const res = await runInteractionDiscoveryRemote({
+        datasetId: activeDsId,
+        timeframe,
+        ...payload,
+      });
+      setLatestInteraction(res.result);
+      setSplit(res.split);
+      await loadLedger();
+      setBanner({
+        kind: res.result.decision === 'BLOCKED' ? 'error' : 'info',
+        message: `کاوش تعامل ${payload.featureA} × ${payload.featureB} کامل شد (${res.result.candidatesCount} کاندید).`,
+      });
+    } catch (err) {
+      setBanner({ kind: 'error', message: err instanceof Error ? err.message : 'خطا در کاوش تعامل ویژگی‌ها' });
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const handleRunNullMarket = async (barsPerSeed: number) => {
     setRunning(true);
     setBanner(null);
     try {
-      const res = await runNullMarketRemote({ timeframe: timeframe === '1h' ? '1h' : '15m', barsPerSeed });
+      const res = await runNullMarketRemote({ timeframe, barsPerSeed });
       setLatestNullMarket(res.report);
       await loadLedger();
       setBanner({ kind: 'info', message: 'کالیبراسیون بازار پوچ (Null-Market) تکمیل و در دفتر ثبت شد.' });
@@ -233,6 +324,7 @@ export function ResearchLabView({
     feature: R7AFilterFeature;
     operator: 'lte' | 'gte';
     threshold: number;
+    compareValidation: boolean;
   }) => {
     if (!activeDsId) return;
     setRunning(true);
@@ -247,7 +339,10 @@ export function ResearchLabView({
       setLatestR7A(res.result as R7AResult);
       setSplit(res.split);
       await loadLedger();
-      setBanner({ kind: 'info', message: 'تحلیل R7-A با موفقیت اجرا و ثبت شد.' });
+      setBanner({
+        kind: res.result.decision === 'BLOCKED' ? 'error' : 'info',
+        message: `تحلیل R7-A با وضعیت ${res.result.decision} اجرا و ثبت شد.`,
+      });
     } catch (err) {
       setBanner({ kind: 'error', message: err instanceof Error ? err.message : 'خطا در اجرای R7-A' });
     } finally {
@@ -258,6 +353,7 @@ export function ResearchLabView({
   const handleRunR7B = async (payload: {
     strategyId: 'trend_staged_v1' | 'fake_breakout_v1';
     splitSegment: 'discovery' | 'validation';
+    customExits: R7BCustomExitSpec[];
   }) => {
     if (!activeDsId) return;
     setRunning(true);
@@ -300,9 +396,20 @@ export function ResearchLabView({
     }
   };
 
+  const handleUpdateHypothesisStatus = async (id: string, status: HypothesisStatus) => {
+    setBanner(null);
+    try {
+      await updateResearchHypothesisRemote(id, { status });
+      await loadLedger();
+    } catch (err) {
+      setBanner({ kind: 'error', message: err instanceof Error ? err.message : 'خطا در تغییر وضعیت فرضیه' });
+    }
+  };
+
   const subTabs: Array<{ id: ResearchSubTab; label: string; icon: typeof Database }> = [
     { id: 'datasets', label: 'داده و تقسیم زمانی', icon: Database },
     { id: 'experiments', label: 'آزمایش‌ها و بازار پوچ', icon: FlaskConical },
+    { id: 'discover', label: 'کشف روابط و تعامل‌ها', icon: Compass },
     { id: 'r7', label: 'تشخیص استراتژی‌ها (R7)', icon: SlidersHorizontal },
     { id: 'ledger', label: `دفتر ثبت و مقایسه (${runs.length})`, icon: BookOpen },
   ];
@@ -332,7 +439,7 @@ export function ResearchLabView({
           })}
         </div>
         <span className="hidden md:inline text-[11px] text-slate-400 whitespace-nowrap">
-          Research Lab v1.0 · Anti-Lookahead &amp; Holdout Guard
+          Research Lab v1.1 · BH-FDR &amp; Holdout Guard
         </span>
       </div>
 
@@ -363,6 +470,7 @@ export function ResearchLabView({
           {activeTab === 'datasets' && (
             <DatasetsSplitTab
               datasets={datasets}
+              jobs={jobs}
               selectedDatasetId={activeDsId}
               timeframe={timeframe}
               provenance={provenance}
@@ -373,21 +481,45 @@ export function ResearchLabView({
               onSelectTimeframe={setTimeframe}
               onCreateSplit={(force) => void handleCreateSplit(force)}
               onRefresh={() => void loadDatasetContext()}
+              onRefreshDatasets={onRefreshDatasets}
             />
           )}
 
           {activeTab === 'experiments' && (
             <ExperimentsTab
+              datasets={datasets}
               datasetId={activeDsId}
               timeframe={timeframe}
               provenance={provenance}
               hypotheses={hypotheses}
               latestEventStudy={latestEventStudy}
+              latestCrossDataset={latestCrossDataset}
               latestNullMarket={latestNullMarket}
+              exploratoryTrialsCount={ledgerStats?.exploratoryTrialsCount ?? 0}
               running={running}
               onCreateHypothesis={handleCreateHypothesis}
               onRunEventStudy={handleRunEventStudy}
+              onRunCrossDataset={handleRunCrossDataset}
               onRunNullMarket={handleRunNullMarket}
+            />
+          )}
+
+          {activeTab === 'discover' && (
+            <DiscoverTab
+              datasetId={activeDsId}
+              timeframe={timeframe}
+              provenance={provenance}
+              latestInteraction={latestInteraction}
+              running={running}
+              onRunInteraction={handleRunInteraction}
+              onPromoteCandidate={async (p) => {
+                await handleCreateHypothesis({
+                  ...p,
+                  parentHypothesisId: null,
+                  feeBpsPerSide: 4,
+                  slippageBpsPerSide: 2,
+                });
+              }}
             />
           )}
 
@@ -407,6 +539,8 @@ export function ResearchLabView({
             <ResearchLedgerTab
               hypotheses={hypotheses}
               runs={runs}
+              stats={ledgerStats}
+              onUpdateHypothesisStatus={handleUpdateHypothesisStatus}
               onDeleteHypothesis={async (id) => {
                 await deleteResearchHypothesisRemote(id);
                 await loadLedger();

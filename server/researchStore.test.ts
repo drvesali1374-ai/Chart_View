@@ -10,6 +10,8 @@ import {
   deleteResearchHypothesis,
   deleteResearchRun,
   getPurgeBarsForTimeframe,
+  getResearchLedgerStats,
+  getResearchRun,
   getResearchSplit,
   listHoldoutAccessLogs,
   listResearchHypotheses,
@@ -17,6 +19,7 @@ import {
   recordHoldoutAccessAndConsume,
   saveResearchRun,
   sliceCandlesForSplit,
+  updateResearchHypothesisPartial,
   upsertResearchHypothesis,
 } from './researchStore';
 
@@ -50,6 +53,10 @@ test('Temporal Split Guard enforces 60/20/20 with purge buffer, blocks Holdout i
   const split = createOrResetResearchSplit('binance_futures_BTCUSDT_15m', '15m', candles);
   assert.equal(split.purgeBars, getPurgeBarsForTimeframe('15m'));
   assert.equal(split.purgeBars, 24);
+  assert.equal(getPurgeBarsForTimeframe('30m'), 12);
+  assert.equal(getPurgeBarsForTimeframe('1h'), 6);
+  assert.equal(getPurgeBarsForTimeframe('4h'), 6);
+  assert.equal(getPurgeBarsForTimeframe('1D'), 6);
   assert.equal(split.holdoutConsumed, false);
   assert.ok(split.discoveryEndMs < split.validationStartMs, 'Purge gap required between Discovery and Validation');
   assert.ok(split.validationEndMs < split.holdoutStartMs, 'Purge gap required between Validation and Holdout');
@@ -98,7 +105,7 @@ test('Temporal Split Guard enforces 60/20/20 with purge buffer, blocks Holdout i
   );
 });
 
-test('Hypothesis & Research Run ledger persists across DB reopen and supports clean deletion', () => {
+test('Hypothesis & Research Run ledger persists config, supports partial status update, and tracks trial counts', () => {
   const dir = makeTempDir();
   setStorageDataDirForTests(dir);
 
@@ -117,6 +124,13 @@ test('Hypothesis & Research Run ledger persists across DB reopen and supports cl
     createdAt: now,
     updatedAt: now,
   });
+
+  const updated = updateResearchHypothesisPartial('hyp_1', {
+    status: 'passed',
+    notes: 'ارتقا پس از بررسی اولیه',
+  });
+  assert.equal(updated?.status, 'passed');
+  assert.equal(updated?.notes, 'ارتقا پس از بررسی اولیه');
 
   saveResearchRun({
     id: 'rr_1',
@@ -137,6 +151,10 @@ test('Hypothesis & Research Run ledger persists across DB reopen and supports cl
       nEff: 14,
       familyLabel: 'R2',
     },
+    config: {
+      costAssumption: { feeBpsPerSide: 6, slippageBpsPerSide: 2.5 },
+      includeSensitivity: true,
+    },
     payload: {
       executedAt: now,
       timeframe: '15m',
@@ -151,9 +169,17 @@ test('Hypothesis & Research Run ledger persists across DB reopen and supports cl
   assert.equal(listResearchHypotheses().length, 1);
   assert.equal(listResearchRuns().length, 1);
   assert.equal(listResearchRuns()[0].failureReasons[0], 'insufficient_n');
+  assert.equal(getResearchRun('rr_1')?.config?.costAssumption?.feeBpsPerSide, 6);
+  assert.equal(getResearchRun('rr_1')?.config?.costAssumption?.slippageBpsPerSide, 2.5);
+
+  const stats = getResearchLedgerStats('ds_1');
+  assert.equal(stats.totalRuns, 1);
+  assert.equal(stats.exploratoryTrialsCount, 1);
+  assert.equal(stats.holdoutRunsCount, 0);
 
   deleteResearchRun('rr_1');
   deleteResearchHypothesis('hyp_1');
   assert.equal(listResearchRuns().length, 0);
   assert.equal(listResearchHypotheses().length, 0);
 });
+

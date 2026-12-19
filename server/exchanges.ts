@@ -110,6 +110,18 @@ function toDashPair(symbol: string): string {
   return clean;
 }
 
+export function parseOptionalNum(val: unknown): number | null {
+  if (val === undefined || val === null || typeof val === 'boolean') return null;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (trimmed === '') return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
 export class ExchangeHttpError extends Error {
   status: number;
   retryAfterMs?: number;
@@ -238,12 +250,6 @@ export const binanceAdapter: ExchangeAdapter = {
       throw new Error('Unexpected Binance response payload');
     }
 
-    const parseOptionalNum = (val: unknown): number | null => {
-      if (val === undefined || val === null || val === '') return null;
-      const n = Number(val);
-      return Number.isFinite(n) ? n : null;
-    };
-
     const now = Date.now();
     const candles: Candle[] = rows
       .map((r) => {
@@ -320,7 +326,10 @@ export const bybitAdapter: ExchangeAdapter = {
           low: Number(r[3]),
           close: Number(r[4]),
           volume: Number(r[5]),
-          quoteVolume: Number(r[6]),
+          quoteVolume: parseOptionalNum(r[6]),
+          tradesCount: null,
+          takerBuyBaseVolume: null,
+          takerBuyQuoteVolume: null,
           status: (closeTime > now ? 'forming' : 'complete') as Candle['status'],
           sourceBarsCount: 1,
           expectedBarsCount: 1,
@@ -380,7 +389,10 @@ export const kucoinAdapter: ExchangeAdapter = {
           low: Number(r[4]),
           close: Number(r[2]),
           volume: Number(r[5]),
-          quoteVolume: Number(r[6]),
+          quoteVolume: parseOptionalNum(r[6]),
+          tradesCount: null,
+          takerBuyBaseVolume: null,
+          takerBuyQuoteVolume: null,
           status: (closeTime > now ? 'forming' : 'complete') as Candle['status'],
           sourceBarsCount: 1,
           expectedBarsCount: 1,
@@ -449,7 +461,10 @@ export const okxAdapter: ExchangeAdapter = {
           low: Number(r[3]),
           close: Number(r[4]),
           volume: Number(r[5]),
-          quoteVolume: Number(r[7] ?? r[6]),
+          quoteVolume: parseOptionalNum(r[7] ?? r[6]),
+          tradesCount: null,
+          takerBuyBaseVolume: null,
+          takerBuyQuoteVolume: null,
           status: (confirmed ? 'complete' : 'forming') as Candle['status'],
           sourceBarsCount: 1,
           expectedBarsCount: 1,

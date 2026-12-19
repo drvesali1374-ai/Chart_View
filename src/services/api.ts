@@ -14,15 +14,23 @@ import type {
   WorkspacePersistedState,
 } from '../types/strategy';
 import type {
+  CostAssumption,
+  CrossDatasetResult,
   EventStudyResult,
   ExecuteResearchRunRequest,
   HoldoutAccessLog,
+  HypothesisStatus,
+  InteractionExplorerResult,
+  InteractionFeatureId,
   NullMarketReport,
   R7AFilterFeature,
   R7AResult,
+  R7BCustomExitSpec,
   R7BResult,
   ResearchDatasetProvenance,
+  ResearchEventFamilyId,
   ResearchHypothesis,
+  ResearchLedgerStats,
   ResearchRunRecord,
   ResearchSplit,
 } from '../types/research';
@@ -544,6 +552,71 @@ export async function runNullMarketRemote(payload?: {
   return handleJson(res);
 }
 
+export async function updateResearchHypothesisRemote(
+  id: string,
+  patch: {
+    status?: HypothesisStatus;
+    notes?: string;
+    invalidationRule?: string;
+    title?: string;
+  }
+): Promise<ResearchHypothesis> {
+  const res = await fetch(`/api/research/hypotheses/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const data = await handleJson<{ hypothesis: ResearchHypothesis }>(res);
+  return data.hypothesis;
+}
+
+export async function fetchResearchLedgerStats(datasetId?: string): Promise<ResearchLedgerStats> {
+  const qs = datasetId ? `?datasetId=${encodeURIComponent(datasetId)}` : '';
+  const res = await fetch(`/api/research/ledger/stats${qs}`);
+  const data = await handleJson<{ stats: ResearchLedgerStats }>(res);
+  return data.stats;
+}
+
+export async function fetchResearchRunDetail(id: string): Promise<ResearchRunRecord> {
+  const res = await fetch(`/api/research/runs/${encodeURIComponent(id)}`);
+  const data = await handleJson<{ run: ResearchRunRecord }>(res);
+  return data.run;
+}
+
+export async function runInteractionDiscoveryRemote(payload: {
+  datasetId: string;
+  timeframe: TimeframeId;
+  featureA: InteractionFeatureId;
+  featureB: InteractionFeatureId;
+  horizonBars?: number;
+  directionMode?: 'signed_long' | 'magnitude';
+  hypothesisId?: string | null;
+}): Promise<{ run: ResearchRunRecord; result: InteractionExplorerResult; split: ResearchSplit }> {
+  const res = await fetch('/api/research/discover/interactions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function runCrossDatasetValidationRemote(payload: {
+  familyId: ResearchEventFamilyId;
+  datasetIds: string[];
+  timeframe?: TimeframeId;
+  splitSegment: 'discovery' | 'validation';
+  targetGroupId?: string;
+  costAssumption?: CostAssumption;
+  options?: ExecuteResearchRunRequest['options'];
+}): Promise<{ run: ResearchRunRecord; result: CrossDatasetResult }> {
+  const res = await fetch('/api/research/cross-validate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
 export async function runR7DiagnosticRemote(payload: {
   mode: 'R7A' | 'R7B';
   strategyId: 'trend_staged_v1' | 'fake_breakout_v1';
@@ -554,6 +627,8 @@ export async function runR7DiagnosticRemote(payload: {
   feature?: R7AFilterFeature;
   operator?: 'lte' | 'gte';
   threshold?: number;
+  compareValidation?: boolean;
+  customExits?: R7BCustomExitSpec[];
 }): Promise<{ run: ResearchRunRecord; result: R7AResult | R7BResult; split: ResearchSplit }> {
   const res = await fetch('/api/research/r7/run', {
     method: 'POST',

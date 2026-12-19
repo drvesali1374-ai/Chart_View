@@ -9,6 +9,8 @@ import type {
   ResearchFailureReason,
   ResearchFamilyId,
   ResearchHypothesis,
+  ResearchLedgerStats,
+  ResearchRunConfig,
   ResearchRunPayload,
   ResearchRunRecord,
   ResearchRunSummary,
@@ -18,7 +20,10 @@ import type {
 import { getDb, parseJsonColumn, runInTransaction, StorageError } from './db';
 
 export function getPurgeBarsForTimeframe(timeframe: TimeframeId): number {
-  if (timeframe === '1h') return 6;
+  if (timeframe === '1h' || timeframe === '2h' || timeframe === '4h' || timeframe === '6h' || timeframe === '12h' || timeframe === '1D' || timeframe === '3D' || timeframe === '1W' || timeframe === '1M') {
+    return 6;
+  }
+  if (timeframe === '30m') return 12;
   return 24;
 }
 
@@ -416,6 +421,7 @@ interface ResearchRunRow {
 }
 
 function rowToRun(r: ResearchRunRow): ResearchRunRecord {
+  const summary = parseJsonColumn<ResearchRunSummary>(r.summary_json, `research_runs(${r.id}).summary`);
   return {
     id: r.id,
     hypothesisId: r.hypothesis_id,
@@ -430,13 +436,17 @@ function rowToRun(r: ResearchRunRow): ResearchRunRecord {
       r.failure_reasons_json,
       `research_runs(${r.id}).failure_reasons`
     ),
-    summary: parseJsonColumn<ResearchRunSummary>(r.summary_json, `research_runs(${r.id}).summary`),
+    summary,
+    config: summary.runConfig,
     payload: parseJsonColumn<ResearchRunPayload>(r.payload_json, `research_runs(${r.id}).payload`),
     createdAt: Number(r.created_at),
   };
 }
 
 export function saveResearchRun(run: ResearchRunRecord): ResearchRunRecord {
+  const summaryToStore: ResearchRunSummary = run.config
+    ? { ...run.summary, runConfig: run.config }
+    : run.summary;
   runInTransaction((db) => {
     db.prepare(
       `INSERT INTO research_runs (
@@ -455,7 +465,7 @@ export function saveResearchRun(run: ResearchRunRecord): ResearchRunRecord {
       run.dataTier,
       run.decisionLabel,
       JSON.stringify(run.failureReasons),
-      JSON.stringify(run.summary),
+      JSON.stringify(summaryToStore),
       JSON.stringify(run.payload),
       run.createdAt
     );
@@ -485,3 +495,97 @@ export function deleteResearchRun(id: string): void {
     db.prepare('DELETE FROM research_runs WHERE id = ?').run(id);
   });
 }
+
+export function updateResearchHypothesisPartial(
+  id: string,
+  patch: {
+    status?: HypothesisStatus;
+    notes?: string;
+    invalidationRule?: string;
+    title?: string;
+  }
+): ResearchHypothesis | null {
+  const existing = getResearchHypothesis(id);
+  if (!existing) return null;
+  const updated: ResearchHypothesis = {
+    ...existing,
+    status: patch.status ?? existing.status,
+    notes: patch.notes !== undefined ? patch.notes.trim().slice(0, 1200) : existing.notes,
+    invalidationRule:
+      patch.invalidationRule !== undefined
+        ? patch.invalidationRule.trim().slice(0, 500)
+        : existing.invalidationRule,
+    title: patch.title !== undefined && patch.title.trim() ? patch.title.trim().slice(0, 160) : existing.title,
+    updatedAt: Date.now(),
+  };
+  return upsertResearchHypothesis(updated);
+}
+
+export function getResearchLedgerStats(datasetId?: string): ResearchLedgerStats {
+  const db = getDb();
+  const runRows = datasetId
+    ? (db
+        .prepare('SELECT family_id, decision_label, split_segment FROM research_runs WHERE dataset_id = ?')
+        .all(datasetId) as Array<{ family_id: string; decision_label: string; split_segment: string }>)
+    : (db
+        .prepare('SELECT family_id, decision_label, split_segment FROM research_runs')
+        .all() as Array<{ family_id: string; decision_label: string; split_segment: string }>);
+
+  const hypRows = db
+    .prepare('SELECT status FROM research_hypotheses')
+    .all() as Array<{ status: string }>;
+
+  const runsByFamily: Record<string, number> = {};
+  const runsByDecision: Record<ResearchDecisionLabel, number> = {
+    PASS: 0,
+    KILL: 0,
+    INCONCLUSIVE: 0,
+    BLOCKED: 0,
+  };
+  let exploratoryTrialsCount = 0;
+  let holdoutRunsCount = 0;
+
+  for (const r of runRows) {
+    runsByFamily[r.family_id] = (runsByFamily[r.family_id] ?? 0) + 1;
+    if (r.decision_label in runsByDecision) {
+      runsByDecision[r.decision_label as ResearchDecisionLabel] += 1;
+    }
+    if (r.split_segment === 'holdout') {
+      holdoutRunsCount += 1;
+    } else if (r.split_segment === 'discovery' || r.split_segment === 'validation') {
+      exploratoryTrialsCount += 1;
+    }
+  }
+
+  const hypothesesByStatus: Record<HypothesisStatus, number> = {
+    draft: 0,
+    active: 0,
+    passed: 0,
+    killed: 0,
+    inconclusive: 0,
+  };
+  for (const h of hypRows) {
+    if (h.status in hypothesesByStatus) {
+      hypothesesByStatus[h.status as HypothesisStatus] += 1;
+    }
+  }
+
+  let multipleTestingWarning: string | null = null;
+  if (exploratoryTrialsCount >= 30) {
+    multipleTestingWarning = `هشدار جدی آزمون چندگانه: تاکنون ${exploratoryTrialsCount} اجرای اکتشافی ثبت شده است. احتمال یافتن نتیجه مثبت تصادفی (False Discovery) بالاست؛ هر یافته را حتماً با Validation و نمادهای دیگر راستی‌آزمایی کنید.`;
+  } else if (exploratoryTrialsCount >= 12) {
+    multipleTestingWarning = `توجه به تعداد آزمایش‌ها: ${exploratoryTrialsCount} اجرای اکتشافی ثبت شده است. پیش از اعتماد به یک PASS، پایداری زمانی و q-value تعدیل‌شده (BH-FDR) را بررسی کنید.`;
+  }
+
+  return {
+    totalRuns: runRows.length,
+    exploratoryTrialsCount,
+    holdoutRunsCount,
+    runsByFamily,
+    runsByDecision,
+    hypothesesByStatus,
+    multipleTestingWarning,
+  };
+}
+
+export type { ResearchRunConfig };

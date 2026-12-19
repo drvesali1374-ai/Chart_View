@@ -3,6 +3,7 @@ import type {
   FundingScenarioEntry,
   R7AFilterFeature,
   R7AResult,
+  R7BCustomExitSpec,
   R7BResult,
   R7BVariantResult,
   ResearchDecisionLabel,
@@ -10,12 +11,15 @@ import type {
   SplitSegment,
 } from '../../types/research';
 import type { BacktestAccountConfig, StrategyTrade } from '../../types/strategy';
-import { getTimeframeMs } from '../timeframes';
+import { computeSupplementaryFieldsSummary, getTimeframeMs } from '../timeframes';
 import { executeRegisteredStrategy } from '../strategies/registry';
 import { DEFAULT_ACCOUNT_CONFIG } from '../strategies/trendStagedStrategy';
 import {
+  computeClv,
+  computePathEfficiency,
   computePriorWindowMedian,
   computePriorWindowPercentileRank,
+  computeTakerImbalance,
   computeWilderAtr,
   type UsableFloatArray,
 } from './features';
@@ -127,12 +131,50 @@ export function runR7ANoTradeFilter(params: RunR7AParams): R7AResult {
 
   const atr8 = computeWilderAtr(params.candles, 8);
   const atr48 = computeWilderAtr(params.candles, 48);
-  const hasNativeTrades = params.candles.every(
-    (c) => c.tradesCount !== undefined && c.tradesCount !== null && Number.isFinite(c.tradesCount)
-  );
+  const supp = computeSupplementaryFieldsSummary(params.candles);
+  const hasNativeTrades = supp.tradesCount.status === 'native';
   const activitySeries: UsableFloatArray = params.candles.map((c) =>
     hasNativeTrades ? (c.tradesCount as number) : c.volume
   );
+
+  // Strict null-guard for native order-flow filter: NEVER substitute CLV!
+  if (
+    params.feature === 'takerImbalance' &&
+    (supp.quoteVolume.status !== 'native' || supp.takerBuyQuoteVolume.status !== 'native')
+  ) {
+    const missingBoth =
+      supp.quoteVolume.status === 'missing' || supp.takerBuyQuoteVolume.status === 'missing';
+    return {
+      familyId: 'R7A_notrade_filter',
+      strategyId: params.strategyId,
+      timeframe: params.timeframe,
+      splitSegment: params.splitSegment,
+      feature: params.feature,
+      featureLabel: 'عدم‌تعادل خرید/فروش تیکر (بومی) [پیش از ورود]',
+      operator: params.operator ?? 'lte',
+      threshold: params.threshold ?? -0.2,
+      proxyNote: null,
+      initialTradesCount: closedTrades.length,
+      removedTradesCount: 0,
+      keptTradesCount: closedTrades.length,
+      initialNetPnlValue: round(closedTrades.reduce((a, b) => a + b.netPnl, 0), 2),
+      removedNetPnlValue: 0,
+      keptNetPnlValue: round(closedTrades.reduce((a, b) => a + b.netPnl, 0), 2),
+      netImprovementValue: 0,
+      initialWinRatePct: 0,
+      keptWinRatePct: 0,
+      missedProfitableTradesCount: 0,
+      missedProfitablePnlValue: 0,
+      avoidedLossTradesCount: 0,
+      avoidedLossPnlValue: 0,
+      fundingSensitivity: [],
+      warnings: [
+        'فیلتر takerImbalance مسدود شد: فیلدهای بومی quoteVolume و takerBuyQuoteVolume کامل نیستند. جایگزینی با CLV مجاز نیست.',
+      ],
+      decision: 'BLOCKED',
+      failureReasons: [missingBoth ? 'missing_orderflow_fields' : 'partial_orderflow_fields'],
+    };
+  }
 
   let proxyNote: string | null = null;
   let featureLabel = '';
@@ -147,6 +189,22 @@ export function runR7ANoTradeFilter(params: RunR7AParams): R7AResult {
     featureLabel = 'صدک نوسان ATR(48) در ۹۶ کندل گذشته [پیش از ورود]';
     defaultOp = 'lte';
     defaultThr = 0.2;
+  } else if (params.feature === 'takerImbalance') {
+    featureLabel = 'عدم‌تعادل خرید/فروش تیکر بومی [-1..+1] [پیش از ورود]';
+    defaultOp = 'lte';
+    defaultThr = -0.25;
+  } else if (params.feature === 'pathEfficiency') {
+    featureLabel = 'کارایی مسیر Kaufman ER(12) [پیش از ورود]';
+    defaultOp = 'lte';
+    defaultThr = 0.25;
+  } else if (params.feature === 'clv') {
+    featureLabel = 'موقعیت کلوز CLV [-1..+1] [پیش از ورود]';
+    defaultOp = 'lte';
+    defaultThr = -0.3;
+  } else if (params.feature === 'shockBodyAtr') {
+    featureLabel = 'نسبت اندازه بدنه کندل |Body|/ATR(48) [پیش از ورود]';
+    defaultOp = 'gte';
+    defaultThr = 2.5;
   } else {
     featureLabel = hasNativeTrades
       ? 'نسبت فعالیت tradesCount به میانه ۹۶ کندل گذشته [پیش از ورود]'
@@ -171,6 +229,20 @@ export function runR7ANoTradeFilter(params: RunR7AParams): R7AResult {
     }
     if (params.feature === 'atrPercentile') {
       return computePriorWindowPercentileRank(atr48, idx, 96, atr48[idx], 20);
+    }
+    if (params.feature === 'takerImbalance') {
+      return computeTakerImbalance(params.candles[idx]);
+    }
+    if (params.feature === 'pathEfficiency') {
+      return computePathEfficiency(params.candles, idx, 12);
+    }
+    if (params.feature === 'clv') {
+      return computeClv(params.candles[idx]);
+    }
+    if (params.feature === 'shockBodyAtr') {
+      const prevAtr = idx > 0 ? atr48[idx - 1] : null;
+      if (prevAtr === null || prevAtr <= 0) return null;
+      return Math.abs(params.candles[idx].close - params.candles[idx].open) / prevAtr;
     }
     const cur = activitySeries[idx];
     const med = computePriorWindowMedian(activitySeries, idx, 96, 20);
@@ -277,6 +349,7 @@ export interface RunR7BParams {
   candles: Candle[];
   strategyParams?: Record<string, unknown>;
   account?: BacktestAccountConfig;
+  customExits?: R7BCustomExitSpec[];
 }
 
 interface CounterfactualSpec {
@@ -311,7 +384,7 @@ export function runR7BExitDiagnostic(params: RunR7BParams): R7BResult {
   const atr48 = computeWilderAtr(params.candles, 48);
   const roundTripCostRate = (account.commissionPct * 2 + account.slippagePct * 2) / 100;
 
-  const specs: CounterfactualSpec[] = [
+  const defaultSpecs: CounterfactualSpec[] = [
     {
       id: 'ts_12',
       label: 'خروج زمانی ۱۲ کندله',
@@ -343,6 +416,32 @@ export function runR7BExitDiagnostic(params: RunR7BParams): R7BResult {
       slAtrMult: 1.5,
     },
   ];
+
+  const customMapped: CounterfactualSpec[] = (params.customExits ?? [])
+    .slice(0, 4)
+    .filter((x) => x && (x.kind === 'time_stop' || x.kind === 'atr_brackets'))
+    .map((x, idx) =>
+      x.kind === 'time_stop'
+        ? {
+            id: x.id || `custom_ts_${idx}`,
+            label: x.label || `خروج زمانی سفارشی (${Math.max(2, Math.trunc(x.maxHoldBars ?? 16))} کندل)`,
+            summary: `حفظ TP/SL اصلی + بستن اجباری روی کلوز کندل ${Math.max(2, Math.trunc(x.maxHoldBars ?? 16))} پس از ورود`,
+            kind: 'time_stop',
+            maxHoldBars: Math.max(2, Math.min(200, Math.trunc(x.maxHoldBars ?? 16))),
+          }
+        : {
+            id: x.id || `custom_atr_${idx}`,
+            label:
+              x.label ||
+              `TP/SL سفارشی (${Number(x.tpAtrMult ?? 2.5).toFixed(1)}× / ${Number(x.slAtrMult ?? 1.2).toFixed(1)}× ATR)`,
+            summary: `جایگزینی TP/SL با ${Number(x.tpAtrMult ?? 2.5).toFixed(1)}×ATR(48) و ${Number(x.slAtrMult ?? 1.2).toFixed(1)}×ATR(48) پیش از ورود`,
+            kind: 'atr_brackets',
+            tpAtrMult: Math.max(0.5, Math.min(10, Number(x.tpAtrMult ?? 2.5))),
+            slAtrMult: Math.max(0.3, Math.min(6, Number(x.slAtrMult ?? 1.2))),
+          }
+    );
+
+  const specs: CounterfactualSpec[] = [...defaultSpecs, ...customMapped];
 
   const computeTradeR = (trade: StrategyTrade, netPnl: number): number => {
     const riskDist = Math.abs(trade.entryPrice - trade.slPrice);

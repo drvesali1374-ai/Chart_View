@@ -14,6 +14,12 @@ import type {
   StrategyPreset,
   WorkspacePersistedState,
 } from '../src/types/strategy';
+import type {
+  HoldoutAccessLog,
+  ResearchHypothesis,
+  ResearchRunRecord,
+  ResearchSplit,
+} from '../src/types/research';
 import {
   computeQualitySummary,
   detectDataGaps,
@@ -1197,6 +1203,10 @@ export interface FullBackupPackage {
   pinnedRuns: PinnedStrategyRun[];
   strategyConfigs: StrategyActiveConfig[];
   workspaceState: WorkspacePersistedState;
+  researchSplits?: ResearchSplit[];
+  holdoutAccessLogs?: HoldoutAccessLog[];
+  researchHypotheses?: ResearchHypothesis[];
+  researchRuns?: ResearchRunRecord[];
 }
 
 export interface LocalBackupFileEntry {
@@ -1369,9 +1379,148 @@ export function exportFullBackup(): FullBackupPackage {
     candlesByDataset[ds.id] = loadCandles(ds.id);
   }
   const configsMap = listStrategyActiveConfigs();
+  const db = getDb();
+
+  const splitRows = db.prepare('SELECT * FROM research_splits ORDER BY created_at DESC').all() as Array<{
+    id: string;
+    dataset_id: string;
+    timeframe: string;
+    purge_bars: number;
+    discovery_start_ms: number;
+    discovery_end_ms: number;
+    validation_start_ms: number;
+    validation_end_ms: number;
+    holdout_start_ms: number;
+    holdout_end_ms: number;
+    discovery_bars: number;
+    validation_bars: number;
+    holdout_bars: number;
+    holdout_consumed: number;
+    consumed_at: number | null;
+    created_at: number;
+  }>;
+
+  const researchSplits: ResearchSplit[] = splitRows.map((row) => ({
+    id: row.id,
+    datasetId: row.dataset_id,
+    timeframe: row.timeframe as ResearchSplit['timeframe'],
+    purgeBars: Number(row.purge_bars),
+    discoveryStartMs: Number(row.discovery_start_ms),
+    discoveryEndMs: Number(row.discovery_end_ms),
+    validationStartMs: Number(row.validation_start_ms),
+    validationEndMs: Number(row.validation_end_ms),
+    holdoutStartMs: Number(row.holdout_start_ms),
+    holdoutEndMs: Number(row.holdout_end_ms),
+    discoveryBars: Number(row.discovery_bars),
+    validationBars: Number(row.validation_bars),
+    holdoutBars: Number(row.holdout_bars),
+    holdoutConsumed: Boolean(row.holdout_consumed),
+    consumedAt: row.consumed_at === null ? null : Number(row.consumed_at),
+    createdAt: Number(row.created_at),
+  }));
+
+  const holdoutRows = db.prepare('SELECT * FROM holdout_access_logs ORDER BY accessed_at DESC').all() as Array<{
+    id: string;
+    split_id: string;
+    dataset_id: string;
+    timeframe: string;
+    hypothesis_id: string | null;
+    run_id: string | null;
+    candidate_summary: string;
+    accessed_at: number;
+  }>;
+
+  const holdoutAccessLogs: HoldoutAccessLog[] = holdoutRows.map((r) => ({
+    id: r.id,
+    splitId: r.split_id,
+    datasetId: r.dataset_id,
+    timeframe: r.timeframe as HoldoutAccessLog['timeframe'],
+    hypothesisId: r.hypothesis_id,
+    runId: r.run_id,
+    candidateSummary: r.candidate_summary,
+    accessedAt: Number(r.accessed_at),
+  }));
+
+  const hypRows = db
+    .prepare('SELECT * FROM research_hypotheses ORDER BY updated_at DESC, created_at DESC')
+    .all() as Array<{
+    id: string;
+    family_id: string;
+    parent_hypothesis_id: string | null;
+    title: string;
+    direction_expectation: string;
+    horizon_bars_json: string;
+    invalidation_rule: string;
+    cost_assumption_json: string;
+    notes: string;
+    status: string;
+    created_at: number;
+    updated_at: number;
+  }>;
+
+  const researchHypotheses: ResearchHypothesis[] = hypRows.map((r) => ({
+    id: r.id,
+    familyId: r.family_id as ResearchHypothesis['familyId'],
+    parentHypothesisId: r.parent_hypothesis_id,
+    title: r.title,
+    directionExpectation: r.direction_expectation as ResearchHypothesis['directionExpectation'],
+    horizonBars: parseJsonColumn<number[]>(r.horizon_bars_json, `research_hypotheses(${r.id}).horizon_bars`),
+    invalidationRule: r.invalidation_rule,
+    costAssumption: parseJsonColumn<ResearchHypothesis['costAssumption']>(
+      r.cost_assumption_json,
+      `research_hypotheses(${r.id}).cost_assumption`
+    ),
+    notes: r.notes,
+    status: r.status as ResearchHypothesis['status'],
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  }));
+
+  const runRows = db.prepare('SELECT * FROM research_runs ORDER BY created_at DESC').all() as Array<{
+    id: string;
+    hypothesis_id: string | null;
+    family_id: string;
+    dataset_id: string;
+    split_id: string | null;
+    split_segment: string;
+    timeframe: string;
+    data_tier: string;
+    decision_label: string;
+    failure_reasons_json: string;
+    summary_json: string;
+    payload_json: string;
+    created_at: number;
+  }>;
+
+  const researchRuns: ResearchRunRecord[] = runRows.map((r) => {
+    const summary = parseJsonColumn<ResearchRunRecord['summary']>(
+      r.summary_json,
+      `research_runs(${r.id}).summary`
+    );
+    return {
+      id: r.id,
+      hypothesisId: r.hypothesis_id,
+      familyId: r.family_id as ResearchRunRecord['familyId'],
+      datasetId: r.dataset_id,
+      splitId: r.split_id,
+      splitSegment: r.split_segment as ResearchRunRecord['splitSegment'],
+      timeframe: r.timeframe as ResearchRunRecord['timeframe'],
+      dataTier: r.data_tier as ResearchRunRecord['dataTier'],
+      decisionLabel: r.decision_label as ResearchRunRecord['decisionLabel'],
+      failureReasons: parseJsonColumn<ResearchRunRecord['failureReasons']>(
+        r.failure_reasons_json,
+        `research_runs(${r.id}).failure_reasons`
+      ),
+      summary,
+      config: summary.runConfig,
+      payload: parseJsonColumn<ResearchRunRecord['payload']>(r.payload_json, `research_runs(${r.id}).payload`),
+      createdAt: Number(r.created_at),
+    };
+  });
+
   return {
     format: 'chart-view-backup-v1',
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: Date.now(),
     dbEpoch: getDbEpoch(),
     datasets,
@@ -1381,6 +1530,10 @@ export function exportFullBackup(): FullBackupPackage {
     pinnedRuns: listPinnedStrategyRuns(),
     strategyConfigs: Object.values(configsMap),
     workspaceState: getWorkspaceState(),
+    researchSplits,
+    holdoutAccessLogs,
+    researchHypotheses,
+    researchRuns,
   };
 }
 
@@ -1447,6 +1600,10 @@ export function importFullBackup(
   restoredPresets: number;
   restoredRuns: number;
   restoredConfigs: number;
+  restoredSplits: number;
+  restoredHoldoutLogs: number;
+  restoredHypotheses: number;
+  restoredResearchRuns: number;
   warnings: string[];
 } {
   if (!rawBackup || typeof rawBackup !== 'object' || Array.isArray(rawBackup)) {
@@ -1461,6 +1618,19 @@ export function importFullBackup(
   }
 
   let safetyBackupFile: string | null = null;
+  // Snapshot Holdout consumption flags BEFORE replace wipe so restoring an older backup
+  // can NEVER silently erase Holdout consumption or access logs.
+  const preExistingConsumed = new Map<string, number | null>();
+  {
+    const db = getDb();
+    const consumedRows = db
+      .prepare('SELECT dataset_id, timeframe, consumed_at FROM research_splits WHERE holdout_consumed = 1')
+      .all() as Array<{ dataset_id: string; timeframe: string; consumed_at: number | null }>;
+    for (const r of consumedRows) {
+      preExistingConsumed.set(`${r.dataset_id}::${r.timeframe}`, r.consumed_at === null ? Date.now() : Number(r.consumed_at));
+    }
+  }
+
   if (mode === 'replace') {
     const entry = saveLocalBackupFile('pre_restore_safety');
     safetyBackupFile = entry.fileName;
@@ -1474,6 +1644,9 @@ export function importFullBackup(
       db.prepare('DELETE FROM pinned_runs').run();
       db.prepare('DELETE FROM strategy_configs').run();
       db.prepare('DELETE FROM workspace_state').run();
+      db.prepare('DELETE FROM research_hypotheses').run();
+      db.prepare('DELETE FROM research_runs').run();
+      // Preserve holdout_access_logs monotonically — NEVER erase audit logs on restore!
     });
     candlesCache.clear();
   }
@@ -1541,6 +1714,165 @@ export function importFullBackup(
     workspaceState: bkp.workspaceState,
   });
 
+  // Restore Research Lab state with monotonic Holdout protection
+  let restoredSplits = 0;
+  let restoredHoldoutLogs = 0;
+  let restoredHypotheses = 0;
+  let restoredResearchRuns = 0;
+  let preservedConsumedCount = 0;
+
+  runInTransaction((db) => {
+    if (Array.isArray(bkp.researchSplits)) {
+      const stmt = db.prepare(
+        `INSERT INTO research_splits (
+          id, dataset_id, timeframe, purge_bars,
+          discovery_start_ms, discovery_end_ms,
+          validation_start_ms, validation_end_ms,
+          holdout_start_ms, holdout_end_ms,
+          discovery_bars, validation_bars, holdout_bars,
+          holdout_consumed, consumed_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(dataset_id, timeframe) DO UPDATE SET
+          purge_bars = excluded.purge_bars,
+          discovery_start_ms = excluded.discovery_start_ms,
+          discovery_end_ms = excluded.discovery_end_ms,
+          validation_start_ms = excluded.validation_start_ms,
+          validation_end_ms = excluded.validation_end_ms,
+          holdout_start_ms = excluded.holdout_start_ms,
+          holdout_end_ms = excluded.holdout_end_ms,
+          discovery_bars = excluded.discovery_bars,
+          validation_bars = excluded.validation_bars,
+          holdout_bars = excluded.holdout_bars,
+          holdout_consumed = MAX(research_splits.holdout_consumed, excluded.holdout_consumed),
+          consumed_at = COALESCE(research_splits.consumed_at, excluded.consumed_at)`
+      );
+      for (const s of bkp.researchSplits) {
+        if (!s || !s.id || !s.datasetId || !s.timeframe) continue;
+        const priorConsumedAt = preExistingConsumed.get(`${s.datasetId}::${s.timeframe}`);
+        const consumedFlag = s.holdoutConsumed || priorConsumedAt !== undefined ? 1 : 0;
+        if (!s.holdoutConsumed && priorConsumedAt !== undefined) {
+          preservedConsumedCount++;
+        }
+        stmt.run(
+          s.id,
+          s.datasetId,
+          s.timeframe,
+          s.purgeBars,
+          s.discoveryStartMs,
+          s.discoveryEndMs,
+          s.validationStartMs,
+          s.validationEndMs,
+          s.holdoutStartMs,
+          s.holdoutEndMs,
+          s.discoveryBars,
+          s.validationBars,
+          s.holdoutBars,
+          consumedFlag,
+          s.consumedAt ?? priorConsumedAt ?? null,
+          s.createdAt ?? Date.now()
+        );
+        restoredSplits++;
+      }
+    }
+
+    if (Array.isArray(bkp.holdoutAccessLogs)) {
+      const stmt = db.prepare(
+        `INSERT OR IGNORE INTO holdout_access_logs (
+          id, split_id, dataset_id, timeframe, hypothesis_id, run_id, candidate_summary, accessed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const l of bkp.holdoutAccessLogs) {
+        if (!l || !l.id || !l.splitId || !l.datasetId) continue;
+        stmt.run(
+          l.id,
+          l.splitId,
+          l.datasetId,
+          l.timeframe,
+          l.hypothesisId ?? null,
+          l.runId ?? null,
+          l.candidateSummary ?? '',
+          l.accessedAt ?? Date.now()
+        );
+        restoredHoldoutLogs++;
+      }
+    }
+
+    if (Array.isArray(bkp.researchHypotheses)) {
+      const stmt = db.prepare(
+        `INSERT INTO research_hypotheses (
+          id, family_id, parent_hypothesis_id, title, direction_expectation,
+          horizon_bars_json, invalidation_rule, cost_assumption_json,
+          notes, status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          family_id = excluded.family_id,
+          parent_hypothesis_id = excluded.parent_hypothesis_id,
+          title = excluded.title,
+          direction_expectation = excluded.direction_expectation,
+          horizon_bars_json = excluded.horizon_bars_json,
+          invalidation_rule = excluded.invalidation_rule,
+          cost_assumption_json = excluded.cost_assumption_json,
+          notes = excluded.notes,
+          status = excluded.status,
+          updated_at = excluded.updated_at`
+      );
+      for (const h of bkp.researchHypotheses) {
+        if (!h || !h.id || !h.familyId) continue;
+        stmt.run(
+          h.id,
+          h.familyId,
+          h.parentHypothesisId ?? null,
+          h.title,
+          h.directionExpectation,
+          JSON.stringify(h.horizonBars ?? [4, 12, 24]),
+          h.invalidationRule ?? '',
+          JSON.stringify(h.costAssumption ?? { feeBpsPerSide: 4, slippageBpsPerSide: 2 }),
+          h.notes ?? '',
+          h.status ?? 'active',
+          h.createdAt ?? Date.now(),
+          h.updatedAt ?? Date.now()
+        );
+        restoredHypotheses++;
+      }
+    }
+
+    if (Array.isArray(bkp.researchRuns)) {
+      const stmt = db.prepare(
+        `INSERT OR IGNORE INTO research_runs (
+          id, hypothesis_id, family_id, dataset_id, split_id, split_segment,
+          timeframe, data_tier, decision_label, failure_reasons_json,
+          summary_json, payload_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const r of bkp.researchRuns) {
+        if (!r || !r.id || !r.familyId) continue;
+        const summaryToStore = r.config ? { ...r.summary, runConfig: r.config } : r.summary;
+        stmt.run(
+          r.id,
+          r.hypothesisId ?? null,
+          r.familyId,
+          r.datasetId,
+          r.splitId ?? null,
+          r.splitSegment,
+          r.timeframe,
+          r.dataTier,
+          r.decisionLabel,
+          JSON.stringify(r.failureReasons ?? []),
+          JSON.stringify(summaryToStore ?? {}),
+          JSON.stringify(r.payload ?? {}),
+          r.createdAt ?? Date.now()
+        );
+        restoredResearchRuns++;
+      }
+    }
+  });
+
+  if (preservedConsumedCount > 0) {
+    warnings.push(
+      `برای حفظ اعتبار علمی، وضعیت مصرف‌شده (CONSUMED) در ${preservedConsumedCount} تقسیم‌بندی Holdout حفظ شد.`
+    );
+  }
+
   if (processedDatasets.length > 0) {
     setAppMeta('simulator_seeded', '1');
   }
@@ -1554,6 +1886,10 @@ export function importFullBackup(
     restoredPresets: metaSummary.restoredPresets,
     restoredRuns: metaSummary.restoredRuns,
     restoredConfigs: metaSummary.restoredConfigs,
+    restoredSplits,
+    restoredHoldoutLogs,
+    restoredHypotheses,
+    restoredResearchRuns,
     warnings,
   };
 }

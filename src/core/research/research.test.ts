@@ -11,10 +11,14 @@ import {
   computeWilderAtr,
 } from './features';
 import {
+  computeBhFdrQValues,
   computeEffectiveSampleSize,
   computeSpearmanRankIc,
   runEventStudy,
+  twoSidedNormalPValue,
 } from './eventStudy';
+import { runInteractionExplorer } from './discovery';
+import { summarizeCrossDatasetResults } from './crossDataset';
 import { generateNullMarketCandles, runNullMarketSuite } from './nullMarket';
 import { runR7ANoTradeFilter, runR7BExitDiagnostic } from './r7Diagnostics';
 
@@ -214,3 +218,250 @@ test('R7-A tracks missed winners and R7-B displays counterfactual disclaimer + F
   assert.equal(r7b.variants.length, 4);
   assert.equal(r7b.variants[0].fundingSensitivity.length, 4);
 });
+
+test('BH-FDR q-values are monotonic, bounded [0,1], and preserve nulls', () => {
+  assert.equal(twoSidedNormalPValue(0), 1);
+  const p196 = twoSidedNormalPValue(1.96);
+  assert.ok(p196 !== null && p196 > 0.045 && p196 < 0.055);
+  assert.equal(twoSidedNormalPValue(Number.NaN), null);
+
+  const raw = [0.005, null, 0.02, 0.04, 0.5];
+  const qs = computeBhFdrQValues(raw);
+  assert.equal(qs[1], null);
+  assert.ok(qs[0] !== null && qs[2] !== null && qs[3] !== null && qs[4] !== null);
+  assert.ok(qs[0]! <= qs[2]! && qs[2]! <= qs[3]! && qs[3]! <= qs[4]!);
+  assert.ok(qs[0]! >= raw[0]! && qs[4]! <= 1);
+});
+
+test('Interaction Explorer freezes Discovery bins, blocks missing native takerImbalance, and never promotes synthetic data', () => {
+  const full = generateNullMarketCandles({
+    seed: 2026,
+    mode: 'volatility_clustered_rw',
+    bars: 1200,
+    timeframe: '15m',
+  });
+  const disc = full.slice(0, 800);
+  const val = full.slice(824, 1200);
+
+  // Strict guard: missing takerBuyQuoteVolume blocks takerImbalance (never substitutes CLV)
+  const blocked = runInteractionExplorer({
+    discoveryCandles: disc.map((c) => ({ ...c, takerBuyQuoteVolume: null })),
+    validationCandles: val.map((c) => ({ ...c, takerBuyQuoteVolume: null })),
+    timeframe: '15m',
+    dataTier: 'ohlcv_only',
+    featureA: 'takerImbalance',
+    featureB: 'volTermRatio',
+    horizonBars: 12,
+  });
+  assert.equal(blocked.decision, 'BLOCKED');
+  assert.ok(blocked.failureReasons.includes('missing_orderflow_fields'));
+  assert.equal(blocked.cells.length, 0);
+
+  // Anti-lookahead: mutating Validation MUST NOT change Discovery bin thresholds or Discovery cell means
+  const resBase = runInteractionExplorer({
+    discoveryCandles: disc,
+    validationCandles: val,
+    timeframe: '15m',
+    dataTier: 'synthetic_test',
+    featureA: 'clv',
+    featureB: 'volTermRatio',
+    horizonBars: 12,
+  });
+  const resMutVal = runInteractionExplorer({
+    discoveryCandles: disc,
+    validationCandles: val.map((c) => ({
+      ...c,
+      open: c.open * 3,
+      high: c.high * 3.5,
+      low: c.low * 2.5,
+      close: c.close * 3.2,
+    })),
+    timeframe: '15m',
+    dataTier: 'synthetic_test',
+    featureA: 'clv',
+    featureB: 'volTermRatio',
+    horizonBars: 12,
+  });
+  assert.deepEqual(resBase.binsA, resMutVal.binsA);
+  assert.deepEqual(resBase.binsB, resMutVal.binsB);
+  assert.equal(resBase.cells.length, 9);
+  for (let i = 0; i < resBase.cells.length; i++) {
+    assert.equal(resBase.cells[i].meanReturnPct, resMutVal.cells[i].meanReturnPct);
+    assert.equal(resBase.cells[i].nEvents, resMutVal.cells[i].nEvents);
+  }
+  assert.notEqual(resBase.decision, 'PASS');
+  assert.ok(resBase.candidatesCount === 0, 'Synthetic data must not yield validated candidate cells');
+  assert.ok(resBase.narrative.headlineFa.length > 0);
+});
+
+test('Cross-Dataset summary detects sign agreement and mixed-sign failures honestly', () => {
+  const passSummary = summarizeCrossDatasetResults({
+    sourceFamilyId: 'R4_post_shock',
+    familyLabel: 'R4',
+    targetGroupId: 'shock_up_strong',
+    targetGroupLabel: 'شوک صعودی قوی',
+    splitSegment: 'validation',
+    entries: [
+      {
+        datasetId: 'ds_btc',
+        symbol: 'BTCUSDT',
+        exchange: 'binance',
+        marketType: 'futures',
+        timeframe: '15m',
+        splitSegment: 'validation',
+        dataTier: 'orderflow_native',
+        decision: 'PASS',
+        groupId: 'shock_up_strong',
+        groupLabel: 'شوک صعودی قوی',
+        directionBias: 'long',
+        primaryHorizonBars: 12,
+        nEvents: 40,
+        nEff: 32,
+        diffVsControlPct: 0.25,
+        netAfter1xCostPct: 0.13,
+        blockStabilityPct: 80,
+        note: null,
+      },
+      {
+        datasetId: 'ds_eth',
+        symbol: 'ETHUSDT',
+        exchange: 'binance',
+        marketType: 'futures',
+        timeframe: '15m',
+        splitSegment: 'validation',
+        dataTier: 'orderflow_native',
+        decision: 'INCONCLUSIVE',
+        groupId: 'shock_up_strong',
+        groupLabel: 'شوک صعودی قوی',
+        directionBias: 'long',
+        primaryHorizonBars: 12,
+        nEvents: 35,
+        nEff: 28,
+        diffVsControlPct: 0.14,
+        netAfter1xCostPct: 0.02,
+        blockStabilityPct: 67,
+        note: null,
+      },
+    ],
+  });
+  assert.equal(passSummary.decision, 'PASS');
+  assert.equal(passSummary.signAgreementPct, 100);
+  assert.equal(passSummary.totalNEff, 60);
+
+  const mixedSummary = summarizeCrossDatasetResults({
+    sourceFamilyId: 'R4_post_shock',
+    familyLabel: 'R4',
+    targetGroupId: 'shock_up_strong',
+    targetGroupLabel: 'شوک صعودی قوی',
+    splitSegment: 'validation',
+    entries: [
+      {
+        datasetId: 'ds_btc',
+        symbol: 'BTCUSDT',
+        exchange: 'binance',
+        marketType: 'futures',
+        timeframe: '15m',
+        splitSegment: 'validation',
+        dataTier: 'orderflow_native',
+        decision: 'PASS',
+        groupId: 'shock_up_strong',
+        groupLabel: 'شوک صعودی قوی',
+        directionBias: 'long',
+        primaryHorizonBars: 12,
+        nEvents: 40,
+        nEff: 30,
+        diffVsControlPct: 0.22,
+        netAfter1xCostPct: 0.1,
+        blockStabilityPct: 80,
+        note: null,
+      },
+      {
+        datasetId: 'ds_sol',
+        symbol: 'SOLUSDT',
+        exchange: 'binance',
+        marketType: 'futures',
+        timeframe: '15m',
+        splitSegment: 'validation',
+        dataTier: 'orderflow_native',
+        decision: 'KILL',
+        groupId: 'shock_up_strong',
+        groupLabel: 'شوک صعودی قوی',
+        directionBias: 'long',
+        primaryHorizonBars: 12,
+        nEvents: 42,
+        nEff: 31,
+        diffVsControlPct: -0.18,
+        netAfter1xCostPct: -0.3,
+        blockStabilityPct: 33,
+        note: null,
+      },
+    ],
+  });
+  assert.equal(mixedSummary.decision, 'KILL');
+  assert.ok(mixedSummary.failureReasons.includes('mixed_cross_dataset_sign'));
+});
+
+test('R7-A blocks takerImbalance on missing native fields and supports pathEfficiency/clv/shockBodyAtr; R7-B accepts custom exits', () => {
+  const candles = generateNullMarketCandles({
+    seed: 99,
+    mode: 'volatility_clustered_rw',
+    bars: 1200,
+    timeframe: '15m',
+  });
+
+  const blocked = runR7ANoTradeFilter({
+    strategyId: 'trend_staged_v1',
+    datasetId: 'ohlcv_ds',
+    symbol: 'BTCUSDT',
+    exchange: 'bybit',
+    marketType: 'futures',
+    timeframe: '15m',
+    splitSegment: 'discovery',
+    dataTier: 'ohlcv_only',
+    candles: candles.map((c) => ({ ...c, takerBuyQuoteVolume: null })),
+    feature: 'takerImbalance',
+    operator: 'gte',
+    threshold: 0.1,
+  });
+  assert.equal(blocked.decision, 'BLOCKED');
+  assert.ok(blocked.failureReasons.includes('missing_orderflow_fields'));
+
+  for (const feat of ['pathEfficiency', 'clv', 'shockBodyAtr'] as const) {
+    const res = runR7ANoTradeFilter({
+      strategyId: 'fake_breakout_v1',
+      datasetId: 'syn_ds',
+      symbol: 'BTCUSDT',
+      exchange: 'simulator',
+      marketType: 'futures',
+      timeframe: '15m',
+      splitSegment: 'discovery',
+      dataTier: 'synthetic_test',
+      candles,
+      feature: feat,
+      operator: 'lte',
+      threshold: 0.5,
+    });
+    assert.equal(res.initialTradesCount, res.keptTradesCount + res.removedTradesCount);
+  }
+
+  const r7bCustom = runR7BExitDiagnostic({
+    strategyId: 'trend_staged_v1',
+    datasetId: 'syn_ds',
+    symbol: 'BTCUSDT',
+    exchange: 'simulator',
+    marketType: 'futures',
+    timeframe: '15m',
+    splitSegment: 'discovery',
+    dataTier: 'synthetic_test',
+    candles,
+    customExits: [
+      { id: 'c1', label: 'تست زمانی ۱۸', kind: 'time_stop', maxHoldBars: 18 },
+      { id: 'c2', label: 'ATR 2.2/1.1', kind: 'atr_brackets', tpAtrMult: 2.2, slAtrMult: 1.1 },
+    ],
+  });
+  assert.equal(r7bCustom.banner, 'ارزیابی تشخیصی خلاف‌واقع خروج — نه بک‌تست کامل');
+  assert.equal(r7bCustom.variants.length, 6);
+  assert.ok(r7bCustom.variants.some((v) => v.label === 'تست زمانی ۱۸'));
+  assert.ok(r7bCustom.variants.some((v) => v.label === 'ATR 2.2/1.1'));
+});
+

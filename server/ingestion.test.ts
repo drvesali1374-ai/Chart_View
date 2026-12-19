@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import type { Candle, ExchangeId } from '../src/types/market';
 import {
   getExchangeAdapter,
+  parseOptionalNum,
   setForceOfflineForTests,
   type ExchangeAdapter,
 } from './exchanges';
@@ -493,5 +494,19 @@ test('inspectIngestionPlan suggests compatible smaller local TF and offline netw
   assert.ok(failedJob.lastError?.includes('اینترنت'));
   assert.equal(loadCandles(dataset.id).length, 1, 'Offline failure must never delete existing candles');
 });
+
+test('parseOptionalNum preserves genuine 0 and emits explicit null for empty/missing/invalid fields', () => {
+  assert.equal(parseOptionalNum('0'), 0);
+  assert.equal(parseOptionalNum(0), 0);
+  assert.equal(parseOptionalNum('12.5'), 12.5);
+  assert.equal(parseOptionalNum(''), null);
+  assert.equal(parseOptionalNum('   '), null);
+  assert.equal(parseOptionalNum(null), null);
+  assert.equal(parseOptionalNum(undefined), null);
+  assert.equal(parseOptionalNum('abc'), null);
+  assert.equal(parseOptionalNum(Number.NaN), null);
+  assert.equal(parseOptionalNum(Number.POSITIVE_INFINITY), null);
+});
+
 
 

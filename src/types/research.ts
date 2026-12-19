@@ -13,7 +13,9 @@ export type ResearchFamilyId =
   | 'R4_post_shock'
   | 'R7A_notrade_filter'
   | 'R7B_exit_diagnostic'
-  | 'null_market';
+  | 'null_market'
+  | 'interaction_discovery'
+  | 'cross_dataset_validation';
 
 export type ResearchEventFamilyId =
   | 'R1_taker_flow'
@@ -36,7 +38,18 @@ export type ResearchFailureReason =
   | 'synthetic_data_only'
   | 'lookahead_guard_blocked'
   | 'holdout_already_consumed'
-  | 'small_validation_effect';
+  | 'small_validation_effect'
+  | 'high_fdr_multiple_testing'
+  | 'mixed_cross_dataset_sign';
+
+export interface ResearchNarrative {
+  headlineFa: string;
+  confidenceLevel: 'high' | 'medium' | 'low' | 'none';
+  confidenceLabelFa: string;
+  strengths: string[];
+  weaknesses: string[];
+  recommendationFa: string;
+}
 
 export type DirectionExpectation = 'continuation' | 'mean_reversion' | 'volatility_expansion' | 'diagnostic';
 
@@ -154,6 +167,10 @@ export interface HorizonMetrics {
   diffVsControlPct: number;
   absDiffVsControlPct: number;
   simpleSePct: number | null;
+  /** Approximate two-sided p-value from |diff| / Simple SE (not Block Bootstrap!) */
+  simplePValueApprox?: number | null;
+  /** Benjamini-Hochberg FDR-adjusted q-value across horizon groups in the same run */
+  bhFdrQValue?: number | null;
   rankIc: number | null;
   mfeMedianPct: number;
   mfeP25Pct: number;
@@ -205,6 +222,9 @@ export interface EventStudyResult {
   warnings: string[];
   methodologyNote: string;
   diagnostics: Record<string, number | string | null>;
+  narrative?: ResearchNarrative;
+  bhFdrApplied?: boolean;
+  testsCountInRun?: number;
 }
 
 export interface NullMarketSeedSummary {
@@ -250,7 +270,14 @@ export interface FundingScenarioEntry {
   netReturnPctAfterFunding: number;
 }
 
-export type R7AFilterFeature = 'volTermRatio' | 'atrPercentile' | 'activityRatio';
+export type R7AFilterFeature =
+  | 'volTermRatio'
+  | 'atrPercentile'
+  | 'activityRatio'
+  | 'takerImbalance'
+  | 'pathEfficiency'
+  | 'clv'
+  | 'shockBodyAtr';
 
 export interface R7AResult {
   familyId: 'R7A_notrade_filter';
@@ -279,6 +306,16 @@ export interface R7AResult {
   warnings: string[];
   decision: ResearchDecisionLabel;
   failureReasons: ResearchFailureReason[];
+  validationComparison?: R7AResult | null;
+}
+
+export interface R7BCustomExitSpec {
+  id: string;
+  label: string;
+  kind: 'time_stop' | 'atr_brackets';
+  maxHoldBars?: number;
+  tpAtrMult?: number;
+  slAtrMult?: number;
 }
 
 export interface R7BVariantResult {
@@ -312,11 +349,144 @@ export interface R7BResult {
   failureReasons: ResearchFailureReason[];
 }
 
+export type InteractionFeatureId =
+  | 'volTermRatio'
+  | 'atrPercentile'
+  | 'activityRatio'
+  | 'pathEfficiency'
+  | 'clv'
+  | 'absBodyAtr'
+  | 'takerImbalance'
+  | 'utcSession';
+
+export interface InteractionBinMeta {
+  index: number;
+  label: string;
+  lowBound: number | null;
+  highBound: number | null;
+}
+
+export interface InteractionCellResult {
+  rowBin: number;
+  colBin: number;
+  rowLabel: string;
+  colLabel: string;
+  nEvents: number;
+  nEff: number;
+  meanReturnPct: number;
+  diffVsControlPct: number;
+  simpleSePct: number | null;
+  simplePValueApprox: number | null;
+  bhFdrQValue: number | null;
+  valNEvents: number | null;
+  valNEff: number | null;
+  valDiffVsControlPct: number | null;
+  signConsistentOos: boolean | null;
+  isCandidate: boolean;
+  candidateDirection: 'long' | 'short' | null;
+}
+
+export interface InteractionExplorerResult {
+  familyId: 'interaction_discovery';
+  banner: string;
+  featureA: InteractionFeatureId;
+  featureALabel: string;
+  featureB: InteractionFeatureId;
+  featureBLabel: string;
+  timeframe: TimeframeId;
+  horizonBars: number;
+  horizonLabel: string;
+  dataTier: DatasetDataTier;
+  directionMode: 'signed_long' | 'magnitude';
+  binsA: InteractionBinMeta[];
+  binsB: InteractionBinMeta[];
+  cells: InteractionCellResult[];
+  totalTrialsCount: number;
+  discoveryBarsEvaluated: number;
+  validationBarsEvaluated: number;
+  blockedReason: string | null;
+  candidatesCount: number;
+  warnings: string[];
+  decision: ResearchDecisionLabel;
+  failureReasons: ResearchFailureReason[];
+  narrative: ResearchNarrative;
+}
+
+export interface CrossDatasetEntry {
+  datasetId: string;
+  symbol: string;
+  exchange: ExchangeId;
+  marketType: MarketType;
+  timeframe: TimeframeId;
+  splitSegment: 'discovery' | 'validation';
+  dataTier: DatasetDataTier;
+  decision: ResearchDecisionLabel;
+  groupId: string;
+  groupLabel: string;
+  directionBias: 'long' | 'short' | 'magnitude';
+  primaryHorizonBars: number;
+  nEvents: number;
+  nEff: number;
+  diffVsControlPct: number;
+  netAfter1xCostPct: number;
+  blockStabilityPct: number;
+  note: string | null;
+}
+
+export interface CrossDatasetResult {
+  familyId: 'cross_dataset_validation';
+  sourceFamilyId: ResearchEventFamilyId;
+  familyLabel: string;
+  targetGroupId: string;
+  targetGroupLabel: string;
+  splitSegment: 'discovery' | 'validation';
+  entries: CrossDatasetEntry[];
+  evaluatedCount: number;
+  positiveCount: number;
+  negativeCount: number;
+  passedCount: number;
+  blockedCount: number;
+  signAgreementPct: number;
+  meanDiffVsControlPct: number;
+  totalNEff: number;
+  decision: ResearchDecisionLabel;
+  failureReasons: ResearchFailureReason[];
+  warnings: string[];
+  narrative: ResearchNarrative;
+}
+
+export interface ResearchRunConfig {
+  costAssumption?: CostAssumption;
+  options?: ExecuteResearchRunRequest['options'];
+  includeSensitivity?: boolean;
+  feature?: R7AFilterFeature;
+  operator?: 'lte' | 'gte';
+  threshold?: number;
+  strategyId?: 'trend_staged_v1' | 'fake_breakout_v1';
+  customExits?: R7BCustomExitSpec[];
+  featureA?: InteractionFeatureId;
+  featureB?: InteractionFeatureId;
+  horizonBars?: number;
+  datasetIds?: string[];
+}
+
+export interface ResearchLedgerStats {
+  totalRuns: number;
+  exploratoryTrialsCount: number;
+  holdoutRunsCount: number;
+  runsByFamily: Record<string, number>;
+  runsByDecision: Record<ResearchDecisionLabel, number>;
+  hypothesesByStatus: Record<HypothesisStatus, number>;
+  multipleTestingWarning: string | null;
+}
+
 export type ResearchRunPayload =
   | EventStudyResult
   | NullMarketReport
   | R7AResult
-  | R7BResult;
+  | R7BResult
+  | InteractionExplorerResult
+  | CrossDatasetResult;
 
 export interface ResearchRunSummary {
   headline: string;
@@ -325,6 +495,8 @@ export interface ResearchRunSummary {
   nEvents: number;
   nEff: number;
   familyLabel: string;
+  /** Optional persisted configuration so Final Holdout can replay exact parameters */
+  runConfig?: ResearchRunConfig;
 }
 
 export interface ResearchRunRecord {
@@ -339,6 +511,7 @@ export interface ResearchRunRecord {
   decisionLabel: ResearchDecisionLabel;
   failureReasons: ResearchFailureReason[];
   summary: ResearchRunSummary;
+  config?: ResearchRunConfig;
   payload: ResearchRunPayload;
   createdAt: number;
 }
