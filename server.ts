@@ -11,6 +11,8 @@ import {
 import { findCandleIndexAtOrBefore } from './src/core/coordinates';
 import { EXCHANGE_ADAPTERS, probeInternetConnectivity } from './server/exchanges';
 import { registerResearchRoutes } from './server/researchRoutes';
+import { registerDiscoveryRoutes } from './server/discoveryRoutes';
+import { recoverOrphanedDiscoverySessions } from './server/discoveryStore';
 import {
   cancelIngestionJob,
   initializeIngestionStore,
@@ -105,6 +107,7 @@ function getAggregatedSeriesCached(
 
 async function startServer() {
   await initializeIngestionStore();
+  recoverOrphanedDiscoverySessions();
 
   const isOfflineApp = process.env.CHART_VIEW_OFFLINE === '1';
   const bindHost = process.env.CHART_VIEW_HOST?.trim() || (isOfflineApp ? '127.0.0.1' : '0.0.0.0');
@@ -813,6 +816,7 @@ async function startServer() {
   });
 
   registerResearchRoutes(app);
+  registerDiscoveryRoutes(app);
 
   app.use('/api', (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     handleRouteError(res, err, 'خطای داخلی سرور', 500);

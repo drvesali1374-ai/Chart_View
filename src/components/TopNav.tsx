@@ -1,6 +1,6 @@
-import { Activity, CandlestickChart, Database, FlaskConical } from 'lucide-react';
+import { Activity, CandlestickChart, Database, FlaskConical, Sparkles } from 'lucide-react';
 
-export type ActiveSection = 'data' | 'chart' | 'strategy' | 'research';
+export type ActiveSection = 'data' | 'chart' | 'strategy' | 'research' | 'discovery';
 
 interface TopNavProps {
   activeSection: ActiveSection;
@@ -15,11 +15,13 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
       : activeSection === 'chart'
         ? 'استراتژی'
         : activeSection === 'strategy'
-          ? 'آزمایشگاه'
-          : 'داده جدید';
+          ? 'کشف استراتژی'
+          : activeSection === 'research'
+            ? 'کشف استراتژی'
+            : 'داده جدید';
 
   return (
-    <header className="h-14 shrink-0 border-b border-slate-800/90 bg-[#0e1420] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-8 overflow-hidden">
+    <header className="min-h-14 shrink-0 border-b border-slate-800/90 bg-[#0e1420] px-3 sm:px-6 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-1 sm:gap-6 py-2 sm:py-0">
       {/* Zone 1: Brand wordmark */}
       <div className="flex items-center shrink-0">
         <span className="text-sm sm:text-lg font-bold tracking-tight text-slate-50 whitespace-nowrap shrink-0">
@@ -28,7 +30,10 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
       </div>
 
       {/* Zone 2: Concise single-line navigation links */}
-      <nav aria-label="بخش‌های اصلی" className="flex items-center gap-3 sm:gap-6 min-w-0">
+      <nav
+        aria-label="بخش‌های اصلی"
+        className="order-3 sm:order-2 w-full sm:w-auto flex items-center gap-3 sm:gap-5 min-w-0 overflow-x-auto pb-1 sm:pb-0"
+      >
         <button
           type="button"
           onClick={() => onSelectSection('data')}
@@ -96,10 +101,27 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
             <span className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-sky-400" />
           )}
         </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectSection('discovery')}
+          className={`relative flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            activeSection === 'discovery'
+              ? 'text-violet-400'
+              : 'text-slate-400 hover:text-slate-100'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="sm:hidden">کشف</span>
+          <span className="hidden sm:inline">کشف استراتژی</span>
+          {activeSection === 'discovery' && (
+            <span className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-violet-400" />
+          )}
+        </button>
       </nav>
 
       {/* Zone 3: Single primary action */}
-      <div className="flex items-center shrink-0">
+      <div className="order-2 sm:order-3 flex items-center shrink-0">
         <button
           type="button"
           onClick={onPrimaryAction}

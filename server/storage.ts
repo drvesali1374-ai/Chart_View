@@ -20,6 +20,12 @@ import type {
   ResearchRunRecord,
   ResearchSplit,
 } from '../src/types/research';
+import type {
+  DiscoveryEvent,
+  DiscoverySession,
+  PromotedStrategy,
+  StrategyCandidate,
+} from '../src/types/discovery';
 import {
   computeQualitySummary,
   detectDataGaps,
@@ -1207,6 +1213,10 @@ export interface FullBackupPackage {
   holdoutAccessLogs?: HoldoutAccessLog[];
   researchHypotheses?: ResearchHypothesis[];
   researchRuns?: ResearchRunRecord[];
+  discoverySessions?: DiscoverySession[];
+  strategyCandidates?: StrategyCandidate[];
+  discoveryEvents?: DiscoveryEvent[];
+  promotedStrategies?: PromotedStrategy[];
 }
 
 export interface LocalBackupFileEntry {
@@ -1518,9 +1528,83 @@ export function exportFullBackup(): FullBackupPackage {
     };
   });
 
+  const discSessionRows = db.prepare('SELECT * FROM discovery_sessions ORDER BY created_at DESC').all() as Array<Record<string, unknown>>;
+  const discoverySessions: DiscoverySession[] = discSessionRows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    status: String(r.status) as DiscoverySession['status'],
+    mode: String(r.mode) as DiscoverySession['mode'],
+    datasetId: String(r.dataset_id),
+    crossDatasetIds: parseJsonColumn<string[]>(String(r.cross_dataset_ids_json), `discovery_sessions(${r.id}).cross_dataset_ids`),
+    timeframe: String(r.timeframe) as DiscoverySession['timeframe'],
+    config: parseJsonColumn<DiscoverySession['config']>(String(r.config_json), `discovery_sessions(${r.id}).config`),
+    progress: parseJsonColumn<DiscoverySession['progress']>(String(r.progress_json), `discovery_sessions(${r.id}).progress`),
+    lastError: r.last_error === null || r.last_error === undefined ? null : String(r.last_error),
+    startedAt: r.started_at === null || r.started_at === undefined ? null : Number(r.started_at),
+    updatedAt: Number(r.updated_at),
+    finishedAt: r.finished_at === null || r.finished_at === undefined ? null : Number(r.finished_at),
+    createdAt: Number(r.created_at),
+  }));
+
+  const candRows = db.prepare('SELECT * FROM strategy_candidates ORDER BY created_at DESC').all() as Array<Record<string, unknown>>;
+  const strategyCandidates: StrategyCandidate[] = candRows.map((r) => ({
+    id: String(r.id),
+    sessionId: r.session_id ? String(r.session_id) : null,
+    parentId: r.parent_id ? String(r.parent_id) : null,
+    secondaryParentId: r.secondary_parent_id ? String(r.secondary_parent_id) : null,
+    rootArchetype: String(r.root_archetype) as StrategyCandidate['rootArchetype'],
+    generation: Number(r.generation),
+    name: String(r.name),
+    hypothesis: String(r.hypothesis),
+    rationale: String(r.rationale),
+    diffSummary: String(r.diff_summary),
+    origin: String(r.origin) as StrategyCandidate['origin'],
+    spec: parseJsonColumn<StrategyCandidate['spec']>(String(r.spec_json), `strategy_candidates(${r.id}).spec`),
+    datasetId: String(r.dataset_id),
+    timeframe: String(r.timeframe) as StrategyCandidate['timeframe'],
+    dataTier: String(r.data_tier) as StrategyCandidate['dataTier'],
+    status: String(r.status) as StrategyCandidate['status'],
+    statusReasons: parseJsonColumn<string[]>(String(r.status_reasons_json), `strategy_candidates(${r.id}).status_reasons`),
+    discoveryMetrics: r.discovery_metrics_json ? parseJsonColumn<StrategyCandidate['discoveryMetrics']>(String(r.discovery_metrics_json), `strategy_candidates(${r.id}).discovery_metrics`) : null,
+    validationMetrics: r.validation_metrics_json ? parseJsonColumn<StrategyCandidate['validationMetrics']>(String(r.validation_metrics_json), `strategy_candidates(${r.id}).validation_metrics`) : null,
+    holdoutMetrics: r.holdout_metrics_json ? parseJsonColumn<StrategyCandidate['holdoutMetrics']>(String(r.holdout_metrics_json), `strategy_candidates(${r.id}).holdout_metrics`) : null,
+    crossDatasetResults: parseJsonColumn<StrategyCandidate['crossDatasetResults']>(String(r.cross_dataset_json), `strategy_candidates(${r.id}).cross_dataset`),
+    diagnosis: r.diagnosis_json ? parseJsonColumn<StrategyCandidate['diagnosis']>(String(r.diagnosis_json), `strategy_candidates(${r.id}).diagnosis`) : null,
+    score: Number(r.score),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  }));
+
+  const eventRows = db.prepare('SELECT * FROM discovery_events ORDER BY created_at DESC LIMIT 2000').all() as Array<Record<string, unknown>>;
+  const discoveryEvents: DiscoveryEvent[] = eventRows.map((r) => ({
+    id: String(r.id),
+    sessionId: String(r.session_id),
+    level: String(r.level) as DiscoveryEvent['level'],
+    phase: String(r.phase) as DiscoveryEvent['phase'],
+    message: String(r.message),
+    candidateId: r.candidate_id ? String(r.candidate_id) : null,
+    createdAt: Number(r.created_at),
+  }));
+
+  const promoRows = db.prepare('SELECT * FROM promoted_strategies ORDER BY promoted_at DESC').all() as Array<Record<string, unknown>>;
+  const promotedStrategies: PromotedStrategy[] = promoRows.map((r) => ({
+    id: String(r.id),
+    candidateId: String(r.candidate_id),
+    name: String(r.name),
+    description: String(r.description),
+    archetype: String(r.archetype) as PromotedStrategy['archetype'],
+    spec: parseJsonColumn<PromotedStrategy['spec']>(String(r.spec_json), `promoted_strategies(${r.id}).spec`),
+    sourceDatasetId: String(r.source_dataset_id),
+    sourceTimeframe: String(r.source_timeframe) as PromotedStrategy['sourceTimeframe'],
+    sourceDataTier: String(r.source_data_tier) as PromotedStrategy['sourceDataTier'],
+    validationSnapshot: r.validation_snapshot_json ? parseJsonColumn<PromotedStrategy['validationSnapshot']>(String(r.validation_snapshot_json), `promoted_strategies(${r.id}).validation_snapshot`) : null,
+    promotedAt: Number(r.promoted_at),
+    status: String(r.status) as PromotedStrategy['status'],
+  }));
+
   return {
     format: 'chart-view-backup-v1',
-    schemaVersion: 2,
+    schemaVersion: 3,
     exportedAt: Date.now(),
     dbEpoch: getDbEpoch(),
     datasets,
@@ -1534,6 +1618,10 @@ export function exportFullBackup(): FullBackupPackage {
     holdoutAccessLogs,
     researchHypotheses,
     researchRuns,
+    discoverySessions,
+    strategyCandidates,
+    discoveryEvents,
+    promotedStrategies,
   };
 }
 
@@ -1646,6 +1734,10 @@ export function importFullBackup(
       db.prepare('DELETE FROM workspace_state').run();
       db.prepare('DELETE FROM research_hypotheses').run();
       db.prepare('DELETE FROM research_runs').run();
+      db.prepare('DELETE FROM discovery_events').run();
+      db.prepare('DELETE FROM strategy_candidates').run();
+      db.prepare('DELETE FROM discovery_sessions').run();
+      db.prepare('DELETE FROM promoted_strategies').run();
       // Preserve holdout_access_logs monotonically — NEVER erase audit logs on restore!
     });
     candlesCache.clear();
@@ -1863,6 +1955,115 @@ export function importFullBackup(
           r.createdAt ?? Date.now()
         );
         restoredResearchRuns++;
+      }
+    }
+
+    if (Array.isArray(bkp.discoverySessions)) {
+      const stmt = db.prepare(
+        `INSERT OR REPLACE INTO discovery_sessions (
+          id, name, status, mode, dataset_id, cross_dataset_ids_json, timeframe,
+          config_json, progress_json, last_error, started_at, updated_at, finished_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const s of bkp.discoverySessions) {
+        if (!s || !s.id) continue;
+        stmt.run(
+          s.id,
+          s.name,
+          s.status === 'running' ? 'paused' : s.status,
+          s.mode,
+          s.datasetId,
+          JSON.stringify(s.crossDatasetIds ?? []),
+          s.timeframe,
+          JSON.stringify(s.config ?? {}),
+          JSON.stringify(s.progress ?? {}),
+          s.lastError ?? null,
+          s.startedAt ?? null,
+          s.updatedAt ?? Date.now(),
+          s.finishedAt ?? null,
+          s.createdAt ?? Date.now()
+        );
+      }
+    }
+
+    if (Array.isArray(bkp.strategyCandidates)) {
+      const stmt = db.prepare(
+        `INSERT OR REPLACE INTO strategy_candidates (
+          id, session_id, parent_id, secondary_parent_id, root_archetype, generation,
+          name, hypothesis, rationale, diff_summary, origin, spec_json,
+          dataset_id, timeframe, data_tier, status, status_reasons_json,
+          discovery_metrics_json, validation_metrics_json, holdout_metrics_json,
+          cross_dataset_json, diagnosis_json, score, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const c of bkp.strategyCandidates) {
+        if (!c || !c.id || !c.spec) continue;
+        stmt.run(
+          c.id,
+          c.sessionId ?? null,
+          c.parentId ?? null,
+          c.secondaryParentId ?? null,
+          c.rootArchetype,
+          c.generation ?? 1,
+          c.name,
+          c.hypothesis ?? '',
+          c.rationale ?? '',
+          c.diffSummary ?? '',
+          c.origin ?? 'manual',
+          JSON.stringify(c.spec),
+          c.datasetId,
+          c.timeframe,
+          c.dataTier,
+          c.status,
+          JSON.stringify(c.statusReasons ?? []),
+          c.discoveryMetrics ? JSON.stringify(c.discoveryMetrics) : null,
+          c.validationMetrics ? JSON.stringify(c.validationMetrics) : null,
+          c.holdoutMetrics ? JSON.stringify(c.holdoutMetrics) : null,
+          JSON.stringify(c.crossDatasetResults ?? []),
+          c.diagnosis ? JSON.stringify(c.diagnosis) : null,
+          Number.isFinite(c.score) ? c.score : -100,
+          c.createdAt ?? Date.now(),
+          c.updatedAt ?? Date.now()
+        );
+      }
+    }
+
+    if (Array.isArray(bkp.discoveryEvents)) {
+      const stmt = db.prepare(
+        `INSERT OR IGNORE INTO discovery_events (
+          id, session_id, level, phase, message, candidate_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const e of bkp.discoveryEvents) {
+        if (!e || !e.id || !e.sessionId) continue;
+        stmt.run(e.id, e.sessionId, e.level, e.phase, e.message, e.candidateId ?? null, e.createdAt ?? Date.now());
+      }
+    }
+
+    if (Array.isArray(bkp.promotedStrategies)) {
+      const stmt = db.prepare(
+        `INSERT OR REPLACE INTO promoted_strategies (
+          id, candidate_id, name, description, archetype, spec_json,
+          source_dataset_id, source_timeframe, source_data_tier,
+          validation_snapshot_json, promoted_at, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const p of bkp.promotedStrategies) {
+        if (!p || !p.id || !p.spec) continue;
+        stmt.run(
+          p.id,
+          p.candidateId,
+          p.name,
+          p.description ?? '',
+          p.archetype,
+          JSON.stringify(p.spec),
+          p.sourceDatasetId,
+          p.sourceTimeframe,
+          p.sourceDataTier,
+          p.validationSnapshot ? JSON.stringify(p.validationSnapshot) : null,
+          p.promotedAt ?? Date.now(),
+          p.status ?? 'active'
+        );
       }
     }
   });

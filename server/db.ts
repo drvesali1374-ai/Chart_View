@@ -27,7 +27,7 @@ export class StorageError extends Error {
   }
 }
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 let overrideDataDir: string | null = null;
 let overrideBackupsDir: string | null = null;
@@ -399,6 +399,92 @@ function applySchemaMigrations(db: DatabaseSync): void {
 
         CREATE INDEX IF NOT EXISTS idx_research_runs_created ON research_runs(created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_research_runs_hypothesis ON research_runs(hypothesis_id, created_at DESC);
+      `);
+
+      setMetaRaw(db, 'schema_version', '2');
+      db.exec('PRAGMA user_version = 2');
+    }
+
+    if (currentVersion < 3) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS discovery_sessions (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          mode TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          cross_dataset_ids_json TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          config_json TEXT NOT NULL,
+          progress_json TEXT NOT NULL,
+          last_error TEXT,
+          started_at INTEGER,
+          updated_at INTEGER NOT NULL,
+          finished_at INTEGER,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_discovery_sessions_created ON discovery_sessions(created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS strategy_candidates (
+          id TEXT PRIMARY KEY,
+          session_id TEXT,
+          parent_id TEXT,
+          secondary_parent_id TEXT,
+          root_archetype TEXT NOT NULL,
+          generation INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          hypothesis TEXT NOT NULL,
+          rationale TEXT NOT NULL,
+          diff_summary TEXT NOT NULL,
+          origin TEXT NOT NULL,
+          spec_json TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          data_tier TEXT NOT NULL,
+          status TEXT NOT NULL,
+          status_reasons_json TEXT NOT NULL,
+          discovery_metrics_json TEXT,
+          validation_metrics_json TEXT,
+          holdout_metrics_json TEXT,
+          cross_dataset_json TEXT NOT NULL,
+          diagnosis_json TEXT,
+          score REAL NOT NULL DEFAULT -100,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_strategy_candidates_session ON strategy_candidates(session_id, generation ASC, score DESC);
+        CREATE INDEX IF NOT EXISTS idx_strategy_candidates_status ON strategy_candidates(status, score DESC);
+
+        CREATE TABLE IF NOT EXISTS discovery_events (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          level TEXT NOT NULL,
+          phase TEXT NOT NULL,
+          message TEXT NOT NULL,
+          candidate_id TEXT,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_discovery_events_session ON discovery_events(session_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS promoted_strategies (
+          id TEXT PRIMARY KEY,
+          candidate_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL,
+          archetype TEXT NOT NULL,
+          spec_json TEXT NOT NULL,
+          source_dataset_id TEXT NOT NULL,
+          source_timeframe TEXT NOT NULL,
+          source_data_tier TEXT NOT NULL,
+          validation_snapshot_json TEXT,
+          promoted_at INTEGER NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active'
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_promoted_strategies_promoted ON promoted_strategies(promoted_at DESC);
       `);
 
       setMetaRaw(db, 'schema_version', String(CURRENT_SCHEMA_VERSION));

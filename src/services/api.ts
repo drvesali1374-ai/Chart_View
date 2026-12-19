@@ -34,6 +34,17 @@ import type {
   ResearchRunRecord,
   ResearchSplit,
 } from '../types/research';
+import type {
+  CandidateMetrics,
+  CandidateStatus,
+  DiscoveryAiStatus,
+  DiscoveryEvent,
+  DiscoverySession,
+  DiscoverySessionConfig,
+  PromotedStrategy,
+  StrategyCandidate,
+} from '../types/discovery';
+import type { StrategyOverlayDataset } from '../types/market';
 
 export interface ExchangeInfo {
   id: ExchangeId;
@@ -637,6 +648,177 @@ export async function runR7DiagnosticRemote(payload: {
   });
   return handleJson(res);
 }
+
+// ============================================================
+// Autonomous Strategy Discovery & Evolution Engine API Client
+// ============================================================
+
+export async function fetchDiscoveryAiStatus(): Promise<DiscoveryAiStatus> {
+  const res = await fetch('/api/discovery/ai-status');
+  const data = await handleJson<{ status: DiscoveryAiStatus }>(res);
+  return data.status;
+}
+
+export async function fetchDiscoverySessions(): Promise<DiscoverySession[]> {
+  const res = await fetch('/api/discovery/sessions');
+  const data = await handleJson<{ sessions: DiscoverySession[] }>(res);
+  return data.sessions;
+}
+
+export async function fetchDiscoverySessionDetail(id: string): Promise<{
+  session: DiscoverySession;
+  events: DiscoveryEvent[];
+  candidates: StrategyCandidate[];
+}> {
+  const res = await fetch(`/api/discovery/sessions/${encodeURIComponent(id)}`);
+  return handleJson(res);
+}
+
+export async function createDiscoverySessionRemote(
+  payload: Partial<DiscoverySessionConfig> & { name?: string; datasetId: string }
+): Promise<DiscoverySession> {
+  const res = await fetch('/api/discovery/sessions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await handleJson<{ session: DiscoverySession }>(res);
+  return data.session;
+}
+
+export async function controlDiscoverySessionRemote(
+  id: string,
+  action: 'start' | 'pause' | 'resume' | 'stop'
+): Promise<DiscoverySession> {
+  const res = await fetch(`/api/discovery/sessions/${encodeURIComponent(id)}/${action}`, {
+    method: 'POST',
+  });
+  const data = await handleJson<{ session: DiscoverySession }>(res);
+  return data.session;
+}
+
+export async function deleteDiscoverySessionRemote(id: string): Promise<void> {
+  const res = await fetch(`/api/discovery/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await handleJson(res);
+}
+
+export async function fetchDiscoveryCandidates(params?: {
+  sessionId?: string;
+  status?: CandidateStatus;
+  limit?: number;
+}): Promise<StrategyCandidate[]> {
+  const qs = new URLSearchParams();
+  if (params?.sessionId) qs.set('sessionId', params.sessionId);
+  if (params?.status) qs.set('status', params.status);
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await fetch(`/api/discovery/candidates${suffix}`);
+  const data = await handleJson<{ candidates: StrategyCandidate[] }>(res);
+  return data.candidates;
+}
+
+export async function fetchDiscoveryCandidateDetail(id: string): Promise<{
+  candidate: StrategyCandidate;
+  explanationFa: {
+    regimeLabel: string;
+    noTradeText: string;
+    longEntryText: string;
+    shortEntryText: string;
+    longExitText: string;
+    shortExitText: string;
+    sizingText: string;
+  };
+}> {
+  const res = await fetch(`/api/discovery/candidates/${encodeURIComponent(id)}`);
+  return handleJson(res);
+}
+
+export async function evaluateDiscoveryCandidateRemote(
+  id: string,
+  crossDatasetIds?: string[]
+): Promise<StrategyCandidate> {
+  const res = await fetch(`/api/discovery/candidates/${encodeURIComponent(id)}/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ crossDatasetIds }),
+  });
+  const data = await handleJson<{ candidate: StrategyCandidate }>(res);
+  return data.candidate;
+}
+
+export async function evaluateCandidateHoldoutRemote(id: string): Promise<StrategyCandidate> {
+  const res = await fetch(`/api/discovery/candidates/${encodeURIComponent(id)}/holdout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirmConsume: true }),
+  });
+  const data = await handleJson<{ candidate: StrategyCandidate }>(res);
+  return data.candidate;
+}
+
+export async function fetchCandidateOverlayRemote(
+  id: string,
+  segment: 'discovery' | 'validation' = 'discovery'
+): Promise<{
+  datasetId: string;
+  timeframe: TimeframeId;
+  overlay: StrategyOverlayDataset;
+}> {
+  const res = await fetch(`/api/discovery/candidates/${encodeURIComponent(id)}/overlay`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ segment }),
+  });
+  return handleJson(res);
+}
+
+export async function promoteCandidateRemote(
+  id: string,
+  payload: { name?: string; allowOverride?: boolean }
+): Promise<PromotedStrategy> {
+  const res = await fetch(`/api/discovery/candidates/${encodeURIComponent(id)}/promote`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await handleJson<{ promoted: PromotedStrategy }>(res);
+  return data.promoted;
+}
+
+export async function deleteDiscoveryCandidateRemote(id: string): Promise<void> {
+  const res = await fetch(`/api/discovery/candidates/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await handleJson(res);
+}
+
+export async function fetchPromotedStrategiesRemote(): Promise<PromotedStrategy[]> {
+  const res = await fetch('/api/discovery/promoted');
+  const data = await handleJson<{ strategies: PromotedStrategy[] }>(res);
+  return data.strategies;
+}
+
+export async function runPromotedStrategyRemote(
+  id: string,
+  datasetId?: string,
+  timeframe?: TimeframeId
+): Promise<{
+  promoted: PromotedStrategy;
+  discoveryMetrics: CandidateMetrics;
+  validationMetrics: CandidateMetrics;
+  overlay: StrategyOverlayDataset;
+}> {
+  const res = await fetch(`/api/discovery/promoted/${encodeURIComponent(id)}/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ datasetId, timeframe }),
+  });
+  return handleJson(res);
+}
+
+export async function deletePromotedStrategyRemote(id: string): Promise<void> {
+  const res = await fetch(`/api/discovery/promoted/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await handleJson(res);
+}
+
 
 
 

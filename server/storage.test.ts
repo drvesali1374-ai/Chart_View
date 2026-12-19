@@ -798,7 +798,7 @@ test('Full backup export/import preserves NULL, Research Lab tables, run config,
 
   // Export backup BEFORE consuming Holdout
   const preConsumeBackup = exportFullBackup();
-  assert.equal(preConsumeBackup.schemaVersion, 2);
+  assert.equal(preConsumeBackup.schemaVersion, 3);
   assert.equal(preConsumeBackup.researchSplits?.length, 1);
   assert.equal(preConsumeBackup.researchHypotheses?.length, 1);
   assert.equal(preConsumeBackup.researchRuns?.length, 1);

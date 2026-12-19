@@ -48,6 +48,7 @@ import { DataManagerView } from './components/DataManagerView';
 import { ChartWorkspace, type ChartFocusRequest } from './components/ChartWorkspace';
 import { StrategyWorkspace } from './components/StrategyWorkspace';
 import { ResearchLabView } from './components/research/ResearchLabView';
+import { DiscoveryView } from './components/discovery/DiscoveryView';
 
 const RESTORE_CANDLE_CHUNK_SIZE = 2000;
 
@@ -190,7 +191,8 @@ export default function App() {
           ws.activeSection === 'data' ||
           ws.activeSection === 'chart' ||
           ws.activeSection === 'strategy' ||
-          ws.activeSection === 'research'
+          ws.activeSection === 'research' ||
+          ws.activeSection === 'discovery'
         ) {
           setActiveSection(ws.activeSection);
         }
@@ -449,8 +451,10 @@ export default function App() {
               : activeSection === 'chart'
                 ? 'strategy'
                 : activeSection === 'strategy'
-                  ? 'research'
-                  : 'data'
+                  ? 'discovery'
+                  : activeSection === 'research'
+                    ? 'discovery'
+                    : 'data'
           )
         }
       />
@@ -543,6 +547,40 @@ export default function App() {
               selectedDatasetId={selectedDatasetId}
               onSelectDataset={handleSelectDataset}
               onRefreshDatasets={() => void refreshAll()}
+            />
+          )}
+          {activeSection === 'discovery' && (
+            <DiscoveryView
+              datasets={datasets}
+              selectedDatasetId={selectedDatasetId}
+              onOpenOverlayOnChart={(payload) => {
+                setActiveStrategyOverlay(payload);
+                handleSelectDataset(payload.datasetId);
+                const trades = payload.overlay.trades ?? [];
+                if (trades.length > 0) {
+                  const focusSlice = trades.slice(-Math.min(trades.length, 6));
+                  const minT = Math.min(...focusSlice.map((t) => t.entryTimeMs));
+                  const maxT = Math.max(
+                    ...focusSlice.map((t) => t.exitTimeMs ?? t.entryTimeMs)
+                  );
+                  setChartFocusRequest({
+                    datasetId: payload.datasetId,
+                    timeframe: payload.timeframe,
+                    startTimeMs: minT,
+                    endTimeMs: maxT,
+                    nonce: Date.now(),
+                  });
+                } else {
+                  setChartFocusRequest({
+                    datasetId: payload.datasetId,
+                    timeframe: payload.timeframe,
+                    startTimeMs: 0,
+                    endTimeMs: 0,
+                    nonce: Date.now(),
+                  });
+                }
+                handleSelectSection('chart');
+              }}
             />
           )}
         </>
