@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Pin,
   Play,
+  RotateCcw,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ interface StrategyConfigSidebarProps {
   params: Record<string, unknown>;
   onChangeParam: (key: string, value: unknown) => void;
   onResetParams: () => void;
+  onResetPromotedBaseline?: () => Promise<void> | void;
 
   account: BacktestAccountConfig;
   onChangeAccount: (next: BacktestAccountConfig) => void;
@@ -78,6 +80,7 @@ export function StrategyConfigSidebar({
   params,
   onChangeParam,
   onResetParams,
+  onResetPromotedBaseline,
   account,
   onChangeAccount,
   presets,
@@ -97,6 +100,7 @@ export function StrategyConfigSidebar({
   const [showAccountSection, setShowAccountSection] = useState(true);
   const [presetName, setPresetName] = useState('');
   const [savingPreset, setSavingPreset] = useState(false);
+  const [resettingPromoted, setResettingPromoted] = useState(false);
   const [presetActionError, setPresetActionError] = useState<string | null>(null);
 
   const strategyDef = strategies.find((s) => s.id === selectedStrategyId) ?? strategies[0];
@@ -106,7 +110,10 @@ export function StrategyConfigSidebar({
     group: StrategyParamGroup;
     title: string;
   }> = [
+    { group: 'setup_trigger', title: 'معماری Setup و Trigger' },
     { group: 'key_levels', title: 'منبع سطح مرجع و سطوح مهم قیمتی' },
+    { group: 'htf_levels', title: 'سطوح و فضای تایم‌فریم بالاتر (HTF)' },
+    { group: 'psychology', title: 'فیلترهای روان‌شناسی بازار و تله جمعیت' },
     { group: 'indicators', title: 'اندیکاتورها و بازه بررسی' },
     { group: 'breakout', title: 'منطق شکست معنادار و چرخه بازیابی' },
     { group: 'filters', title: 'فیلترهای تایید سیگنال (حجم / RSI / HTF)' },
@@ -118,12 +125,13 @@ export function StrategyConfigSidebar({
           ? 'مدیریت حد سود و حد ضرر (پوزیشن اول P1)'
           : 'مدیریت حد سود و حد ضرر',
     },
+    { group: 'exit_management', title: 'مدیریت خروج، BE، Partial TP و Trailing' },
     { group: 'stage_p2', title: 'پوزیشن دوم (P2 — پس از حد ضرر P1)' },
     { group: 'stage_p3', title: 'پوزیشن سوم (P3 — پس از حد ضرر P2)' },
     {
       group: 'sizing',
       title:
-        selectedStrategyId === 'fake_breakout_v1'
+        selectedStrategyId === 'fake_breakout_v1' || strategyDef?.isPromoted
           ? 'مدیریت حجم پوزیشن'
           : 'ضریب حجم پوزیشن‌ها (P1/P2/P3)',
     },
@@ -221,6 +229,22 @@ export function StrategyConfigSidebar({
           </select>
           {strategyDef?.description && (
             <p className="text-[11px] leading-relaxed text-slate-400">{strategyDef.description}</p>
+          )}
+          {strategyDef?.isPromoted && onResetPromotedBaseline && (
+            <button
+              type="button"
+              disabled={resettingPromoted}
+              onClick={() => {
+                setResettingPromoted(true);
+                void Promise.resolve(onResetPromotedBaseline()).finally(() =>
+                  setResettingPromoted(false)
+                );
+              }}
+              className="w-full mt-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-violet-500/35 bg-violet-500/10 hover:bg-violet-500/20 px-2.5 py-1.5 text-[11px] font-medium text-violet-200 cursor-pointer disabled:opacity-50 transition-colors"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${resettingPromoted ? 'animate-spin' : ''}`} />
+              <span>بازگشت به نسخه تأییدشده پایه</span>
+            </button>
           )}
         </section>
 

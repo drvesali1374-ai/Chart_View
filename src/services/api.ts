@@ -8,6 +8,7 @@ import type {
   TimeframeId,
 } from '../types/market';
 import type {
+  GeneralOptimizationRun,
   PinnedStrategyRun,
   StrategyActiveConfig,
   StrategyPreset,
@@ -41,6 +42,7 @@ import type {
   DiscoveryEvent,
   DiscoverySession,
   DiscoverySessionConfig,
+  ParetoCandidateSummary,
   PromotedStrategy,
   StrategyCandidate,
 } from '../types/discovery';
@@ -67,6 +69,7 @@ export interface WorkspaceBootstrapPayload {
   strategyConfigs: Record<string, StrategyActiveConfig>;
   presets: StrategyPreset[];
   pinnedRuns: PinnedStrategyRun[];
+  optimizationRuns?: GeneralOptimizationRun[];
   drawingsByDataset: Record<string, DrawingObject[]>;
   warnings: string[];
 }
@@ -722,6 +725,8 @@ export async function fetchDiscoveryCandidateDetail(id: string): Promise<{
   explanationFa: {
     regimeLabel: string;
     noTradeText: string;
+    longSetupText?: string;
+    shortSetupText?: string;
     longEntryText: string;
     shortEntryText: string;
     longExitText: string;
@@ -818,6 +823,62 @@ export async function deletePromotedStrategyRemote(id: string): Promise<void> {
   const res = await fetch(`/api/discovery/promoted/${encodeURIComponent(id)}`, { method: 'DELETE' });
   await handleJson(res);
 }
+
+export async function optimizeCandidateTpSlRemote(
+  id: string,
+  saveBalancedVariant = true
+): Promise<{
+  candidate: StrategyCandidate;
+  paretoWinners: ParetoCandidateSummary[];
+  newCandidate: StrategyCandidate | null;
+}> {
+  const res = await fetch(`/api/discovery/candidates/${encodeURIComponent(id)}/optimize-tp-sl`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ saveBalancedVariant }),
+  });
+  return handleJson(res);
+}
+
+export async function fetchOptimizationRunsRemote(
+  strategyId?: string
+): Promise<GeneralOptimizationRun[]> {
+  const qs = strategyId ? `?strategyId=${encodeURIComponent(strategyId)}` : '';
+  const res = await fetch(`/api/workspace/optimization-runs${qs}`);
+  const data = await handleJson<{ runs: GeneralOptimizationRun[] }>(res);
+  return data.runs;
+}
+
+export async function saveOptimizationRunRemote(
+  run: GeneralOptimizationRun
+): Promise<GeneralOptimizationRun> {
+  const res = await fetch('/api/workspace/optimization-runs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(run),
+  });
+  const data = await handleJson<{ run: GeneralOptimizationRun }>(res);
+  return data.run;
+}
+
+export async function deleteOptimizationRunRemote(id: string): Promise<void> {
+  const res = await fetch(`/api/workspace/optimization-runs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  await handleJson(res);
+}
+
+export async function resetPromotedStrategyConfigRemote(
+  strategyId: string
+): Promise<StrategyActiveConfig> {
+  const res = await fetch(
+    `/api/workspace/strategy-config/${encodeURIComponent(strategyId)}/reset-promoted`,
+    { method: 'POST' }
+  );
+  const data = await handleJson<{ config: StrategyActiveConfig }>(res);
+  return data.config;
+}
+
 
 
 

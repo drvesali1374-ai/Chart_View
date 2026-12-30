@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CandlestickChart, Trash2, ShieldCheck } from 'lucide-react';
+import { CandlestickChart, Sliders, Trash2, ShieldCheck } from 'lucide-react';
 import type { StrategyOverlayDataset, TimeframeId } from '../../types/market';
 import type { PromotedStrategy } from '../../types/discovery';
 import type { DatasetWithCompat } from '../../services/api';
@@ -10,6 +10,7 @@ interface Props {
   strategies: PromotedStrategy[];
   datasets: DatasetWithCompat[];
   onRefresh: () => void;
+  onOpenInStrategyWorkspace?: (strategy: PromotedStrategy) => void;
   onOpenOverlayOnChart: (payload: {
     datasetId: string;
     timeframe: TimeframeId;
@@ -21,6 +22,7 @@ export function PromotedStrategiesTab({
   strategies,
   datasets,
   onRefresh,
+  onOpenInStrategyWorkspace,
   onOpenOverlayOnChart,
 }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export function PromotedStrategiesTab({
       <div className="rounded-lg border border-violet-500/30 bg-violet-500/10 p-3 text-xs text-violet-200 flex items-center gap-2">
         <ShieldCheck className="w-4 h-4 shrink-0 text-violet-300" />
         <span>
-          استراتژی‌های تأییدشده کاملاً مستقل ذخیره می‌شوند و هیچ تغییری در استراتژی‌های اصلی <strong>Trend Staged</strong> و <strong>Fake Breakout</strong> ایجاد نمی‌کنند.
+          استراتژی‌های تأییدشده کاملاً مستقل ذخیره می‌شوند و در بخش <strong>«استراتژی و بک‌تست»</strong> با تمام امکانات (پریست، پین، نمودار و بهینه‌سازی چندمرحله‌ای) بدون تغییر در <strong>Trend Staged</strong> و <strong>Fake Breakout</strong> در دسترس هستند.
         </span>
       </div>
 
@@ -77,7 +79,7 @@ export function PromotedStrategiesTab({
 
       {strategies.length === 0 ? (
         <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-10 text-center text-sm text-slate-400">
-          هنوز استراتژی‌ای توسط شما تأیید و افزوده نشده است. از تب «کاندیدها و مقایسه» یک گزینه را بازرسی و تأیید کنید.
+          هنوز استراتژی‌ای توسط شما تأیید و افزوده نشده است. از تب «کاندیدها» یک گزینه را بازرسی و تأیید کنید.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -117,7 +119,18 @@ export function PromotedStrategiesTab({
                   </div>
                 </div>
               )}
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {onOpenInStrategyWorkspace && (
+                  <button
+                    type="button"
+                    disabled={busyId === s.id}
+                    onClick={() => onOpenInStrategyWorkspace(s)}
+                    className="px-3 py-1.5 text-xs font-medium rounded-lg bg-violet-500 hover:bg-violet-400 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                    باز کردن در Strategy & Backtest
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={busyId === s.id}
@@ -125,7 +138,7 @@ export function PromotedStrategiesTab({
                   className="px-3 py-1.5 text-xs font-medium rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CandlestickChart className="w-3.5 h-3.5" />
-                  اجرا و نمایش روی نمودار قیمت
+                  نمایش روی نمودار قیمت
                 </button>
                 <button
                   type="button"

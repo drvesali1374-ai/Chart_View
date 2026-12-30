@@ -1,5 +1,5 @@
-import type { Candle, DatasetDataTier } from '../../types/market';
-import type { FeatureId } from '../../types/discovery';
+import type { Candle, DatasetDataTier, StrategyKeyLevelSegment, TimeframeId } from '../../types/market';
+import type { FeatureId, HtfSpecConfig } from '../../types/discovery';
 import {
   computeClv,
   computeCompressionStreak,
@@ -14,11 +14,22 @@ import {
   type UtcSessionBlock,
   type VolatilityTertile,
 } from '../research/features';
+import { buildCausalHtfFeatureSeries, type HtfFeatureId } from './htfLevels';
+
+export type FeatureDomain =
+  | 'trend'
+  | 'momentum'
+  | 'volatility'
+  | 'efficiency'
+  | 'volume'
+  | 'htf_levels'
+  | 'psychology'
+  | 'orderflow';
 
 export interface FeatureMeta {
   id: FeatureId;
   labelFa: string;
-  domain: 'trend' | 'momentum' | 'volatility' | 'efficiency' | 'volume' | 'orderflow';
+  domain: FeatureDomain;
   orderflowNative: boolean;
   typicalRange: [number, number];
 }
@@ -255,6 +266,191 @@ export const FEATURE_CATALOG: Record<FeatureId, FeatureMeta> = {
     orderflowNative: false,
     typicalRange: [0.2, 5],
   },
+  // HTF Key Levels & Trends
+  htfDistToResAtr: {
+    id: 'htfDistToResAtr',
+    labelFa: 'فاصله تا مقاومت HTF (ATR)',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [-1, 8],
+  },
+  htfDistToSupAtr: {
+    id: 'htfDistToSupAtr',
+    labelFa: 'فاصله تا حمایت HTF (ATR)',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [-1, 8],
+  },
+  htfRoomToLongAtr: {
+    id: 'htfRoomToLongAtr',
+    labelFa: 'فضای باز تا مقاومت HTF برای لانگ (ATR)',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [0.2, 12],
+  },
+  htfRoomToShortAtr: {
+    id: 'htfRoomToShortAtr',
+    labelFa: 'فضای باز تا حمایت HTF برای شورت (ATR)',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [0.2, 12],
+  },
+  htfNearestResStrength: {
+    id: 'htfNearestResStrength',
+    labelFa: 'قدرت نزدیک‌ترین مقاومت HTF',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [15, 100],
+  },
+  htfNearestSupStrength: {
+    id: 'htfNearestSupStrength',
+    labelFa: 'قدرت نزدیک‌ترین حمایت HTF',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [15, 100],
+  },
+  htfNearestResTouches: {
+    id: 'htfNearestResTouches',
+    labelFa: 'تعداد برخورد مقاومت HTF',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [2, 12],
+  },
+  htfNearestSupTouches: {
+    id: 'htfNearestSupTouches',
+    labelFa: 'تعداد برخورد حمایت HTF',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [2, 12],
+  },
+  htfBarsSinceTouch: {
+    id: 'htfBarsSinceTouch',
+    labelFa: 'تعداد کندل از آخرین تماس سطح HTF',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [0, 100],
+  },
+  htfAtSupport: {
+    id: 'htfAtSupport',
+    labelFa: 'واکنش روی حمایت HTF (۰/۱)',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [0, 1],
+  },
+  htfAtResistance: {
+    id: 'htfAtResistance',
+    labelFa: 'واکنش زیر مقاومت HTF (۰/۱)',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [0, 1],
+  },
+  htfBreakoutRetestBull: {
+    id: 'htfBreakoutRetestBull',
+    labelFa: 'پولبک صعودی پس از شکست مقاومت HTF',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [0, 1],
+  },
+  htfBreakoutRetestBear: {
+    id: 'htfBreakoutRetestBear',
+    labelFa: 'پولبک نزولی پس از شکست حمایت HTF',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [0, 1],
+  },
+  htfTrend1h: {
+    id: 'htfTrend1h',
+    labelFa: 'روند تایم‌فریم 1h (-۱ تا ۱)',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [-1, 1],
+  },
+  htfTrend4h: {
+    id: 'htfTrend4h',
+    labelFa: 'روند تایم‌فریم 4h (-۱ تا ۱)',
+    domain: 'htf_levels',
+    orderflowNative: false,
+    typicalRange: [-1, 1],
+  },
+  // Market Psychology & Crowd Behavior
+  panicSellIntensity: {
+    id: 'panicSellIntensity',
+    labelFa: 'شدت ترس و کاپیتولاسیون فروش',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [0, 5],
+  },
+  greedChaseZ: {
+    id: 'greedChaseZ',
+    labelFa: 'شاخص طمع و تعقیب حرکت (FOMO)',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [-3, 5],
+  },
+  trappedBuyersScore: {
+    id: 'trappedBuyersScore',
+    labelFa: 'شدت به تله افتادن خریداران سقف',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [0, 5],
+  },
+  trappedSellersScore: {
+    id: 'trappedSellersScore',
+    labelFa: 'شدت به تله افتادن فروشندگان کف',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [0, 5],
+  },
+  effortVsResult: {
+    id: 'effortVsResult',
+    labelFa: 'واگرایی تلاش حجم به نتیجه قیمت',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [-4, 4],
+  },
+  levelAcceptanceScore: {
+    id: 'levelAcceptanceScore',
+    labelFa: 'امتیاز پذیرش یا پس‌زدگی سطح (-۱ تا ۱)',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [-1, 1],
+  },
+  failedBreakoutCount24: {
+    id: 'failedBreakoutCount24',
+    labelFa: 'تعداد شکست ناموفق در ۲۴ کندل اخیر',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [0, 6],
+  },
+  rangeDwellRatio24: {
+    id: 'rangeDwellRatio24',
+    labelFa: 'نسبت ماندگاری در رنج ۲۴ کندلی',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [0, 1],
+  },
+  postSpikeFollowThrough: {
+    id: 'postSpikeFollowThrough',
+    labelFa: 'تداوم حرکت بعد از اسپایک حجم',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [-2.5, 2.5],
+  },
+  exhaustionCapitulationScore: {
+    id: 'exhaustionCapitulationScore',
+    labelFa: 'امتیاز خستگی و کاپیتولاسیون جمعیت',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [0, 5],
+  },
+  indecisionChurnScore: {
+    id: 'indecisionChurnScore',
+    labelFa: 'امتیاز درجا زدن پرحجم و تردید بازار',
+    domain: 'psychology',
+    orderflowNative: false,
+    typicalRange: [0, 5],
+  },
+  // Native Orderflow ONLY
   takerImbalance: {
     id: 'takerImbalance',
     labelFa: 'عدم تعادل جریان سفارش بومی (Taker)',
@@ -276,6 +472,13 @@ export const FEATURE_CATALOG: Record<FeatureId, FeatureMeta> = {
     orderflowNative: true,
     typicalRange: [-3, 3],
   },
+  orderflowAbsorption: {
+    id: 'orderflowAbsorption',
+    labelFa: 'جذب سفارش بومی (حجم/Taker در برابر بدنه)',
+    domain: 'orderflow',
+    orderflowNative: true,
+    typicalRange: [-4, 4],
+  },
 };
 
 export const ALL_FEATURE_IDS = Object.keys(FEATURE_CATALOG) as FeatureId[];
@@ -287,6 +490,7 @@ export interface FeatureMatrix {
   atr: Array<number | null>;
   volRegime: Array<VolatilityTertile>;
   session: UtcSessionBlock[];
+  htfSegments: StrategyKeyLevelSegment[];
   values: Record<FeatureId, Array<number | null>>;
 }
 
@@ -382,6 +586,8 @@ export interface FeatureMatrixParams {
   donchianPeriod?: number;
   atrPeriod?: number;
   dataTier?: DatasetDataTier;
+  timeframe?: TimeframeId;
+  htfConfig?: HtfSpecConfig | null;
 }
 
 /**
@@ -398,6 +604,7 @@ export function buildFeatureMatrix(
   const donchianPeriod = Math.max(5, Math.min(120, Math.round(params.donchianPeriod ?? 20)));
   const atrPeriod = Math.max(5, Math.min(60, Math.round(params.atrPeriod ?? 14)));
   const dataTier: DatasetDataTier = params.dataTier ?? 'ohlcv_only';
+  const baseTimeframe: TimeframeId = params.timeframe ?? '5m';
 
   const closes = candles.map((c) => c.close);
   const volumes = candles.map((c) => c.volume);
@@ -421,6 +628,10 @@ export function buildFeatureMatrix(
 
   let nativeTakerCount = 0;
   for (let t = 0; t < n; t++) {
+    if (candles[t].status === 'forming') {
+      atrSpec[t] = null;
+      continue;
+    }
     const a12 = atr12[t];
     const a48 = atr48[t];
     if (a12 !== null && a48 !== null && a48 > 0) volTermRatio[t] = a12 / a48;
@@ -449,10 +660,33 @@ export function buildFeatureMatrix(
   const volRegime: Array<VolatilityTertile> = new Array(n).fill('mid');
   const session: UtcSessionBlock[] = new Array(n);
 
+  // Compute strictly causal HTF levels & trends
+  const htfSeries = buildCausalHtfFeatureSeries(
+    candles,
+    baseTimeframe,
+    atrSpec,
+    params.htfConfig
+      ? {
+          timeframes: params.htfConfig.timeframes,
+          lookbackBars: params.htfConfig.lookbackBars,
+          minTouches: params.htfConfig.minTouches,
+          clusterTolerancePct: params.htfConfig.clusterTolerancePct,
+          maxLevels: params.htfConfig.maxLevels,
+        }
+      : undefined
+  );
+  for (const key of Object.keys(htfSeries.values) as HtfFeatureId[]) {
+    values[key] = htfSeries.values[key];
+  }
+
+  const prevDonchianHi = new Array<number | null>(n).fill(null);
+  const prevDonchianLo = new Array<number | null>(n).fill(null);
+
   for (let t = 0; t < n; t++) {
     const c = candles[t];
-    const a = atrSpec[t];
     session[t] = getUtcSessionBlock(c.openTime);
+    if (c.status === 'forming') continue;
+    const a = atrSpec[t];
 
     values.utcHour[t] = new Date(c.openTime).getUTCHours();
 
@@ -477,6 +711,8 @@ export function buildFeatureMatrix(
         if (candles[i].high > prevHi) prevHi = candles[i].high;
         if (candles[i].low < prevLo) prevLo = candles[i].low;
       }
+      prevDonchianHi[t] = prevHi;
+      prevDonchianLo[t] = prevLo;
       const span = prevHi - prevLo;
       if (span > 0) values.donchianPos[t] = (c.close - prevLo) / span;
       if (a !== null && a > 0) {
@@ -573,6 +809,155 @@ export function buildFeatureMatrix(
         values.takerImbalanceZ20[t] = (takerImbalanceRaw[t]! - tms.mean) / tms.std;
       }
     }
+
+    // ================================================================
+    // Market Psychology & Crowd Behavior (100% Causal, Real Data Only)
+    // ================================================================
+    const volR = values.volumeRatio20[t] ?? 1;
+    const uw = values.upperWickRatio[t] ?? 0;
+    const lw = values.lowerWickRatio[t] ?? 0;
+    const bAtr = values.bodyAtr[t] ?? 0;
+    const z20 = values.zScoreClose20[t];
+    const rsi = values.rsi14[t];
+    const pVsEma = values.priceVsEmaAtr[t];
+
+    if (a !== null && a > 0) {
+      // 1. Panic / Capitulation sell intensity
+      const dropAtr = Math.max(0, (c.open - c.close) / a);
+      const lowerSaveAtr = lw * Math.max(0, (c.open - c.low) / a);
+      const stretchDown = z20 !== null ? Math.max(0, -z20) : 0;
+      const volPanic = Math.min(3.5, Math.max(0.4, volR));
+      values.panicSellIntensity[t] = Math.min(
+        6,
+        (dropAtr * 0.45 + lowerSaveAtr * 0.8 + stretchDown * 0.35) * Math.sqrt(volPanic)
+      );
+
+      // 2. Greed / FOMO chase score
+      const stretchUp = pVsEma ?? 0;
+      const zVal = z20 ?? 0;
+      const rsiBias = rsi !== null ? (rsi - 50) / 25 : 0;
+      const chaseBoost = c.close > c.open && volR > 1.2 ? Math.min(1.5, (volR - 1) * 0.55) : 0;
+      values.greedChaseZ[t] = Math.max(-4, Math.min(6, 0.42 * stretchUp + 0.38 * zVal + 0.35 * rsiBias + chaseBoost));
+
+      // 3. Trapped Buyers & 4. Trapped Sellers over last 3 closed bars vs prior Donchian levels
+      const refHi = prevDonchianHi[t];
+      const refLo = prevDonchianLo[t];
+      let trappedBull = 0;
+      let trappedBear = 0;
+      if (refHi !== null && t >= 2) {
+        const recentHi = Math.max(c.high, candles[t - 1].high, candles[t - 2].high);
+        if (recentHi > refHi && c.close < refHi) {
+          const overshootAtr = Math.min(2.5, (recentHi - refHi) / a);
+          const snapBackAtr = Math.min(2.5, Math.max(0, (recentHi - c.close) / a));
+          const bearConfirm = (c.close < c.open ? 0.5 : 0) + uw * 0.8;
+          trappedBull = Math.min(6, (overshootAtr + snapBackAtr * 0.7 + bearConfirm) * Math.min(1.8, Math.sqrt(Math.max(0.5, volR))));
+        }
+      }
+      if (refLo !== null && t >= 2) {
+        const recentLo = Math.min(c.low, candles[t - 1].low, candles[t - 2].low);
+        if (recentLo < refLo && c.close > refLo) {
+          const overshootAtr = Math.min(2.5, (refLo - recentLo) / a);
+          const snapBackAtr = Math.min(2.5, Math.max(0, (c.close - recentLo) / a));
+          const bullConfirm = (c.close > c.open ? 0.5 : 0) + lw * 0.8;
+          trappedBear = Math.min(6, (overshootAtr + snapBackAtr * 0.7 + bullConfirm) * Math.min(1.8, Math.sqrt(Math.max(0.5, volR))));
+        }
+      }
+      values.trappedBuyersScore[t] = trappedBull;
+      values.trappedSellersScore[t] = trappedBear;
+
+      // 5. Effort vs Result (OHLCV volume effort vs price progress / tail absorption)
+      const absBody = Math.abs(bAtr);
+      const excessEffort = Math.max(0, volR - 1);
+      const wickDiff = lw - uw; // >0 = buying absorption tail, <0 = selling supply wick
+      const rawEffortDiv = excessEffort > 0 ? (excessEffort / Math.max(0.25, absBody + 0.25)) * Math.sign(wickDiff + bAtr * 0.35) : 0;
+      values.effortVsResult[t] = Math.max(-5, Math.min(5, rawEffortDiv));
+
+      // 6. Level Acceptance vs Rejection around HTF / Donchian boundary
+      const activeSup = htfSeries.activeSupportPrice[t] ?? refLo;
+      const activeRes = htfSeries.activeResistancePrice[t] ?? refHi;
+      let accScore = 0;
+      if (activeRes !== null && c.high >= activeRes - 0.3 * a) {
+        if (c.close > activeRes + 0.1 * a && bAtr > 0.25) accScore += 0.75;
+        else if (c.high > activeRes && c.close < activeRes) accScore -= 0.85;
+      }
+      if (activeSup !== null && c.low <= activeSup + 0.3 * a) {
+        if (c.close < activeSup - 0.1 * a && bAtr < -0.25) accScore += 0.75; // acceptance breakdown
+        else if (c.low < activeSup && c.close > activeSup) accScore -= 0.85; // rejected breakdown (bounce)
+      }
+      values.levelAcceptanceScore[t] = Math.max(-1, Math.min(1, accScore));
+
+      // 7. Failed breakout count over prior 24 bars
+      let fbCount = 0;
+      const fbStart = Math.max(0, t - 23);
+      for (let k = fbStart; k <= t; k++) {
+        if (values.sweepHighRejection[k] === 1 || values.sweepLowRejection[k] === 1) fbCount++;
+      }
+      values.failedBreakoutCount24[t] = fbCount;
+
+      // 8. Range dwell ratio 24 (how crowded / rotational price action has been)
+      if (t >= 24) {
+        let dwellHits = 0;
+        let validDwell = 0;
+        for (let k = t - 23; k <= t; k++) {
+          const rp = values.rangePos48[k];
+          if (rp !== null) {
+            validDwell++;
+            if (rp >= 0.2 && rp <= 0.8) dwellHits++;
+          }
+        }
+        if (validDwell >= 8) {
+          values.rangeDwellRatio24[t] = dwellHits / validDwell;
+        }
+      }
+
+      // 9. Post-spike follow-through over recent [t-4 .. t-1] volume spike
+      let followThrough = 0;
+      for (let k = t - 1; k >= Math.max(0, t - 4); k--) {
+        const kv = values.volumeRatio20[k];
+        if (kv !== null && kv >= 1.75) {
+          const spikeDir = candles[k].close >= candles[k].open ? 1 : -1;
+          followThrough = Math.max(-3, Math.min(3, ((c.close - candles[k].close) / a) * spikeDir));
+          break;
+        }
+      }
+      values.postSpikeFollowThrough[t] = followThrough;
+
+      // 10. Exhaustion / Capitulation composite
+      const absZ = z20 !== null ? Math.abs(z20) : 0;
+      const rsiExtreme = rsi !== null ? Math.max(0, Math.abs(rsi - 50) - 20) / 15 : 0;
+      const maxWick = Math.max(uw, lw);
+      const volClimax = volR > 1.3 ? Math.min(2, (volR - 1) * 0.8) : 0;
+      values.exhaustionCapitulationScore[t] = Math.min(
+        6,
+        Math.max(0, absZ - 0.8) * 0.8 + rsiExtreme * 1.1 + maxWick * 1.4 + volClimax * 0.65
+      );
+
+      // 11. Indecision / High-volume churn without net displacement
+      if (t >= 3) {
+        const netDispAtr = Math.abs(c.close - closes[t - 3]) / a;
+        const barRangeAtr = range / a;
+        values.indecisionChurnScore[t] = Math.min(
+          6,
+          (Math.max(0.5, volR) * barRangeAtr) / Math.max(0.25, netDispAtr + 0.25)
+        );
+      }
+
+      // 12. Native Orderflow Absorption ONLY when native taker fields are available
+      if (hasNativeOrderflow && takerImbalanceRaw[t] !== null) {
+        const tImb = takerImbalanceRaw[t]!;
+        // Bearish taker flow (-tImb) + price holds/closes positive or long lower wick => + absorption (bullish)
+        // Bullish taker flow (+tImb) + price stalls/closes down or long upper wick => - absorption (bearish)
+        const priceResistance = bAtr * 0.7 + (lw - uw) * 0.9;
+        if (Math.sign(tImb) !== Math.sign(priceResistance) && Math.abs(tImb) > 0.1) {
+          values.orderflowAbsorption[t] = Math.max(
+            -5,
+            Math.min(5, -tImb * Math.min(3, Math.max(0.8, volR)) * (1 + Math.abs(priceResistance)))
+          );
+        } else {
+          values.orderflowAbsorption[t] = 0;
+        }
+      }
+    }
   }
 
   return {
@@ -582,6 +967,7 @@ export function buildFeatureMatrix(
     atr: atrSpec,
     volRegime,
     session,
+    htfSegments: htfSeries.segments,
     values,
   };
 }

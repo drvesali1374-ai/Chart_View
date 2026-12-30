@@ -8,6 +8,7 @@ import type {
 } from '../src/types/market';
 import type {
   BacktestAccountConfig,
+  GeneralOptimizationRun,
   PersistedOptimizerConfig,
   PinnedStrategyRun,
   StrategyActiveConfig,
@@ -813,6 +814,65 @@ export function deletePinnedStrategyRun(id: string): void {
   });
 }
 
+const MAX_OPTIMIZATION_RUNS = 80;
+
+export function listOptimizationRuns(strategyId?: string, limit = 40): GeneralOptimizationRun[] {
+  const db = getDb();
+  const safeLimit = Math.max(1, Math.min(200, limit));
+  const rows = (
+    strategyId
+      ? db
+          .prepare('SELECT id, payload_json FROM optimization_runs WHERE strategy_id = ? ORDER BY created_at DESC LIMIT ?')
+          .all(strategyId, safeLimit)
+      : db
+          .prepare('SELECT id, payload_json FROM optimization_runs ORDER BY created_at DESC LIMIT ?')
+          .all(safeLimit)
+  ) as Array<{ id: string; payload_json: string }>;
+  return rows.map((r) => parseJsonColumn<GeneralOptimizationRun>(r.payload_json, `optimization_runs(${r.id})`));
+}
+
+export function saveOptimizationRun(run: GeneralOptimizationRun): void {
+  runInTransaction((db) => {
+    const summaryJson = JSON.stringify({
+      strategyName: run.strategyName,
+      symbol: run.symbol,
+      evaluationsCount: run.evaluationsCount,
+      bestScore: run.bestCandidate?.discoveryScore ?? null,
+    });
+    db.prepare(
+      `INSERT INTO optimization_runs (
+        id, strategy_id, dataset_id, timeframe, objective, summary_json, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        summary_json = excluded.summary_json,
+        payload_json = excluded.payload_json,
+        created_at = excluded.created_at`
+    ).run(
+      run.id,
+      run.strategyId,
+      run.datasetId,
+      run.timeframe,
+      run.objective,
+      summaryJson,
+      JSON.stringify(run),
+      run.createdAt ?? Date.now()
+    );
+
+    db.prepare(
+      `DELETE FROM optimization_runs
+       WHERE id NOT IN (
+         SELECT id FROM optimization_runs ORDER BY created_at DESC LIMIT ?
+       )`
+    ).run(MAX_OPTIMIZATION_RUNS);
+  });
+}
+
+export function deleteOptimizationRun(id: string): void {
+  runInTransaction((db) => {
+    db.prepare('DELETE FROM optimization_runs WHERE id = ?').run(id);
+  });
+}
+
 export function listStrategyActiveConfigs(): Record<string, StrategyActiveConfig> {
   const db = getDb();
   const rows = db
@@ -1217,6 +1277,7 @@ export interface FullBackupPackage {
   strategyCandidates?: StrategyCandidate[];
   discoveryEvents?: DiscoveryEvent[];
   promotedStrategies?: PromotedStrategy[];
+  optimizationRuns?: GeneralOptimizationRun[];
 }
 
 export interface LocalBackupFileEntry {
@@ -1604,7 +1665,7 @@ export function exportFullBackup(): FullBackupPackage {
 
   return {
     format: 'chart-view-backup-v1',
-    schemaVersion: 3,
+    schemaVersion: 4,
     exportedAt: Date.now(),
     dbEpoch: getDbEpoch(),
     datasets,
@@ -1622,6 +1683,7 @@ export function exportFullBackup(): FullBackupPackage {
     strategyCandidates,
     discoveryEvents,
     promotedStrategies,
+    optimizationRuns: listOptimizationRuns(undefined, 150),
   };
 }
 
@@ -1738,6 +1800,7 @@ export function importFullBackup(
       db.prepare('DELETE FROM strategy_candidates').run();
       db.prepare('DELETE FROM discovery_sessions').run();
       db.prepare('DELETE FROM promoted_strategies').run();
+      db.prepare('DELETE FROM optimization_runs').run();
       // Preserve holdout_access_logs monotonically — NEVER erase audit logs on restore!
     });
     candlesCache.clear();
@@ -2063,6 +2126,32 @@ export function importFullBackup(
           p.validationSnapshot ? JSON.stringify(p.validationSnapshot) : null,
           p.promotedAt ?? Date.now(),
           p.status ?? 'active'
+        );
+      }
+    }
+
+    if (Array.isArray(bkp.optimizationRuns)) {
+      const stmt = db.prepare(
+        `INSERT OR IGNORE INTO optimization_runs (
+          id, strategy_id, dataset_id, timeframe, objective, summary_json, payload_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const r of bkp.optimizationRuns) {
+        if (!r || !r.id || !r.strategyId) continue;
+        stmt.run(
+          r.id,
+          r.strategyId,
+          r.datasetId,
+          r.timeframe,
+          r.objective ?? 'balanced_stability',
+          JSON.stringify({
+            strategyName: r.strategyName,
+            symbol: r.symbol,
+            evaluationsCount: r.evaluationsCount,
+            bestScore: r.bestCandidate?.discoveryScore ?? null,
+          }),
+          JSON.stringify(r),
+          r.createdAt ?? Date.now()
         );
       }
     }

@@ -7,17 +7,20 @@ import type {
   TimeframeId,
 } from './types/market';
 import type {
+  GeneralOptimizationRun,
   PinnedStrategyRun,
   StrategyActiveConfig,
   StrategyPreset,
   WorkspacePersistedState,
 } from './types/strategy';
+import type { PromotedStrategy } from './types/discovery';
 import {
   checkConnectivityRemote,
   fetchDatasetCandles,
   fetchDatasets,
   fetchExchanges,
   fetchJobs,
+  fetchPromotedStrategiesRemote,
   fetchSystemStatus,
   fetchWorkspaceBootstrap,
   patchWorkspaceStateRemote,
@@ -28,6 +31,8 @@ import {
   type ExchangeInfo,
   type SystemStatusInfo,
 } from './services/api';
+import { syncPromotedStrategies } from './core/strategies/registry';
+import { getPromotedStrategyId } from './core/strategies/promotedAdapter';
 import {
   getVaultDatasetCandleVersion,
   mirrorDatasetCandles,
@@ -66,6 +71,14 @@ export default function App() {
   >({});
   const [initialPresets, setInitialPresets] = useState<StrategyPreset[]>([]);
   const [initialPinnedRuns, setInitialPinnedRuns] = useState<PinnedStrategyRun[]>([]);
+  const [initialOptimizationRuns, setInitialOptimizationRuns] = useState<GeneralOptimizationRun[]>([]);
+  const [promotedStrategies, setPromotedStrategies] = useState<PromotedStrategy[]>([]);
+  const [requestedStrategySelection, setRequestedStrategySelection] = useState<{
+    strategyId: string;
+    datasetId?: string;
+    timeframe?: TimeframeId;
+    nonce: number;
+  } | null>(null);
   const [persistenceAlert, setPersistenceAlert] = useState<string | null>(null);
   const [systemStatus, setSystemStatus] = useState<SystemStatusInfo | null>(null);
   const [workspaceRevision, setWorkspaceRevision] = useState(0);
@@ -124,15 +137,18 @@ export default function App() {
 
     async function bootstrap() {
       try {
-        const [exList, boot, dsList, jobList, sysStatus] = await Promise.all([
+        const [exList, boot, dsList, jobList, sysStatus, promList] = await Promise.all([
           fetchExchanges(),
           fetchWorkspaceBootstrap(),
           fetchDatasets(),
           fetchJobs(),
           fetchSystemStatus().catch(() => null),
+          fetchPromotedStrategiesRemote().catch(() => [] as PromotedStrategy[]),
         ]);
 
         if (cancelled) return;
+        syncPromotedStrategies(promList);
+        setPromotedStrategies(promList);
 
         let activeBoot = boot;
         let activeDatasets = dsList;
@@ -186,6 +202,7 @@ export default function App() {
         setInitialStrategyConfigs(activeBoot.strategyConfigs ?? {});
         setInitialPresets(activeBoot.presets ?? []);
         setInitialPinnedRuns(activeBoot.pinnedRuns ?? []);
+        setInitialOptimizationRuns(activeBoot.optimizationRuns ?? []);
 
         if (
           ws.activeSection === 'data' ||
@@ -403,14 +420,62 @@ export default function App() {
     }
   }, []);
 
+  const refreshPromotedStrategies = useCallback(async () => {
+    try {
+      const promList = await fetchPromotedStrategiesRemote();
+      syncPromotedStrategies(promList);
+      setPromotedStrategies(promList);
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  const handleOpenPromotedInStrategy = useCallback(
+    async (promoted: PromotedStrategy) => {
+      try {
+        const promList = await fetchPromotedStrategiesRemote();
+        syncPromotedStrategies(promList);
+        setPromotedStrategies(promList);
+      } catch {
+        syncPromotedStrategies([promoted]);
+        setPromotedStrategies((prev) => [promoted, ...prev.filter((p) => p.id !== promoted.id)]);
+      }
+      const targetStrategyId = getPromotedStrategyId(promoted.id);
+      if (promoted.sourceDatasetId && datasets.some((d) => d.id === promoted.sourceDatasetId)) {
+        setSelectedDatasetId(promoted.sourceDatasetId);
+        queueWorkspacePatch({
+          selectedDatasetId: promoted.sourceDatasetId,
+          selectedStrategyId: targetStrategyId,
+          activeSection: 'strategy',
+        });
+      } else {
+        queueWorkspacePatch({
+          selectedStrategyId: targetStrategyId,
+          activeSection: 'strategy',
+        });
+      }
+      setRequestedStrategySelection({
+        strategyId: targetStrategyId,
+        datasetId: promoted.sourceDatasetId,
+        timeframe: promoted.sourceTimeframe,
+        nonce: Date.now(),
+      });
+      setActiveSection('strategy');
+    },
+    [datasets, queueWorkspacePatch]
+  );
+
   const handleBackupOrImportCompleted = useCallback(async () => {
     mirroredDatasetVersionsRef.current.clear();
-    const [boot, dsList, jobList, sysStatus] = await Promise.all([
+    const [boot, dsList, jobList, sysStatus, promList] = await Promise.all([
       fetchWorkspaceBootstrap(),
       fetchDatasets(),
       fetchJobs(),
       fetchSystemStatus().catch(() => null),
+      fetchPromotedStrategiesRemote().catch(() => [] as PromotedStrategy[]),
     ]);
+    syncPromotedStrategies(promList);
+    setPromotedStrategies(promList);
     setDatasets(dsList);
     setJobs(jobList);
     if (sysStatus) setSystemStatus(sysStatus);
@@ -421,6 +486,7 @@ export default function App() {
     setInitialStrategyConfigs(boot.strategyConfigs ?? {});
     setInitialPresets(boot.presets ?? []);
     setInitialPinnedRuns(boot.pinnedRuns ?? []);
+    setInitialOptimizationRuns(boot.optimizationRuns ?? []);
     setSelectedDatasetId((prev) => {
       if (prev && dsList.some((d) => d.id === prev)) return prev;
       return dsList[0]?.id ?? null;
@@ -528,10 +594,13 @@ export default function App() {
               onGoToDataManager={() => handleSelectSection('data')}
               onSyncOverlay={setActiveStrategyOverlay}
               onOpenInMainChart={handleOpenStrategyInMainChart}
+              promotedStrategies={promotedStrategies}
+              requestedStrategySelection={requestedStrategySelection}
               initialWorkspaceState={initialWorkspaceState}
               initialStrategyConfigs={initialStrategyConfigs}
               initialPresets={initialPresets}
               initialPinnedRuns={initialPinnedRuns}
+              initialOptimizationRuns={initialOptimizationRuns}
               onWorkspaceStateChange={queueWorkspacePatch}
               onStrategyConfigChange={handleStrategyConfigChange}
               onPresetSaved={(preset) => void mirrorPreset(preset)}
@@ -553,6 +622,8 @@ export default function App() {
             <DiscoveryView
               datasets={datasets}
               selectedDatasetId={selectedDatasetId}
+              onPromotedChanged={refreshPromotedStrategies}
+              onOpenPromotedInStrategy={(p) => void handleOpenPromotedInStrategy(p)}
               onOpenOverlayOnChart={(payload) => {
                 setActiveStrategyOverlay(payload);
                 handleSelectDataset(payload.datasetId);

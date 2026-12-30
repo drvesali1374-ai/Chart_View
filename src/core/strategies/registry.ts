@@ -1,4 +1,5 @@
 import type { Candle, MarketType, StrategyOverlayDataset, TimeframeId } from '../../types/market';
+import type { PromotedStrategy } from '../../types/discovery';
 import type {
   BacktestAccountConfig,
   StrategyBacktestResult,
@@ -12,21 +13,47 @@ import {
   fakeBreakoutStrategyDefinition,
   mergeFakeBreakoutParams,
 } from './fakeBreakoutStrategy';
+import { createPromotedStrategyDefinition } from './promotedAdapter';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const STRATEGY_REGISTRY: Array<StrategyDefinition<any>> = [
+const BUILTIN_STRATEGIES: Array<StrategyDefinition<any>> = [
   trendStagedStrategyDefinition,
   fakeBreakoutStrategyDefinition,
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+const PROMOTED_STRATEGIES = new Map<string, StrategyDefinition<any>>();
+
+export function syncPromotedStrategies(promotedList: PromotedStrategy[]): void {
+  PROMOTED_STRATEGIES.clear();
+  for (const p of promotedList) {
+    if (p.status === 'archived') continue;
+    const def = createPromotedStrategyDefinition(p);
+    PROMOTED_STRATEGIES.set(def.id, def);
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function registerPromotedStrategy(promoted: PromotedStrategy): StrategyDefinition<any> {
+  const def = createPromotedStrategyDefinition(promoted);
+  PROMOTED_STRATEGIES.set(def.id, def);
+  return def;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function listRegisteredStrategies(): Array<StrategyDefinition<any>> {
-  return STRATEGY_REGISTRY;
+  return [...BUILTIN_STRATEGIES, ...PROMOTED_STRATEGIES.values()];
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function getStrategyDefinition(id: string): StrategyDefinition<any> {
-  return STRATEGY_REGISTRY.find((s) => s.id === id) ?? STRATEGY_REGISTRY[0];
+  const normalizedPromId = id.startsWith('promoted_') ? id : `promoted_${id}`;
+  return (
+    BUILTIN_STRATEGIES.find((s) => s.id === id) ??
+    PROMOTED_STRATEGIES.get(id) ??
+    PROMOTED_STRATEGIES.get(normalizedPromId) ??
+    BUILTIN_STRATEGIES[0]
+  );
 }
 
 export function executeRegisteredStrategy(input: {
@@ -72,17 +99,18 @@ export function backtestResultToOverlayDataset(
   }
 ): StrategyOverlayDataset {
   const isFakeBreakout = result.strategyId === 'fake_breakout_v1';
+  const isPromoted = result.strategyId.startsWith('promoted_');
   const hasMultiStageFakeBreakout =
     isFakeBreakout && result.trades.some((t) => (t.positionNumber ?? 1) > 1);
   return {
     strategyId: result.strategyId,
     strategyName: result.strategyName,
-    color: isFakeBreakout ? '#f59e0b' : '#38bdf8',
+    color: isPromoted ? '#10b981' : isFakeBreakout ? '#f59e0b' : '#38bdf8',
     visible: options?.visible ?? true,
     highlightedCycleId: options?.highlightedCycleId ?? null,
     visibility: {
-      showTrends: options?.showTrends ?? true,
-      showDecisionCandles: options?.showDecisionCandles ?? true,
+      showTrends: options?.showTrends ?? !isPromoted,
+      showDecisionCandles: options?.showDecisionCandles ?? !isPromoted,
       showPositions: options?.showPositions ?? true,
       showTpSl: options?.showTpSl ?? true,
       showDailyLevels: options?.showDailyLevels ?? true,
@@ -110,7 +138,11 @@ export function backtestResultToOverlayDataset(
       executionFillPrice: t.entryPrice,
       tpPrice: t.tpPrice,
       slPrice: t.slPrice,
-      label: isFakeBreakout
+      label: isPromoted
+        ? t.direction === 'long'
+          ? 'P-L'
+          : 'P-S'
+        : isFakeBreakout
         ? hasMultiStageFakeBreakout
           ? `P${t.positionNumber}·${t.direction === 'long' ? 'L' : 'S'}`
           : t.direction === 'long'

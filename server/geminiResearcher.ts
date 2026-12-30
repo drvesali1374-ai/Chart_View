@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { GoogleGenAI } from '@google/genai';
 import type {
   CandidateDiagnosis,
@@ -5,11 +6,15 @@ import type {
   DiscoveryAiStatus,
   StrategySpec,
 } from '../src/types/discovery';
+import { ORDERFLOW_NATIVE_FEATURES } from '../src/types/discovery';
 import { ALL_FEATURE_IDS } from '../src/core/discovery/features';
-import { validateStrategySpec } from '../src/core/discovery/evaluator';
+import { getSpecReferencedFeatures, validateStrategySpec } from '../src/core/discovery/evaluator';
 import { ALL_ARCHETYPES } from '../src/core/discovery/generator';
+import { getAppMeta, getDb, runInTransaction, setAppMeta } from './db';
 
 const GEMINI_MODEL = 'gemini-helium';
+const MAX_GEMINI_CALLS_PER_WINDOW = 6;
+const BUDGET_WINDOW_MS = 60 * 60 * 1000;
 
 export class GeminiResearcherError extends Error {
   status: number;
@@ -22,16 +27,94 @@ export class GeminiResearcherError extends Error {
   }
 }
 
+function readBudgetState(): { used: number; remaining: number; windowStart: number } {
+  const now = Date.now();
+  try {
+    const startRaw = Number(getAppMeta('gemini_calls_window_start') ?? 0);
+    const usedRaw = Number(getAppMeta('gemini_calls_used') ?? 0);
+    if (!Number.isFinite(startRaw) || startRaw <= 0 || now - startRaw > BUDGET_WINDOW_MS) {
+      return { used: 0, remaining: MAX_GEMINI_CALLS_PER_WINDOW, windowStart: now };
+    }
+    const used = Math.max(0, Math.round(usedRaw));
+    return {
+      used,
+      remaining: Math.max(0, MAX_GEMINI_CALLS_PER_WINDOW - used),
+      windowStart: startRaw,
+    };
+  } catch {
+    return { used: 0, remaining: MAX_GEMINI_CALLS_PER_WINDOW, windowStart: now };
+  }
+}
+
+function incrementBudgetUsage(): void {
+  const now = Date.now();
+  const state = readBudgetState();
+  setAppMeta('gemini_calls_window_start', String(state.used === 0 ? now : state.windowStart));
+  setAppMeta('gemini_calls_used', String(state.used + 1));
+}
+
+function countGeminiCacheEntries(): number {
+  try {
+    const db = getDb();
+    const row = db.prepare('SELECT COUNT(*) AS cnt FROM gemini_cache').get() as { cnt: number } | undefined;
+    return Number(row?.cnt ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+function getCachedProposals(cacheKey: string): GeminiCandidateProposal[] | null {
+  try {
+    const db = getDb();
+    const row = db
+      .prepare('SELECT response_json FROM gemini_cache WHERE cache_key = ?')
+      .get(cacheKey) as { response_json: string } | undefined;
+    if (!row?.response_json) return null;
+    const parsed = JSON.parse(row.response_json) as GeminiCandidateProposal[];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedProposals(cacheKey: string, kind: string, proposals: GeminiCandidateProposal[]): void {
+  try {
+    runInTransaction((db) => {
+      db.prepare(
+        `INSERT INTO gemini_cache (cache_key, kind, response_json, created_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(cache_key) DO UPDATE SET
+           response_json = excluded.response_json,
+           created_at = excluded.created_at`
+      ).run(cacheKey, kind, JSON.stringify(proposals), Date.now());
+    });
+  } catch {
+    // Cache write error should not block caller if live response succeeded
+  }
+}
+
+function buildPromptCacheKey(kind: string, payload: unknown): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${kind}::${GEMINI_MODEL}::${JSON.stringify(payload)}`)
+    .digest('hex');
+}
+
 export function getGeminiAiStatus(): DiscoveryAiStatus {
   const offlineMode = process.env.CHART_VIEW_OFFLINE === '1';
   const configured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 5);
+  const budget = readBudgetState();
+  const cacheEntries = countGeminiCacheEntries();
+
   if (offlineMode) {
     return {
       configured,
       model: GEMINI_MODEL,
       offlineMode: true,
+      cacheEntries,
+      callsRemainingSessionBudget: budget.remaining,
       message: configured
-        ? 'حالت آفلاین فعال است؛ کلید سرور تنظیم شده اما در صورت قطع اینترنت از موتور الگوریتمی محلی استفاده کنید.'
+        ? 'حالت آفلاین فعال است؛ کلید سرور تنظیم شده اما موتور پیش‌فرض مستقل و محلی (local_engine) است.'
         : 'حالت آفلاین فعال است؛ موتور الگوریتمی محلی (local_engine) بدون نیاز به اینترنت و کلید API در دسترس است.',
     };
   }
@@ -39,9 +122,11 @@ export function getGeminiAiStatus(): DiscoveryAiStatus {
     configured,
     model: GEMINI_MODEL,
     offlineMode: false,
+    cacheEntries,
+    callsRemainingSessionBudget: budget.remaining,
     message: configured
-      ? `پژوهشگر هوشمند Gemini (${GEMINI_MODEL}) آماده است.`
-      : 'کلید GEMINI_API_KEY در متغیرهای سرور تنظیم نشده است. می‌توانید در Settings > Secrets آن را تنظیم کنید یا از حالت الگوریتمی محلی (local_engine) استفاده نمایید.',
+      ? `دستیار اختیاری Gemini (${GEMINI_MODEL}) آماده است | باقی‌مانده سهمیه ساعتی: ${budget.remaining}/${MAX_GEMINI_CALLS_PER_WINDOW} | کش محلی: ${cacheEntries}`
+      : 'کلید GEMINI_API_KEY روی سرور تنظیم نشده است. موتور الگوریتمی محلی (local_engine) به‌صورت کامل و مستقل آماده کار است.',
   };
 }
 
@@ -49,9 +134,17 @@ function getClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new GeminiResearcherError(
-      'کلید GEMINI_API_KEY روی سرور تنظیم نشده است. لطفاً کلید را در Settings > Secrets تنظیم کنید یا حالت موتور را به الگوریتمی محلی (local_engine) تغییر دهید.',
+      'کلید GEMINI_API_KEY روی سرور تنظیم نشده است. لطفاً کلید را در Settings > Secrets تنظیم کنید یا از موتور الگوریتمی محلی (local_engine) استفاده نمایید.',
       503,
       'GEMINI_KEY_MISSING'
+    );
+  }
+  const budget = readBudgetState();
+  if (budget.remaining <= 0) {
+    throw new GeminiResearcherError(
+      `سقف مصرف ایمن تماس با Gemini (${MAX_GEMINI_CALLS_PER_WINDOW} فراخوانی در ساعت) پر شده است. از نتایج کش یا موتور محلی مستقل استفاده کنید.`,
+      429,
+      'GEMINI_BUDGET_EXCEEDED'
     );
   }
   return new GoogleGenAI({
@@ -78,7 +171,7 @@ function extractGeminiError(err: unknown): GeminiResearcherError {
     );
   }
   return new GeminiResearcherError(
-    `خطا در ارتباط با پژوهشگر هوشمند Gemini: ${msg}`,
+    `خطا در ارتباط با دستیار اختیاری Gemini: ${msg}`,
     502,
     'GEMINI_UPSTREAM_ERROR'
   );
@@ -112,10 +205,16 @@ const CONDITION_SCHEMA = {
 const EXIT_SCHEMA = {
   type: 'object',
   properties: {
+    tpMode: { type: 'string', enum: ['atr', 'pct', 'none'] },
+    slMode: { type: 'string', enum: ['atr', 'pct', 'none'] },
     tpAtrMult: { type: ['number', 'null'] },
     slAtrMult: { type: ['number', 'null'] },
     tpPct: { type: ['number', 'null'] },
     slPct: { type: ['number', 'null'] },
+    breakevenTriggerAtrMult: { type: ['number', 'null'] },
+    breakevenOffsetAtrMult: { type: ['number', 'null'] },
+    partialTpAtrMult: { type: ['number', 'null'] },
+    partialTpClosePct: { type: ['number', 'null'] },
     trailingAtrMult: { type: ['number', 'null'] },
     trailingActivateAtrMult: { type: ['number', 'null'] },
     maxHoldBars: { type: ['integer', 'null'] },
@@ -154,6 +253,9 @@ const CANDIDATE_PROPOSAL_SCHEMA = {
                 enum: ['any', 'trending', 'ranging', 'low_vol', 'high_vol', 'mid_or_high_vol'],
               },
               noTradeFilter: { type: ['object', 'null'] },
+              longSetup: { type: ['object', 'null'] },
+              shortSetup: { type: ['object', 'null'] },
+              setupValidBars: { type: ['integer', 'null'] },
               longEntry: CONDITION_SCHEMA,
               shortEntry: CONDITION_SCHEMA,
               longExit: EXIT_SCHEMA,
@@ -217,13 +319,13 @@ function normalizeGeminiProposals(
   allowOrderflow: boolean
 ): GeminiCandidateProposal[] {
   if (!rawText || !rawText.trim()) {
-    throw new GeminiResearcherError('پاسخ خالی از پژوهشگر هوشمند Gemini دریافت شد.');
+    throw new GeminiResearcherError('پاسخ خالی از دستیار Gemini دریافت شد.');
   }
   let parsed: { proposals?: Array<Record<string, unknown>> };
   try {
     parsed = JSON.parse(rawText.trim()) as { proposals?: Array<Record<string, unknown>> };
   } catch {
-    throw new GeminiResearcherError('خروجی JSON پژوهشگر Gemini قابل تجزیه نبود.');
+    throw new GeminiResearcherError('خروجی JSON دستیار Gemini قابل تجزیه نبود.');
   }
   const items = Array.isArray(parsed.proposals) ? parsed.proposals : [];
   const accepted: GeminiCandidateProposal[] = [];
@@ -232,12 +334,15 @@ function normalizeGeminiProposals(
     const rawSpec = (item.spec ?? {}) as Record<string, unknown>;
     const patchedSpec = {
       ...rawSpec,
-      schemaVersion: 1,
+      schemaVersion: 2,
       name: String(item.name ?? rawSpec.name ?? 'ایده Gemini'),
       description: String(item.hypothesis ?? rawSpec.description ?? ''),
       feeBpsPerSide,
       slippageBpsPerSide,
       noTradeFilter: rawSpec.noTradeFilter ?? null,
+      longSetup: rawSpec.longSetup ?? null,
+      shortSetup: rawSpec.shortSetup ?? null,
+      setupValidBars: rawSpec.setupValidBars ?? 4,
       longExit: {
         tpPct: null,
         slPct: null,
@@ -264,8 +369,10 @@ function normalizeGeminiProposals(
     if (!check.valid || !check.spec) {
       continue;
     }
-    const specJson = JSON.stringify(check.spec);
-    if (!allowOrderflow && /takerImbalance/.test(specJson)) {
+    const refsNative = getSpecReferencedFeatures(check.spec).some((f) =>
+      ORDERFLOW_NATIVE_FEATURES.has(f)
+    );
+    if (!allowOrderflow && refsNative) {
       continue;
     }
     accepted.push({
@@ -296,20 +403,26 @@ export async function generateStrategiesWithGemini(input: {
   slippageBpsPerSide: number;
   memorySummary: string;
 }): Promise<GeminiCandidateProposal[]> {
+  const cacheKey = buildPromptCacheKey('ideate', input);
+  const cached = getCachedProposals(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const ai = getClient();
   const allowedFeatures = input.allowOrderflow
     ? ALL_FEATURE_IDS
-    : ALL_FEATURE_IDS.filter((f) => !f.startsWith('takerImbalance'));
+    : ALL_FEATURE_IDS.filter((f) => !ORDERFLOW_NATIVE_FEATURES.has(f));
 
-  const systemInstruction = `You are a quantitative trading researcher generating SAFE declarative JSON StrategySpec blueprints for crypto futures (${input.symbol} ${input.timeframe}).
+  const systemInstruction = `You are a quantitative trading researcher generating SAFE declarative JSON StrategySpec blueprints (schemaVersion=2) for crypto futures (${input.symbol} ${input.timeframe}).
 Never output executable code. Only use features from the exact allowlist.
+You can combine HTF S/R features (htfRoomToLongAtr, htfAtSupport, htfTrend1h, htfTrend4h), market psychology features (trappedBuyersScore, trappedSellersScore, panicSellIntensity, greedChaseZ, effortVsResult, exhaustionCapitulationScore), and Setup->Trigger rules (longSetup/shortSetup + longEntry/shortEntry).
 Write name, hypothesis, rationale, and diffSummary in clear, natural Persian (Farsi).
-Always propose genuinely diverse trading mechanisms (not minor tweaks of the same idea).
-Keep thresholds realistic so each strategy produces 20 to 150 trades over 2000-5000 candles.`;
+Always propose genuinely diverse trading mechanisms (not minor tweaks of the same idea).`;
 
   const prompt = `Generate exactly ${Math.max(1, Math.min(4, input.count))} distinct StrategySpec proposals.
 Allowed features: ${allowedFeatures.join(', ')}.
-${input.allowOrderflow ? 'Native orderflow features (takerImbalance*) ARE available.' : 'Do NOT use takerImbalance* features (dataset is ohlcv_only).'}
+${input.allowOrderflow ? 'Native orderflow features (takerImbalance*, orderflowAbsorption) ARE available.' : 'Do NOT use takerImbalance* or orderflowAbsorption features (dataset is ohlcv_only).'}
 Prior experiment memory (avoid repeating failed ideas):
 ${input.memorySummary || 'No prior runs yet.'}`;
 
@@ -325,12 +438,15 @@ ${input.memorySummary || 'No prior runs yet.'}`;
         schema: CANDIDATE_PROPOSAL_SCHEMA,
       },
     });
-    return normalizeGeminiProposals(
+    const list = normalizeGeminiProposals(
       interaction.output_text,
       input.feeBpsPerSide,
       input.slippageBpsPerSide,
       input.allowOrderflow
     );
+    incrementBudgetUsage();
+    saveCachedProposals(cacheKey, 'ideate', list);
+    return list;
   } catch (err) {
     throw extractGeminiError(err);
   }
@@ -346,10 +462,23 @@ export async function mutateStrategyWithGemini(input: {
   slippageBpsPerSide: number;
   generation: number;
 }): Promise<GeminiCandidateProposal> {
+  const cacheKey = buildPromptCacheKey('mutate', {
+    parentName: input.parentName,
+    spec: input.parentSpec,
+    generation: input.generation,
+    ret: input.metrics.netReturnPct,
+    pf: input.metrics.profitFactor,
+    weak: input.diagnosis.weaknesses.map((w) => w.code),
+  });
+  const cached = getCachedProposals(cacheKey);
+  if (cached && cached[0]) {
+    return cached[0];
+  }
+
   const ai = getClient();
   const allowedFeatures = input.allowOrderflow
     ? ALL_FEATURE_IDS
-    : ALL_FEATURE_IDS.filter((f) => !f.startsWith('takerImbalance'));
+    : ALL_FEATURE_IDS.filter((f) => !ORDERFLOW_NATIVE_FEATURES.has(f));
 
   const systemInstruction = `You are a quantitative trading researcher performing a targeted structural mutation of a candidate StrategySpec (generation ${input.generation}).
 Diagnose the real weaknesses from backtest metrics and propose ONE genuinely improved child StrategySpec JSON.
@@ -358,7 +487,7 @@ Use ONLY features from the allowlist. Never output executable code.`;
 
   const prompt = `Parent: ${input.parentName}
 Spec: ${JSON.stringify(input.parentSpec)}
-Metrics (Discovery): return=${input.metrics.netReturnPct}%, PF=${input.metrics.profitFactor}, expR=${input.metrics.expectancyR}, DD=${input.metrics.maxDrawdownPct}%, trades=${input.metrics.tradeCount}, blockStability=${input.metrics.blockStabilityPct}%, feeDrag=${input.metrics.feeDragPctOfGross}%
+Metrics (Discovery): return=${input.metrics.netReturnPct}%, winRate=${input.metrics.winRatePct}%, PF=${input.metrics.profitFactor}, expR=${input.metrics.expectancyR}, DD=${input.metrics.maxDrawdownPct}%, trades=${input.metrics.tradeCount}, blockStability=${input.metrics.blockStabilityPct}%
 Long: ${input.metrics.longStats.netProfitPct}% (${input.metrics.longStats.tradeCount} trades), Short: ${input.metrics.shortStats.netProfitPct}% (${input.metrics.shortStats.tradeCount} trades)
 Diagnosis: ${input.diagnosis.summary}
 Weaknesses: ${input.diagnosis.weaknesses.map((w) => `${w.code}: ${w.evidence}`).join('; ')}
@@ -383,6 +512,8 @@ Return JSON object with "proposals" array containing exactly 1 evolved StrategyS
       input.slippageBpsPerSide,
       input.allowOrderflow
     );
+    incrementBudgetUsage();
+    saveCachedProposals(cacheKey, 'mutate', list);
     return list[0];
   } catch (err) {
     throw extractGeminiError(err);

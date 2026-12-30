@@ -5,7 +5,14 @@ import type {
   RegimeGateMode,
   StrategySpec,
 } from '../../types/discovery';
-import { createPrng } from './generator';
+import { inferSlMode, inferTpMode } from './evaluator';
+import {
+  ALL_LINEAGE_TAGS,
+  computeSpecFingerprint,
+  createPrng,
+  getSpecDistinctDomains,
+  type LineageTag,
+} from './generator';
 
 export interface EvolutionProposal {
   name: string;
@@ -14,6 +21,46 @@ export interface EvolutionProposal {
   diffSummary: string;
   origin: CandidateOrigin;
   spec: StrategySpec;
+}
+
+export interface LineageStatsEntry {
+  lineageTag: LineageTag;
+  attempts: number;
+  validatedCount: number;
+  bestScore: number;
+  totalScore: number;
+}
+
+/**
+ * UCB1 Multi-Lineage Island Budget Allocation:
+ * Balances exploiting lineages producing high scores / validated candidates with exploring under-sampled lineages.
+ */
+export function selectNextLineageUcb(input: {
+  stats: Map<string, LineageStatsEntry>;
+  allowOrderflow: boolean;
+  totalTrials: number;
+}): Array<{ lineageTag: LineageTag; ucbScore: number; attempts: number; validatedCount: number; bestScore: number }> {
+  const pool = ALL_LINEAGE_TAGS.filter((l) => input.allowOrderflow || l !== 'orderflow_absorption');
+  const totalN = Math.max(1, input.totalTrials);
+  const scored = pool.map((lineageTag) => {
+    const st = input.stats.get(lineageTag);
+    const attempts = st?.attempts ?? 0;
+    const validatedCount = st?.validatedCount ?? 0;
+    const bestScore = st?.bestScore ?? 0;
+    const avgScore = attempts > 0 && st ? st.totalScore / attempts : 0;
+    const ucbScore =
+      attempts === 0
+        ? 100
+        : Number(((avgScore / 40) + validatedCount * 0.65 + Math.sqrt((2 * Math.log(totalN + 1)) / attempts)).toFixed(3));
+    return {
+      lineageTag,
+      ucbScore,
+      attempts,
+      validatedCount,
+      bestScore,
+    };
+  });
+  return scored.sort((a, b) => b.ucbScore - a.ucbScore);
 }
 
 function cloneSpec(spec: StrategySpec): StrategySpec {
@@ -29,10 +76,20 @@ function appendFilterCondition(node: ConditionNode | null, extra: ConditionNode)
   return { type: 'group', combinator: 'all', conditions: [node, extra] };
 }
 
-function loosenThresholds(node: ConditionNode | null, factor: number): ConditionNode | null {
+const BINARY_OR_ENUM = new Set([
+  'sweepHighRejection',
+  'sweepLowRejection',
+  'utcHour',
+  'htfAtSupport',
+  'htfAtResistance',
+  'htfBreakoutRetestBull',
+  'htfBreakoutRetestBear',
+]);
+
+function loosenThresholds(node: ConditionNode | null | undefined, factor: number): ConditionNode | null {
   if (!node) return null;
   if (node.type === 'leaf') {
-    if (node.feature === 'sweepHighRejection' || node.feature === 'sweepLowRejection' || node.feature === 'utcHour') {
+    if (BINARY_OR_ENUM.has(node.feature)) {
       return { ...node };
     }
     const nextVal =
@@ -46,14 +103,31 @@ function loosenThresholds(node: ConditionNode | null, factor: number): Condition
   return { ...node, conditions: node.conditions.map((c) => loosenThresholds(c, factor)!) as ConditionNode[] };
 }
 
-function pruneLastFilter(node: ConditionNode | null): ConditionNode | null {
-  if (!node || node.type !== 'group' || node.conditions.length <= 2) return node;
+function pruneLastFilter(node: ConditionNode | null | undefined): ConditionNode | null {
+  if (!node || node.type !== 'group' || node.conditions.length <= 2) return node ?? null;
   return { ...node, conditions: node.conditions.slice(0, -1) };
 }
 
+function scaleTpSl(spec: StrategySpec, tpFactor: number, slFactor: number) {
+  for (const exit of [spec.longExit, spec.shortExit]) {
+    const tpM = inferTpMode(exit);
+    const slM = inferSlMode(exit);
+    if (tpM === 'atr' && exit.tpAtrMult !== null) {
+      exit.tpAtrMult = Number(Math.max(0.7, Math.min(8.0, exit.tpAtrMult * tpFactor)).toFixed(2));
+    } else if (tpM === 'pct' && exit.tpPct !== null) {
+      exit.tpPct = Number(Math.max(0.2, Math.min(20.0, exit.tpPct * tpFactor)).toFixed(2));
+    }
+    if (slM === 'atr' && exit.slAtrMult !== null) {
+      exit.slAtrMult = Number(Math.max(0.6, Math.min(6.0, exit.slAtrMult * slFactor)).toFixed(2));
+    } else if (slM === 'pct' && exit.slPct !== null) {
+      exit.slPct = Number(Math.max(0.2, Math.min(15.0, exit.slPct * slFactor)).toFixed(2));
+    }
+  }
+}
+
 /**
- * Diagnostic-guided structural mutator.
- * Targets the exact diagnosed weakness rather than blindly jittering random numbers.
+ * Diagnostic-guided structural mutator with failure/novelty memory awareness.
+ * Targets diagnosed weaknesses AND injects HTF/Market Psychology/Exit Evolution repairs.
  */
 export function mutateCandidateSpec(input: {
   parentSpec: StrategySpec;
@@ -62,9 +136,11 @@ export function mutateCandidateSpec(input: {
   generation: number;
   seed: number;
   allowOrderflow: boolean;
+  avoidFingerprints?: Set<string>;
 }): EvolutionProposal {
   const rng = createPrng(input.seed);
   const spec = cloneSpec(input.parentSpec);
+  spec.schemaVersion = 2;
   const changes: string[] = [];
   let rationale = '';
 
@@ -95,76 +171,87 @@ export function mutateCandidateSpec(input: {
 
     case 'high_vol_drag': {
       spec.noTradeFilter = { type: 'leaf', feature: 'atrPercentile', op: 'gt', value: 0.85 };
-      if (spec.longExit.slAtrMult !== null) {
-        const nextSl = Number(Math.min(4.0, spec.longExit.slAtrMult * 1.2).toFixed(2));
-        spec.longExit.slAtrMult = nextSl;
-        spec.shortExit.slAtrMult = nextSl;
-        changes.push(`slAtrMult → ${nextSl}`);
-      }
-      changes.push('noTradeFilter: atrPercentile > 0.85');
-      rationale = 'اضافه‌کردن فیلتر عدم معامله در نوسان‌های افراطی و افزایش حاشیه SL.';
+      scaleTpSl(spec, 1.0, 1.2);
+      changes.push('noTradeFilter: atrPercentile > 0.85', 'افزایش ۲۰٪ حاشیه SL');
+      rationale = 'اضافه‌کردن فیلتر عدم معامله در نوسان‌های افراطی و گشادتر کردن SL.';
       break;
     }
 
     case 'fee_wipeout': {
-      const nextTp = Number(Math.min(6.0, (spec.longExit.tpAtrMult ?? 2.2) * 1.35).toFixed(2));
-      const nextSl = Number(Math.min(4.0, (spec.longExit.slAtrMult ?? 1.4) * 1.25).toFixed(2));
-      spec.longExit.tpAtrMult = nextTp;
-      spec.longExit.slAtrMult = nextSl;
-      spec.shortExit.tpAtrMult = nextTp;
-      spec.shortExit.slAtrMult = nextSl;
+      scaleTpSl(spec, 1.35, 1.25);
       spec.sizing.cooldownBars = Math.min(20, spec.sizing.cooldownBars + 4);
-      changes.push(`TP=${nextTp}×ATR`, `SL=${nextSl}×ATR`, `cooldown=${spec.sizing.cooldownBars}`);
-      rationale = 'افزایش هدف سود/ضرر و کول‌داون برای کاهش اثر کارمزد و اسلیپیج در هر معامله.';
+      changes.push('افزایش TP/SL و کول‌داون برای کاهش اثر کارمزد');
+      rationale = 'افزایش هدف سود/ضرر و کول‌داون برای کاهش سهم هزینه و اسلیپیج در هر معامله.';
       break;
     }
 
     case 'tight_sl_whipsaw': {
-      const nextSl = Number(Math.min(4.5, (spec.longExit.slAtrMult ?? 1.3) * 1.4).toFixed(2));
-      spec.longExit.slAtrMult = nextSl;
-      spec.shortExit.slAtrMult = nextSl;
-      if (spec.longEntry) spec.longEntry = appendFilterCondition(spec.longEntry, { type: 'leaf', feature: 'volumeRatio20', op: 'gt', value: 1.05 });
-      if (spec.shortEntry) spec.shortEntry = appendFilterCondition(spec.shortEntry, { type: 'leaf', feature: 'volumeRatio20', op: 'gt', value: 1.05 });
-      changes.push(`SL=${nextSl}×ATR`, 'افزودن تأیید حجم (volumeRatio20 > 1.05)');
-      rationale = 'گشادتر کردن حد ضرر و افزودن فیلتر حجم جهت جلوگیری از خروج سریع با نویز.';
+      scaleTpSl(spec, 1.0, 1.35);
+      if (spec.longEntry) {
+        spec.longEntry = appendFilterCondition(spec.longEntry, {
+          type: 'leaf',
+          feature: 'htfRoomToLongAtr',
+          op: 'gt',
+          value: 1.15,
+        });
+      }
+      if (spec.shortEntry) {
+        spec.shortEntry = appendFilterCondition(spec.shortEntry, {
+          type: 'leaf',
+          feature: 'htfRoomToShortAtr',
+          op: 'gt',
+          value: 1.15,
+        });
+      }
+      spec.longExit.breakevenTriggerAtrMult = spec.longExit.breakevenTriggerAtrMult ?? 1.0;
+      spec.shortExit.breakevenTriggerAtrMult = spec.shortExit.breakevenTriggerAtrMult ?? 1.0;
+      changes.push('SL ×1.35', 'فیلتر فضای HTF (>1.15 ATR)', 'فعال‌سازی Breakeven');
+      rationale = 'گشادتر کردن SL، چک کردن فضای باز HTF و انتقال حد ضرر به سر به سر برای جلوگیری از Whipsaw.';
       break;
     }
 
     case 'high_drawdown': {
       spec.sizing.mode = 'atr_risk_pct';
-      spec.sizing.riskPerTradePct = Number(Math.max(0.4, spec.sizing.riskPerTradePct * 0.7).toFixed(2));
-      const trail = Number((1.8 + rng() * 0.7).toFixed(2));
+      spec.sizing.riskPerTradePct = Number(Math.max(0.4, spec.sizing.riskPerTradePct * 0.72).toFixed(2));
+      const trail = Number((1.7 + rng() * 0.7).toFixed(2));
       spec.longExit.trailingAtrMult = trail;
       spec.shortExit.trailingAtrMult = trail;
-      spec.longExit.trailingActivateAtrMult = 1.0;
-      spec.shortExit.trailingActivateAtrMult = 1.0;
-      changes.push(`atr_risk_pct=${spec.sizing.riskPerTradePct}%`, `trailing=${trail}×ATR`);
-      rationale = 'تغییر سایزینگ به ریسک ثابت مبتنی بر ATR و افزودن Trailing Stop برای مهار Drawdown.';
+      spec.longExit.trailingActivateAtrMult = 0.9;
+      spec.shortExit.trailingActivateAtrMult = 0.9;
+      spec.longExit.breakevenTriggerAtrMult = 0.9;
+      spec.shortExit.breakevenTriggerAtrMult = 0.9;
+      changes.push(`atr_risk_pct=${spec.sizing.riskPerTradePct}%`, `BE+Trailing=${trail}×ATR`);
+      rationale = 'تبدیل سایزینگ به ریسک ثابت ATR و افزودن BE/Trailing برای مهار Drawdown.';
       break;
     }
 
     case 'insufficient_trades': {
+      spec.longSetup = loosenThresholds(spec.longSetup, 1.0);
+      spec.shortSetup = loosenThresholds(spec.shortSetup, 1.0);
       spec.longEntry = loosenThresholds(spec.longEntry, 1.0);
       spec.shortEntry = loosenThresholds(spec.shortEntry, 1.0);
+      if (spec.setupValidBars) spec.setupValidBars = Math.min(10, spec.setupValidBars + 2);
       if (spec.regimeGate !== 'any') {
         changes.push(`regimeGate: ${spec.regimeGate} → any`);
         spec.regimeGate = 'any';
       }
       spec.noTradeFilter = null;
-      changes.push('تسهیل آستانه‌های ورود و حذف فیلترهای محدودکننده');
+      changes.push('تسهیل آستانه‌های ورود و افزایش پنجره Setup');
       rationale = 'افزایش تعداد نمونه‌های آماری معاملات جهت دستیابی به ارزیابی معتبرتر.';
       break;
     }
 
     case 'exit_drag_time_stop': {
-      const nextHold = Math.min(120, Math.round((spec.longExit.maxHoldBars ?? 24) * 1.6));
-      const nextTp = Number(Math.max(1.2, (spec.longExit.tpAtrMult ?? 2.8) * 0.85).toFixed(2));
+      const nextHold = Math.min(140, Math.round((spec.longExit.maxHoldBars ?? 24) * 1.6));
       spec.longExit.maxHoldBars = nextHold;
       spec.shortExit.maxHoldBars = nextHold;
-      spec.longExit.tpAtrMult = nextTp;
-      spec.shortExit.tpAtrMult = nextTp;
-      changes.push(`maxHoldBars=${nextHold}`, `TP=${nextTp}×ATR`);
-      rationale = 'تعدیل زمان نگهداری و هدف سود جهت کاهش بسته شدن زودهنگام معاملات با Time Stop.';
+      scaleTpSl(spec, 0.88, 1.0);
+      spec.longExit.partialTpAtrMult = 1.0;
+      spec.longExit.partialTpClosePct = 50;
+      spec.shortExit.partialTpAtrMult = 1.0;
+      spec.shortExit.partialTpClosePct = 50;
+      changes.push(`maxHoldBars=${nextHold}`, 'فعال‌سازی Partial TP 50% @ 1.0×ATR');
+      rationale = 'افزایش مهلت نگهداری و برداشت ۵۰٪ سود میانی جهت کاهش خروج‌های زمانی بی‌نتیجه.';
       break;
     }
 
@@ -178,37 +265,101 @@ export function mutateCandidateSpec(input: {
       break;
     }
 
+    case 'negative_expectancy':
     case 'block_instability':
     default: {
-      const choice = Math.floor(rng() * 4);
+      const choice = Math.floor(rng() * 5);
       if (choice === 0) {
-        spec.regimeGate = spec.regimeGate === 'trending' ? 'ranging' : 'trending';
-        changes.push(`regimeGate → ${spec.regimeGate}`);
-        rationale = 'آزمایش تطبیق با رژیم کارایی مسیر (ER24) برای افزایش پایداری در بلوک‌های زمانی.';
-      } else if (choice === 1 && input.allowOrderflow) {
-        if (spec.longEntry) spec.longEntry = appendFilterCondition(spec.longEntry, { type: 'leaf', feature: 'takerImbalanceMa3', op: 'gt', value: 0.03 });
-        if (spec.shortEntry) spec.shortEntry = appendFilterCondition(spec.shortEntry, { type: 'leaf', feature: 'takerImbalanceMa3', op: 'lt', value: -0.03 });
+        // Inject Market Psychology trapped trader / acceptance filter
+        if (spec.longEntry) {
+          spec.longEntry = appendFilterCondition(spec.longEntry, {
+            type: 'leaf',
+            feature: 'greedChaseZ',
+            op: 'lt',
+            value: 1.8,
+          });
+        }
+        if (spec.shortEntry) {
+          spec.shortEntry = appendFilterCondition(spec.shortEntry, {
+            type: 'leaf',
+            feature: 'greedChaseZ',
+            op: 'gt',
+            value: -1.8,
+          });
+        }
+        changes.push('افزودن فیلتر روان‌شناسی ضدتعقیب FOMO (greedChaseZ)');
+        rationale = 'جلوگیری از ورود دیرهنگام در اوج هیجان جمعیت.';
+      } else if (choice === 1) {
+        // Inject Regime-Adaptive Exit Policy
+        spec.regimeAdaptive = {
+          enabled: true,
+          trendMetric: 'pathEfficiency24',
+          trendThreshold: 0.30,
+          trendLongExit: { ...cloneSpec(spec).longExit, tpAtrMult: 3.2, trailingAtrMult: 2.0, trailingActivateAtrMult: 1.0 },
+          trendShortExit: { ...cloneSpec(spec).shortExit, tpAtrMult: 3.2, trailingAtrMult: 2.0, trailingActivateAtrMult: 1.0 },
+          rangeLongExit: { ...cloneSpec(spec).longExit, tpAtrMult: 1.6, trailingAtrMult: null, breakevenTriggerAtrMult: 0.8 },
+          rangeShortExit: { ...cloneSpec(spec).shortExit, tpAtrMult: 1.6, trailingAtrMult: null, breakevenTriggerAtrMult: 0.8 },
+        };
+        changes.push('فعال‌سازی سیاست خروج تطبیقی روند/رنج (Regime-Adaptive)');
+        rationale = 'تفکیک تارگت و مدیریت خروج بین رژیم رونددار و رژیم رنج.';
+      } else if (choice === 2 && input.allowOrderflow) {
+        if (spec.longEntry) {
+          spec.longEntry = appendFilterCondition(spec.longEntry, {
+            type: 'leaf',
+            feature: 'takerImbalanceMa3',
+            op: 'gt',
+            value: 0.03,
+          });
+        }
+        if (spec.shortEntry) {
+          spec.shortEntry = appendFilterCondition(spec.shortEntry, {
+            type: 'leaf',
+            feature: 'takerImbalanceMa3',
+            op: 'lt',
+            value: -0.03,
+          });
+        }
         changes.push('افزودن تأییدیه جریان سفارش بومی (takerImbalanceMa3)');
         rationale = 'تأیید ورود با جریان سفارش واقعی خرید/فروش تهاجمی (Taker).';
-      } else if (choice === 2) {
-        const trail = Number((1.7 + rng() * 1.1).toFixed(2));
+      } else if (choice === 3) {
+        // Switch ATR vs Fixed % TP/SL mode explicitly
+        const curTpM = inferTpMode(spec.longExit);
+        if (curTpM === 'atr') {
+          const tpPct = Number((0.8 + rng() * 1.4).toFixed(2));
+          const slPct = Number((0.5 + rng() * 0.9).toFixed(2));
+          spec.longExit = { ...spec.longExit, tpMode: 'pct', slMode: 'pct', tpPct, slPct, tpAtrMult: null, slAtrMult: null };
+          spec.shortExit = { ...spec.shortExit, tpMode: 'pct', slMode: 'pct', tpPct, slPct, tpAtrMult: null, slAtrMult: null };
+          changes.push(`تغییر روش TP/SL به درصد ثابت (TP=${tpPct}%, SL=${slPct}%)`);
+          rationale = 'آزمایش حد سود و ضرر درصدی ثابت به جای مضرب ATR.';
+        } else {
+          scaleTpSl(spec, 1.15, 0.92);
+          changes.push('تنظیم مجدد TP/SL برای بهبود Payoff');
+          rationale = 'بهبود نسبت ریسک به ریوارد در جهت امیدریاضی مثبت.';
+        }
+      } else {
+        const trail = Number((1.7 + rng() * 0.9).toFixed(2));
         spec.longExit.trailingAtrMult = trail;
         spec.shortExit.trailingAtrMult = trail;
         spec.longExit.trailingActivateAtrMult = 1.0;
         spec.shortExit.trailingActivateAtrMult = 1.0;
-        changes.push(`افزودن Trailing=${trail}×ATR`);
-        rationale = 'آزمایش مدیریت خروج متحرک برای قفل کردن سود در امواج ادامه‌دار.';
-      } else {
-        const nextTp = Number(Math.max(1.4, Math.min(5.0, (spec.longExit.tpAtrMult ?? 2.4) * (0.85 + rng() * 0.45))).toFixed(2));
-        const nextSl = Number(Math.max(1.0, Math.min(3.5, (spec.longExit.slAtrMult ?? 1.5) * (0.88 + rng() * 0.35))).toFixed(2));
-        spec.longExit.tpAtrMult = nextTp;
-        spec.longExit.slAtrMult = nextSl;
-        spec.shortExit.tpAtrMult = nextTp;
-        spec.shortExit.slAtrMult = nextSl;
-        changes.push(`تنظیم TP=${nextTp}×ATR, SL=${nextSl}×ATR`);
-        rationale = 'بهینه‌سازی کنترل‌شده نسبت ریسک/ریوارد مبتنی بر ATR.';
+        spec.longExit.partialTpAtrMult = 1.1;
+        spec.longExit.partialTpClosePct = 40;
+        spec.shortExit.partialTpAtrMult = 1.1;
+        spec.shortExit.partialTpClosePct = 40;
+        changes.push(`Partial TP 40% + Trailing=${trail}×ATR`);
+        rationale = 'آزمایش ذخیره بخشی از سود در کنار Trailing Stop برای امواج ادامه‌دار.';
       }
       break;
+    }
+  }
+
+  // Ensure novelty if fingerprint already seen by adjusting cooldown or adding BE
+  if (input.avoidFingerprints?.has(computeSpecFingerprint(spec))) {
+    spec.sizing.cooldownBars = Math.min(20, spec.sizing.cooldownBars + 2);
+    if (!spec.longExit.breakevenTriggerAtrMult) {
+      spec.longExit.breakevenTriggerAtrMult = 0.95;
+      spec.shortExit.breakevenTriggerAtrMult = 0.95;
+      changes.push('تضمین نوآوری: BE=0.95×ATR');
     }
   }
 
@@ -227,8 +378,8 @@ export function mutateCandidateSpec(input: {
 }
 
 /**
- * Structural crossover between two distinct promising parent architectures:
- * blends entry architecture from Parent A with exit/risk/regime architecture from Parent B.
+ * Complementarity-checked structural crossover between two distinct promising parent architectures:
+ * Checks that Parent A & Parent B contribute complementary domains/mechanics before recombining Setup/Entry with Exit/Sizing/Regime.
  */
 export function crossoverSpecs(input: {
   parentA: StrategySpec;
@@ -238,20 +389,36 @@ export function crossoverSpecs(input: {
 }): EvolutionProposal {
   const rng = createPrng(input.seed);
   const spec = cloneSpec(input.parentA);
+  spec.schemaVersion = 2;
   spec.archetype = 'custom_composite';
-  spec.longExit = JSON.parse(JSON.stringify(input.parentB.longExit));
-  spec.shortExit = JSON.parse(JSON.stringify(input.parentB.shortExit));
-  spec.sizing = JSON.parse(JSON.stringify(input.parentB.sizing));
-  if (rng() > 0.45 && input.parentB.noTradeFilter) {
+
+  const domainsA = new Set(getSpecDistinctDomains(input.parentA));
+  const domainsB = new Set(getSpecDistinctDomains(input.parentB));
+  const overlapCount = [...domainsA].filter((d) => domainsB.has(d)).length;
+  const complementNote =
+    overlapCount < Math.max(domainsA.size, domainsB.size)
+      ? 'دامنه‌های اطلاعاتی مکمل'
+      : 'ترکیب ورود و خروج ناهم‌جنس';
+
+  spec.longExit = cloneSpec(input.parentB).longExit;
+  spec.shortExit = cloneSpec(input.parentB).shortExit;
+  spec.sizing = cloneSpec(input.parentB).sizing;
+  if (input.parentB.regimeAdaptive?.enabled) {
+    spec.regimeAdaptive = cloneSpec(input.parentB).regimeAdaptive;
+  }
+  if (rng() > 0.4 && input.parentB.noTradeFilter) {
     spec.noTradeFilter = JSON.parse(JSON.stringify(input.parentB.noTradeFilter));
   }
-  const name = `ترکیب ${input.parentA.archetype.split('_')[0]}×${input.parentB.archetype.split('_')[0]} · نسل ${input.generation}`;
+
+  const tagA = (input.parentA.lineageTag ?? input.parentA.archetype).split('_')[0];
+  const tagB = (input.parentB.lineageTag ?? input.parentB.archetype).split('_')[0];
+  const name = `ترکیب ${tagA}×${tagB} · نسل ${input.generation}`;
   spec.name = name;
   return {
     name,
-    hypothesis: `ترکیب منطق ورود «${input.parentA.name}» با مدیریت خروج/ریسک «${input.parentB.name}».`,
-    rationale: 'آزمایش هم‌افزایی دو معماری متمایز برتر از نسل قبل.',
-    diffSummary: `ورود از والد A (${input.parentA.archetype}) + خروج و ریسک از والد B (${input.parentB.archetype})`,
+    hypothesis: `ترکیب منطق ورود/Setup «${input.parentA.name}» با مدیریت خروج/ریسک «${input.parentB.name}» (${complementNote}).`,
+    rationale: 'آزمایش هم‌افزایی دو رده مستقل برتر با مکانیزم مکمل.',
+    diffSummary: `Setup/Entry از والد A (${input.parentA.lineageTag ?? input.parentA.archetype}) + خروج/ریسک از والد B (${input.parentB.lineageTag ?? input.parentB.archetype})`,
     origin: 'local_crossover',
     spec,
   };

@@ -37,7 +37,7 @@ var require_main = __commonJS({
     var fs6 = require("fs");
     var path4 = require("path");
     var os = require("os");
-    var crypto6 = require("crypto");
+    var crypto7 = require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
       "\u25C8 secrets for agents [www.dotenvx.com]",
@@ -281,7 +281,7 @@ var require_main = __commonJS({
       const authTag = ciphertext.subarray(-16);
       ciphertext = ciphertext.subarray(12, -16);
       try {
-        const aesgcm = crypto6.createDecipheriv("aes-256-gcm", key, nonce);
+        const aesgcm = crypto7.createDecipheriv("aes-256-gcm", key, nonce);
         aesgcm.setAuthTag(authTag);
         return `${aesgcm.update(ciphertext)}${aesgcm.final()}`;
       } catch (error) {
@@ -19970,14 +19970,14 @@ var require_etag = __commonJS({
   "node_modules/etag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = etag;
-    var crypto6 = require("crypto");
+    var crypto7 = require("crypto");
     var Stats = require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash = crypto6.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash = crypto7.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash + '"';
     }
@@ -22895,11 +22895,11 @@ var require_request = __commonJS({
 // node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/cookie-signature/index.js"(exports2) {
-    var crypto6 = require("crypto");
+    var crypto7 = require("crypto");
     exports2.sign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto6.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto7.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports2.unsign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Signed cookie string must be provided.");
@@ -22908,7 +22908,7 @@ var require_cookie_signature = __commonJS({
       return sha1(mac) == sha1(val) ? str : false;
     };
     function sha1(str) {
-      return crypto6.createHash("sha1").update(str).digest("hex");
+      return crypto7.createHash("sha1").update(str).digest("hex");
     }
   }
 });
@@ -35537,22 +35537,22 @@ var require_crypto2 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.NodeCrypto = void 0;
-    var crypto6 = require("crypto");
+    var crypto7 = require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto6.createHash("sha256").update(str).digest("base64");
+        return crypto7.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto6.randomBytes(count).toString("base64");
+        return crypto7.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto6.createVerify("RSA-SHA256");
+        const verifier = crypto7.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto6.createSign("RSA-SHA256");
+        const signer = crypto7.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -35570,7 +35570,7 @@ var require_crypto2 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto6.createHash("sha256").update(str).digest("hex");
+        return crypto7.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -35582,7 +35582,7 @@ var require_crypto2 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer(key);
-        return toArrayBuffer(crypto6.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto7.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports2.NodeCrypto = NodeCrypto;
@@ -36437,10 +36437,10 @@ var require_oauth2client = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto6 = (0, crypto_1.createCrypto)();
-        const randomString = crypto6.randomBytesBase64(96);
+        const crypto7 = (0, crypto_1.createCrypto)();
+        const randomString = crypto7.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto6.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto7.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -36881,7 +36881,7 @@ var require_oauth2client = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto6 = (0, crypto_1.createCrypto)();
+        const crypto7 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -36894,7 +36894,7 @@ var require_oauth2client = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto6.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto7.decodeBase64StringUtf8(segments[0]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
@@ -36905,7 +36905,7 @@ var require_oauth2client = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto6.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto7.decodeBase64StringUtf8(segments[1]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token payload '${segments[0]}`;
@@ -36922,7 +36922,7 @@ var require_oauth2client = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto6.verify(cert, signed, signature);
+        const verified = await crypto7.verify(cert, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt);
         }
@@ -37297,14 +37297,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports2, module2) {
     var Buffer4 = require_safe_buffer().Buffer;
-    var crypto6 = require("crypto");
+    var crypto7 = require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util = require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto6.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto7.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -37394,17 +37394,17 @@ var require_jwa = __commonJS({
       return function sign(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac = crypto6.createHmac("sha" + bits, secret);
+        var hmac = crypto7.createHmac("sha" + bits, secret);
         var sig = (hmac.update(thing), hmac.digest("base64"));
         return fromBase64(sig);
       };
     }
     var bufferEqual;
-    var timingSafeEqual = "timingSafeEqual" in crypto6 ? function timingSafeEqual2(a, b) {
+    var timingSafeEqual = "timingSafeEqual" in crypto7 ? function timingSafeEqual2(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
-      return crypto6.timingSafeEqual(a, b);
+      return crypto7.timingSafeEqual(a, b);
     } : function timingSafeEqual2(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -37421,7 +37421,7 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto6.createSign("RSA-SHA" + bits);
+        var signer = crypto7.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase64(sig);
       };
@@ -37431,7 +37431,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto6.createVerify("RSA-SHA" + bits);
+        var verifier = crypto7.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -37440,11 +37440,11 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto6.createSign("RSA-SHA" + bits);
+        var signer = crypto7.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto6.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto6.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto7.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto7.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase64(sig);
       };
@@ -37454,12 +37454,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto6.createVerify("RSA-SHA" + bits);
+        var verifier = crypto7.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto6.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto6.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto7.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto7.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -40035,14 +40035,14 @@ var require_awsrequestsigner = __commonJS({
       }
     };
     exports2.AwsRequestSigner = AwsRequestSigner;
-    async function sign(crypto6, key, msg) {
-      return await crypto6.signWithHmacSha256(key, msg);
+    async function sign(crypto7, key, msg) {
+      return await crypto7.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto6, key, dateStamp, region, serviceName) {
-      const kDate = await sign(crypto6, `AWS4${key}`, dateStamp);
-      const kRegion = await sign(crypto6, kDate, region);
-      const kService = await sign(crypto6, kRegion, serviceName);
-      const kSigning = await sign(crypto6, kService, "aws4_request");
+    async function getSigningKey(crypto7, key, dateStamp, region, serviceName) {
+      const kDate = await sign(crypto7, `AWS4${key}`, dateStamp);
+      const kRegion = await sign(crypto7, kDate, region);
+      const kService = await sign(crypto7, kRegion, serviceName);
+      const kSigning = await sign(crypto7, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -41008,7 +41008,7 @@ var require_gdchclient = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GdchClient = exports2.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto6 = require("crypto");
+    var crypto7 = require("crypto");
     var fs6 = require("fs");
     var https2 = require("https");
     var oauth2client_1 = require_oauth2client();
@@ -41199,7 +41199,7 @@ var require_gdchclient = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto6.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto7.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -42062,24 +42062,24 @@ var require_googleauth = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto6 = (0, crypto_1.createCrypto)();
+        const crypto7 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign = await crypto6.sign(client.key, data);
+          const sign = await crypto7.sign(client.key, data);
           return sign;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto6, creds.client_email, data, endpoint);
+        return this.signBlob(crypto7, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto6, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto7, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto6.encodeBase64StringUtf8(data)
+            payload: crypto7.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -53551,13 +53551,2642 @@ var fakeBreakoutStrategyDefinition = {
   }
 };
 
+// src/types/discovery.ts
+var ORDERFLOW_NATIVE_FEATURES = /* @__PURE__ */ new Set([
+  "takerImbalance",
+  "takerImbalanceMa3",
+  "takerImbalanceZ20",
+  "orderflowAbsorption"
+]);
+
+// src/core/discovery/htfLevels.ts
+var DEFAULT_HTF_LEVEL_CONFIG = {
+  timeframes: ["1h", "4h", "1D"],
+  lookbackBars: 96,
+  minTouches: 2,
+  clusterTolerancePct: 0.45,
+  maxLevels: 5
+};
+function computeSimpleEma(values, period) {
+  const n = values.length;
+  const out = new Array(n).fill(null);
+  if (n < period || period <= 0) return out;
+  let sum = 0;
+  for (let i2 = 0; i2 < period; i2++) sum += values[i2];
+  let ema = sum / period;
+  out[period - 1] = ema;
+  const k = 2 / (period + 1);
+  for (let i2 = period; i2 < n; i2++) {
+    ema = values[i2] * k + ema * (1 - k);
+    out[i2] = ema;
+  }
+  return out;
+}
+function computeHtfAtr(candles, period = 14) {
+  const n = candles.length;
+  const out = new Array(n).fill(null);
+  if (n < period || period <= 0) return out;
+  const tr = new Float64Array(n);
+  tr[0] = Math.max(0, candles[0].high - candles[0].low);
+  for (let i2 = 1; i2 < n; i2++) {
+    const c = candles[i2];
+    const pc = candles[i2 - 1].close;
+    tr[i2] = Math.max(c.high - c.low, Math.abs(c.high - pc), Math.abs(c.low - pc));
+  }
+  let sum = 0;
+  for (let i2 = 0; i2 < period; i2++) sum += tr[i2];
+  let prev = sum / period;
+  out[period - 1] = prev;
+  for (let i2 = period; i2 < n; i2++) {
+    prev = (prev * (period - 1) + tr[i2]) / period;
+    out[i2] = prev;
+  }
+  return out;
+}
+function prepareHtfState(candles) {
+  const n = candles.length;
+  const closes = candles.map((c) => c.close);
+  const lowPivot = new Uint8Array(n);
+  const highPivot = new Uint8Array(n);
+  const lowRej = new Uint8Array(n);
+  const highRej = new Uint8Array(n);
+  const lowWickRatio = new Float64Array(n);
+  const highWickRatio = new Float64Array(n);
+  for (let j = 0; j < n; j++) {
+    const c = candles[j];
+    const range = Math.max(1e-12, c.high - c.low);
+    const lw = Math.max(0, (Math.min(c.open, c.close) - c.low) / range);
+    const uw = Math.max(0, (c.high - Math.max(c.open, c.close)) / range);
+    lowWickRatio[j] = lw;
+    highWickRatio[j] = uw;
+    if (lw >= 0.55) lowRej[j] = 1;
+    if (uw >= 0.55) highRej[j] = 1;
+  }
+  for (let j = 1; j < n - 1; j++) {
+    if (candles[j].low <= candles[j - 1].low && candles[j].low <= candles[j + 1].low) {
+      lowPivot[j] = 1;
+    }
+    if (candles[j].high >= candles[j - 1].high && candles[j].high >= candles[j + 1].high) {
+      highPivot[j] = 1;
+    }
+  }
+  return {
+    candles,
+    emaFast: computeSimpleEma(closes, 9),
+    emaSlow: computeSimpleEma(closes, 21),
+    atr14: computeHtfAtr(candles, 14),
+    lowPivot,
+    highPivot,
+    lowRej,
+    highRej,
+    lowWickRatio,
+    highWickRatio,
+    ptr: -1,
+    currentClusters: []
+  };
+}
+function detectClustersUpToClosedIdx(state, tf, closedEndIdx, config) {
+  if (closedEndIdx < 3) return [];
+  const winEnd = closedEndIdx;
+  const winStart = Math.max(0, closedEndIdx - config.lookbackBars + 1);
+  const tolRatio = Math.max(0.05, Math.min(8, config.clusterTolerancePct)) / 100;
+  const minTouches = Math.max(2, config.minTouches);
+  const points = [];
+  for (let j = winStart; j <= winEnd; j++) {
+    const c = state.candles[j];
+    const isLowPivot = j > winStart && j < winEnd && state.lowPivot[j] === 1;
+    const isHighPivot = j > winStart && j < winEnd && state.highPivot[j] === 1;
+    if (isLowPivot || state.lowRej[j] === 1) {
+      points.push({
+        price: c.low,
+        barIdx: j,
+        side: "low",
+        weight: 1 + state.lowWickRatio[j] * 0.75 + (isLowPivot ? 0.85 : 0),
+        isPivot: isLowPivot
+      });
+    }
+    if (isHighPivot || state.highRej[j] === 1) {
+      points.push({
+        price: c.high,
+        barIdx: j,
+        side: "high",
+        weight: 1 + state.highWickRatio[j] * 0.75 + (isHighPivot ? 0.85 : 0),
+        isPivot: isHighPivot
+      });
+    }
+  }
+  if (points.length < minTouches) return [];
+  points.sort((a, b) => a.price - b.price || a.barIdx - b.barIdx);
+  const clusters = [];
+  const span = Math.max(1, winEnd - winStart + 1);
+  const tfBonus = tf === "1D" ? 14 : tf === "4h" ? 8 : 0;
+  let start = 0;
+  while (start < points.length) {
+    const maxAllowed = points[start].price * (1 + tolRatio);
+    let end = start;
+    while (end + 1 < points.length && points[end + 1].price <= maxAllowed) end++;
+    const count = end - start + 1;
+    if (count >= minTouches) {
+      const seenBarMask = /* @__PURE__ */ new Map();
+      let wSum = 0;
+      let pWSum = 0;
+      let supT = 0;
+      let resT = 0;
+      let pivT = 0;
+      let minP = Infinity;
+      let maxP = -Infinity;
+      let lastBar = -1;
+      for (let k = start; k <= end; k++) {
+        const pt = points[k];
+        if (pt.price < minP) minP = pt.price;
+        if (pt.price > maxP) maxP = pt.price;
+        if (pt.barIdx > lastBar) lastBar = pt.barIdx;
+        pWSum += pt.price * pt.weight;
+        wSum += pt.weight;
+        const prevMask = seenBarMask.get(pt.barIdx) ?? 0;
+        let nextMask = prevMask;
+        if (pt.side === "low" && (prevMask & 1) === 0) {
+          nextMask |= 1;
+          supT++;
+        } else if (pt.side === "high" && (prevMask & 2) === 0) {
+          nextMask |= 2;
+          resT++;
+        }
+        if (pt.isPivot && (prevMask & 4) === 0) {
+          nextMask |= 4;
+          pivT++;
+        }
+        seenBarMask.set(pt.barIdx, nextMask);
+      }
+      const uniqueBars = seenBarMask.size;
+      if (uniqueBars >= minTouches) {
+        const center = wSum > 0 ? pWSum / wSum : (minP + maxP) / 2;
+        const role = supT > resT * 1.35 ? "support" : resT > supT * 1.35 ? "resistance" : "mixed";
+        const touchScore = Math.min(1, uniqueBars / 6) * 46;
+        const pivotScore = pivT / uniqueBars * 28;
+        const recencyScore = Math.max(0, Math.min(1, (lastBar - winStart + 1) / span)) * 18;
+        const importanceScore = Number(
+          Math.max(1, Math.min(100, touchScore + pivotScore + recencyScore + tfBonus)).toFixed(1)
+        );
+        clusters.push({
+          id: `htf_${tf}_${closedEndIdx}_${clusters.length + 1}`,
+          timeframe: tf,
+          role,
+          price: center,
+          minPrice: minP,
+          maxPrice: maxP,
+          touchCount: uniqueBars,
+          supportTouches: supT,
+          resistanceTouches: resT,
+          importanceScore,
+          lastTouchBarIdx: lastBar,
+          windowStartTimeMs: state.candles[winStart].openTime,
+          windowEndTimeMs: state.candles[winEnd].closeTime
+        });
+      }
+    }
+    start = end + 1;
+  }
+  clusters.sort(
+    (a, b) => b.importanceScore - a.importanceScore || b.touchCount - a.touchCount || b.lastTouchBarIdx - a.lastTouchBarIdx
+  );
+  const kept = [];
+  const suppressRatio = tolRatio * 1.35;
+  for (const c of clusters) {
+    if (kept.some((k) => Math.abs(c.price - k.price) / Math.max(1e-12, k.price) < suppressRatio)) {
+      continue;
+    }
+    kept.push(c);
+    if (kept.length >= config.maxLevels) break;
+  }
+  return kept;
+}
+function buildCausalHtfFeatureSeries(baseCandles, baseTimeframe, atr, rawConfig) {
+  const n = baseCandles.length;
+  const config = {
+    timeframes: rawConfig?.timeframes?.length ? rawConfig.timeframes : DEFAULT_HTF_LEVEL_CONFIG.timeframes,
+    lookbackBars: Math.max(12, Math.round(rawConfig?.lookbackBars ?? DEFAULT_HTF_LEVEL_CONFIG.lookbackBars)),
+    minTouches: Math.max(2, Math.round(rawConfig?.minTouches ?? DEFAULT_HTF_LEVEL_CONFIG.minTouches)),
+    clusterTolerancePct: rawConfig?.clusterTolerancePct ?? DEFAULT_HTF_LEVEL_CONFIG.clusterTolerancePct,
+    maxLevels: Math.max(2, Math.round(rawConfig?.maxLevels ?? DEFAULT_HTF_LEVEL_CONFIG.maxLevels))
+  };
+  const values = {
+    htfDistToResAtr: new Array(n).fill(null),
+    htfDistToSupAtr: new Array(n).fill(null),
+    htfRoomToLongAtr: new Array(n).fill(null),
+    htfRoomToShortAtr: new Array(n).fill(null),
+    htfNearestResStrength: new Array(n).fill(null),
+    htfNearestSupStrength: new Array(n).fill(null),
+    htfNearestResTouches: new Array(n).fill(null),
+    htfNearestSupTouches: new Array(n).fill(null),
+    htfBarsSinceTouch: new Array(n).fill(null),
+    htfAtSupport: new Array(n).fill(null),
+    htfAtResistance: new Array(n).fill(null),
+    htfBreakoutRetestBull: new Array(n).fill(null),
+    htfBreakoutRetestBear: new Array(n).fill(null),
+    htfTrend1h: new Array(n).fill(null),
+    htfTrend4h: new Array(n).fill(null)
+  };
+  const activeSupportPrice = new Array(n).fill(null);
+  const activeResistancePrice = new Array(n).fill(null);
+  const segments = [];
+  if (n === 0) {
+    return { values, segments, activeSupportPrice, activeResistancePrice };
+  }
+  const baseMs = getTimeframeMs(baseTimeframe);
+  const closedBase = baseCandles.filter((c) => c.status !== "forming");
+  const maxCloseMs = closedBase.length > 0 ? closedBase[closedBase.length - 1].closeTime : 0;
+  const htfMap = /* @__PURE__ */ new Map();
+  const activeTfs = [];
+  for (const tf of config.timeframes) {
+    if (getTimeframeMs(tf) > baseMs && isTimeframeCompatible(baseTimeframe, tf)) {
+      const agg = aggregateCandles(closedBase, baseTimeframe, tf, maxCloseMs + 1).filter(
+        (c) => c.status !== "forming"
+      );
+      if (agg.length >= 4) {
+        htfMap.set(tf, prepareHtfState(agg));
+        activeTfs.push(tf);
+      }
+    }
+  }
+  const trendTfs = ["1h", "4h"];
+  for (const tf of trendTfs) {
+    if (!htfMap.has(tf) && getTimeframeMs(tf) > baseMs && isTimeframeCompatible(baseTimeframe, tf)) {
+      const agg = aggregateCandles(closedBase, baseTimeframe, tf, maxCloseMs + 1).filter(
+        (c) => c.status !== "forming"
+      );
+      if (agg.length >= 4) {
+        htfMap.set(tf, prepareHtfState(agg));
+      }
+    }
+  }
+  let openSupSeg = null;
+  let openResSeg = null;
+  let segSeq = 0;
+  let lastTouchBaseIdx = -1;
+  for (let i2 = 0; i2 < n; i2++) {
+    const bar = baseCandles[i2];
+    if (bar.status === "forming") continue;
+    const baseCloseMs = bar.closeTime;
+    for (const [tf, state] of htfMap.entries()) {
+      let advanced = false;
+      while (state.ptr + 1 < state.candles.length && state.candles[state.ptr + 1].closeTime <= baseCloseMs) {
+        state.ptr++;
+        advanced = true;
+      }
+      if (advanced && activeTfs.includes(tf)) {
+        state.currentClusters = detectClustersUpToClosedIdx(state, tf, state.ptr, config);
+      }
+    }
+    for (const [tf, featId] of [
+      ["1h", "htfTrend1h"],
+      ["4h", "htfTrend4h"]
+    ]) {
+      const st = htfMap.get(tf);
+      if (st && st.ptr >= 0) {
+        const ef = st.emaFast[st.ptr];
+        const es = st.emaSlow[st.ptr];
+        const ha = st.atr14[st.ptr];
+        if (ef !== null && es !== null && ha !== null && ha > 0) {
+          values[featId][i2] = Math.tanh((ef - es) / ha * 0.85);
+        } else if (st.ptr >= 6) {
+          const chg = (st.candles[st.ptr].close - st.candles[st.ptr - 6].close) / Math.max(1e-12, st.candles[st.ptr - 6].close);
+          values[featId][i2] = Math.tanh(chg * 40);
+        }
+      } else if (getTimeframeMs(tf) <= baseMs) {
+        values[featId][i2] = 0;
+      }
+    }
+    const a = atr[i2];
+    if (a === null || a <= 0) continue;
+    const allClusters = [];
+    for (const tf of activeTfs) {
+      const st = htfMap.get(tf);
+      if (st && st.currentClusters.length > 0) {
+        allClusters.push(...st.currentClusters);
+      }
+    }
+    if (allClusters.length === 0) {
+      values.htfAtSupport[i2] = 0;
+      values.htfAtResistance[i2] = 0;
+      values.htfBreakoutRetestBull[i2] = 0;
+      values.htfBreakoutRetestBear[i2] = 0;
+      values.htfBarsSinceTouch[i2] = lastTouchBaseIdx >= 0 ? Math.min(200, i2 - lastTouchBaseIdx) : 200;
+      continue;
+    }
+    let nearestRes = null;
+    let nearestResDist = Infinity;
+    let overheadRoomRes = null;
+    let overheadRoomDist = Infinity;
+    let nearestSup = null;
+    let nearestSupDist = Infinity;
+    let belowRoomSup = null;
+    let belowRoomDist = Infinity;
+    for (const c of allClusters) {
+      const diffRes = c.price - bar.close;
+      if (diffRes >= -0.2 * a) {
+        const d = Math.abs(diffRes);
+        if (d < nearestResDist || diffRes > 0 && nearestRes && nearestRes.price < bar.close) {
+          nearestRes = c;
+          nearestResDist = d;
+        }
+      }
+      if (c.price > bar.close + 0.1 * a) {
+        const d = c.price - bar.close;
+        if (d < overheadRoomDist) {
+          overheadRoomDist = d;
+          overheadRoomRes = c;
+        }
+      }
+      const diffSup = bar.close - c.price;
+      if (diffSup >= -0.2 * a) {
+        const d = Math.abs(diffSup);
+        if (d < nearestSupDist || diffSup > 0 && nearestSup && nearestSup.price > bar.close) {
+          nearestSup = c;
+          nearestSupDist = d;
+        }
+      }
+      if (c.price < bar.close - 0.1 * a) {
+        const d = bar.close - c.price;
+        if (d < belowRoomDist) {
+          belowRoomDist = d;
+          belowRoomSup = c;
+        }
+      }
+    }
+    if (nearestRes && nearestSup && nearestRes.id === nearestSup.id) {
+      if (bar.close >= nearestSup.price) {
+        nearestRes = overheadRoomRes;
+      } else {
+        nearestSup = belowRoomSup;
+      }
+    }
+    if (nearestRes) {
+      activeResistancePrice[i2] = nearestRes.price;
+      values.htfDistToResAtr[i2] = (nearestRes.price - bar.close) / a;
+      values.htfNearestResStrength[i2] = nearestRes.importanceScore;
+      values.htfNearestResTouches[i2] = nearestRes.touchCount;
+    }
+    if (nearestSup) {
+      activeSupportPrice[i2] = nearestSup.price;
+      values.htfDistToSupAtr[i2] = (bar.close - nearestSup.price) / a;
+      values.htfNearestSupStrength[i2] = nearestSup.importanceScore;
+      values.htfNearestSupTouches[i2] = nearestSup.touchCount;
+    }
+    values.htfRoomToLongAtr[i2] = overheadRoomRes ? Math.min(12, (overheadRoomRes.price - bar.close) / a) : 12;
+    values.htfRoomToShortAtr[i2] = belowRoomSup ? Math.min(12, (bar.close - belowRoomSup.price) / a) : 12;
+    const atSup = nearestSup !== null && bar.low <= nearestSup.price + 0.45 * a && bar.close >= nearestSup.price - 0.4 * a ? 1 : 0;
+    const atRes = nearestRes !== null && bar.high >= nearestRes.price - 0.45 * a && bar.close <= nearestRes.price + 0.4 * a ? 1 : 0;
+    values.htfAtSupport[i2] = atSup;
+    values.htfAtResistance[i2] = atRes;
+    if (atSup === 1 || atRes === 1) {
+      lastTouchBaseIdx = i2;
+    }
+    values.htfBarsSinceTouch[i2] = lastTouchBaseIdx >= 0 ? Math.min(200, i2 - lastTouchBaseIdx) : 200;
+    let retestBull = 0;
+    if (nearestSup && bar.low <= nearestSup.price + 0.45 * a && bar.close >= nearestSup.price - 0.1 * a && bar.close > bar.open) {
+      let hadBelow = false;
+      let hadBreakAbove = false;
+      const startLook = Math.max(0, i2 - 16);
+      for (let k = startLook; k < i2; k++) {
+        if (baseCandles[k].close < nearestSup.price - 0.15 * a) hadBelow = true;
+        else if (hadBelow && baseCandles[k].close > nearestSup.price + 0.15 * a) hadBreakAbove = true;
+      }
+      if (hadBreakAbove) retestBull = 1;
+    }
+    let retestBear = 0;
+    if (nearestRes && bar.high >= nearestRes.price - 0.45 * a && bar.close <= nearestRes.price + 0.1 * a && bar.close < bar.open) {
+      let hadAbove = false;
+      let hadBreakBelow = false;
+      const startLook = Math.max(0, i2 - 16);
+      for (let k = startLook; k < i2; k++) {
+        if (baseCandles[k].close > nearestRes.price + 0.15 * a) hadAbove = true;
+        else if (hadAbove && baseCandles[k].close < nearestRes.price - 0.15 * a) hadBreakBelow = true;
+      }
+      if (hadBreakBelow) retestBear = 1;
+    }
+    values.htfBreakoutRetestBull[i2] = retestBull;
+    values.htfBreakoutRetestBear[i2] = retestBear;
+    const segMergeTol = config.clusterTolerancePct / 100 * 0.8;
+    if (nearestSup) {
+      if (openSupSeg && Math.abs(openSupSeg.price - nearestSup.price) / Math.max(1e-12, openSupSeg.price) <= segMergeTol) {
+        openSupSeg.endTimeMs = bar.closeTime;
+        openSupSeg.price = nearestSup.price;
+        openSupSeg.minPrice = nearestSup.minPrice;
+        openSupSeg.maxPrice = nearestSup.maxPrice;
+        openSupSeg.touchCount = nearestSup.touchCount;
+        openSupSeg.importanceScore = nearestSup.importanceScore;
+      } else {
+        segSeq++;
+        openSupSeg = {
+          id: `htf_seg_${segSeq}`,
+          role: "support",
+          price: nearestSup.price,
+          minPrice: nearestSup.minPrice,
+          maxPrice: nearestSup.maxPrice,
+          startTimeMs: bar.openTime,
+          endTimeMs: bar.closeTime,
+          touchCount: nearestSup.touchCount,
+          supportTouches: nearestSup.supportTouches,
+          resistanceTouches: nearestSup.resistanceTouches,
+          importanceScore: nearestSup.importanceScore,
+          windowStartTimeMs: nearestSup.windowStartTimeMs,
+          windowEndTimeMs: nearestSup.windowEndTimeMs
+        };
+        segments.push(openSupSeg);
+      }
+    } else {
+      openSupSeg = null;
+    }
+    if (nearestRes) {
+      if (openResSeg && Math.abs(openResSeg.price - nearestRes.price) / Math.max(1e-12, openResSeg.price) <= segMergeTol) {
+        openResSeg.endTimeMs = bar.closeTime;
+        openResSeg.price = nearestRes.price;
+        openResSeg.minPrice = nearestRes.minPrice;
+        openResSeg.maxPrice = nearestRes.maxPrice;
+        openResSeg.touchCount = nearestRes.touchCount;
+        openResSeg.importanceScore = nearestRes.importanceScore;
+      } else {
+        segSeq++;
+        openResSeg = {
+          id: `htf_seg_${segSeq}`,
+          role: "resistance",
+          price: nearestRes.price,
+          minPrice: nearestRes.minPrice,
+          maxPrice: nearestRes.maxPrice,
+          startTimeMs: bar.openTime,
+          endTimeMs: bar.closeTime,
+          touchCount: nearestRes.touchCount,
+          supportTouches: nearestRes.supportTouches,
+          resistanceTouches: nearestRes.resistanceTouches,
+          importanceScore: nearestRes.importanceScore,
+          windowStartTimeMs: nearestRes.windowStartTimeMs,
+          windowEndTimeMs: nearestRes.windowEndTimeMs
+        };
+        segments.push(openResSeg);
+      }
+    } else {
+      openResSeg = null;
+    }
+  }
+  return {
+    values,
+    segments,
+    activeSupportPrice,
+    activeResistancePrice
+  };
+}
+
+// src/core/discovery/features.ts
+var FEATURE_CATALOG = {
+  emaFastSlowPct: {
+    id: "emaFastSlowPct",
+    labelFa: "\u0641\u0627\u0635\u0644\u0647 EMA \u0633\u0631\u06CC\u0639 \u0648 \u06A9\u0646\u062F (\u066A)",
+    domain: "trend",
+    orderflowNative: false,
+    typicalRange: [-3, 3]
+  },
+  emaSlowSlopePct: {
+    id: "emaSlowSlopePct",
+    labelFa: "\u0634\u06CC\u0628 \u06F5 \u06A9\u0646\u062F\u0644\u06CC EMA \u06A9\u0646\u062F (\u066A)",
+    domain: "trend",
+    orderflowNative: false,
+    typicalRange: [-2, 2]
+  },
+  priceVsEmaAtr: {
+    id: "priceVsEmaAtr",
+    labelFa: "\u0641\u0627\u0635\u0644\u0647 \u0642\u06CC\u0645\u062A \u0627\u0632 EMA \u06A9\u0646\u062F (ATR)",
+    domain: "trend",
+    orderflowNative: false,
+    typicalRange: [-4, 4]
+  },
+  donchianPos: {
+    id: "donchianPos",
+    labelFa: "\u0645\u0648\u0642\u0639\u06CC\u062A \u062F\u0631 \u06A9\u0627\u0646\u0627\u0644 \u062F\u0648\u0646\u0686\u06CC\u0627\u0646 (\u06F0 \u062A\u0627 \u06F1)",
+    domain: "trend",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  breakoutHighAtr: {
+    id: "breakoutHighAtr",
+    labelFa: "\u0634\u06A9\u0633\u062A \u0633\u0642\u0641 \u062F\u0648\u0646\u0686\u06CC\u0627\u0646 (ATR)",
+    domain: "trend",
+    orderflowNative: false,
+    typicalRange: [-2, 2]
+  },
+  breakoutLowAtr: {
+    id: "breakoutLowAtr",
+    labelFa: "\u0634\u06A9\u0633\u062A \u06A9\u0641 \u062F\u0648\u0646\u0686\u06CC\u0627\u0646 (ATR)",
+    domain: "trend",
+    orderflowNative: false,
+    typicalRange: [-2, 2]
+  },
+  sweepHighRejection: {
+    id: "sweepHighRejection",
+    labelFa: "\u0633\u0648\u0626\u06CC\u067E \u0648 \u0628\u0627\u0632\u06AF\u0634\u062A \u0633\u0642\u0641 (\u06F0/\u06F1)",
+    domain: "trend",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  sweepLowRejection: {
+    id: "sweepLowRejection",
+    labelFa: "\u0633\u0648\u0626\u06CC\u067E \u0648 \u0628\u0627\u0632\u06AF\u0634\u062A \u06A9\u0641 (\u06F0/\u06F1)",
+    domain: "trend",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  rangePos48: {
+    id: "rangePos48",
+    labelFa: "\u0645\u0648\u0642\u0639\u06CC\u062A \u062F\u0631 \u062F\u0627\u0645\u0646\u0647 \u06F4\u06F8 \u06A9\u0646\u062F\u0644",
+    domain: "trend",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  rsi14: {
+    id: "rsi14",
+    labelFa: "\u0634\u0627\u062E\u0635 \u0642\u062F\u0631\u062A \u0646\u0633\u0628\u06CC RSI(14)",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [15, 85]
+  },
+  rsi14Slope3: {
+    id: "rsi14Slope3",
+    labelFa: "\u0634\u06CC\u0628 \u06F3 \u06A9\u0646\u062F\u0644\u06CC RSI(14)",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [-25, 25]
+  },
+  zScoreClose20: {
+    id: "zScoreClose20",
+    labelFa: "Z-Score \u0642\u06CC\u0645\u062A \u0628\u0633\u062A\u0647 (\u06F2\u06F0)",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [-3.5, 3.5]
+  },
+  zScoreClose48: {
+    id: "zScoreClose48",
+    labelFa: "Z-Score \u0642\u06CC\u0645\u062A \u0628\u0633\u062A\u0647 (\u06F4\u06F8)",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [-3.5, 3.5]
+  },
+  roc6Pct: {
+    id: "roc6Pct",
+    labelFa: "\u0646\u0631\u062E \u062A\u063A\u06CC\u06CC\u0631 \u06F6 \u06A9\u0646\u062F\u0644\u06CC (\u066A)",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [-4, 4]
+  },
+  roc24Pct: {
+    id: "roc24Pct",
+    labelFa: "\u0646\u0631\u062E \u062A\u063A\u06CC\u06CC\u0631 \u06F2\u06F4 \u06A9\u0646\u062F\u0644\u06CC (\u066A)",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [-8, 8]
+  },
+  clv: {
+    id: "clv",
+    labelFa: "\u0645\u0648\u0642\u0639\u06CC\u062A \u0628\u0633\u062A\u0647 \u0634\u062F\u0646 \u062F\u0631 \u06A9\u0646\u062F\u0644 (CLV)",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [-1, 1]
+  },
+  bodyAtr: {
+    id: "bodyAtr",
+    labelFa: "\u0628\u062F\u0646\u0647 \u062C\u0647\u062A\u200C\u062F\u0627\u0631 \u06A9\u0646\u062F\u0644 (ATR)",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [-3, 3]
+  },
+  absBodyAtr: {
+    id: "absBodyAtr",
+    labelFa: "\u0627\u0646\u062F\u0627\u0632\u0647 \u0628\u062F\u0646\u0647 \u06A9\u0646\u062F\u0644 (ATR)",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [0, 3]
+  },
+  upperWickRatio: {
+    id: "upperWickRatio",
+    labelFa: "\u0646\u0633\u0628\u062A \u0634\u062F\u0648 \u0628\u0627\u0644\u0627\u06CC\u06CC \u0628\u0647 \u0631\u0646\u062C",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  lowerWickRatio: {
+    id: "lowerWickRatio",
+    labelFa: "\u0646\u0633\u0628\u062A \u0634\u062F\u0648 \u067E\u0627\u06CC\u06CC\u0646\u06CC \u0628\u0647 \u0631\u0646\u062C",
+    domain: "momentum",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  atrPct: {
+    id: "atrPct",
+    labelFa: "\u062F\u0631\u0635\u062F \u0646\u0648\u0633\u0627\u0646 ATR \u0628\u0647 \u0642\u06CC\u0645\u062A",
+    domain: "volatility",
+    orderflowNative: false,
+    typicalRange: [0.05, 5]
+  },
+  volTermRatio: {
+    id: "volTermRatio",
+    labelFa: "\u0646\u0633\u0628\u062A \u0646\u0648\u0633\u0627\u0646 \u06A9\u0648\u062A\u0627\u0647 \u0628\u0647 \u0628\u0644\u0646\u062F ATR(12/48)",
+    domain: "volatility",
+    orderflowNative: false,
+    typicalRange: [0.4, 2]
+  },
+  atrPercentile: {
+    id: "atrPercentile",
+    labelFa: "\u0635\u062F\u06A9 \u0646\u0648\u0633\u0627\u0646 ATR \u062F\u0631 \u06F1\u06F9\u06F2 \u06A9\u0646\u062F\u0644 \u0642\u0628\u0644",
+    domain: "volatility",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  bbWidthPercentile: {
+    id: "bbWidthPercentile",
+    labelFa: "\u0635\u062F\u06A9 \u0639\u0631\u0636 \u0628\u0627\u0646\u062F \u0628\u0648\u0644\u06CC\u0646\u06AF\u0631 (\u06F2\u06F0)",
+    domain: "volatility",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  compressionBars: {
+    id: "compressionBars",
+    labelFa: "\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644 \u0645\u062A\u0648\u0627\u0644\u06CC \u0641\u0634\u0631\u062F\u06AF\u06CC",
+    domain: "volatility",
+    orderflowNative: false,
+    typicalRange: [0, 40]
+  },
+  regimeTrendScore: {
+    id: "regimeTrendScore",
+    labelFa: "\u0627\u0645\u062A\u06CC\u0627\u0632 \u062C\u0647\u062A\u200C\u062F\u0627\u0631 \u0631\u0698\u06CC\u0645 \u0631\u0648\u0646\u062F (-\u06F1 \u062A\u0627 \u06F1)",
+    domain: "volatility",
+    orderflowNative: false,
+    typicalRange: [-1, 1]
+  },
+  utcHour: {
+    id: "utcHour",
+    labelFa: "\u0633\u0627\u0639\u062A UTC \u06A9\u0646\u062F\u0644",
+    domain: "volatility",
+    orderflowNative: false,
+    typicalRange: [0, 23]
+  },
+  pathEfficiency12: {
+    id: "pathEfficiency12",
+    labelFa: "\u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 \u06A9\u0627\u0641\u0645\u0646 ER(12)",
+    domain: "efficiency",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  pathEfficiency24: {
+    id: "pathEfficiency24",
+    labelFa: "\u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 \u06A9\u0627\u0641\u0645\u0646 ER(24)",
+    domain: "efficiency",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  efficiencyDelta: {
+    id: "efficiencyDelta",
+    labelFa: "\u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 ER(12)\u2212ER(24)",
+    domain: "efficiency",
+    orderflowNative: false,
+    typicalRange: [-0.6, 0.6]
+  },
+  deceleration12: {
+    id: "deceleration12",
+    labelFa: "\u0634\u062A\u0627\u0628/\u06A9\u0627\u0647\u0634 \u0645\u0648\u0645\u0646\u062A\u0648\u0645 \u06F1\u06F2 \u06A9\u0646\u062F\u0644\u06CC",
+    domain: "efficiency",
+    orderflowNative: false,
+    typicalRange: [-3, 3]
+  },
+  volumeRatio20: {
+    id: "volumeRatio20",
+    labelFa: "\u0646\u0633\u0628\u062A \u062D\u062C\u0645 \u0628\u0647 \u0645\u06CC\u0627\u0646\u0647 \u06F2\u06F0 \u06A9\u0646\u062F\u0644 \u0642\u0628\u0644",
+    domain: "volume",
+    orderflowNative: false,
+    typicalRange: [0.2, 5]
+  },
+  tradesRatio20: {
+    id: "tradesRatio20",
+    labelFa: "\u0646\u0633\u0628\u062A \u062A\u0639\u062F\u0627\u062F \u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0628\u0647 \u0645\u06CC\u0627\u0646\u0647 \u0642\u0628\u0644",
+    domain: "volume",
+    orderflowNative: false,
+    typicalRange: [0.2, 5]
+  },
+  // HTF Key Levels & Trends
+  htfDistToResAtr: {
+    id: "htfDistToResAtr",
+    labelFa: "\u0641\u0627\u0635\u0644\u0647 \u062A\u0627 \u0645\u0642\u0627\u0648\u0645\u062A HTF (ATR)",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [-1, 8]
+  },
+  htfDistToSupAtr: {
+    id: "htfDistToSupAtr",
+    labelFa: "\u0641\u0627\u0635\u0644\u0647 \u062A\u0627 \u062D\u0645\u0627\u06CC\u062A HTF (ATR)",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [-1, 8]
+  },
+  htfRoomToLongAtr: {
+    id: "htfRoomToLongAtr",
+    labelFa: "\u0641\u0636\u0627\u06CC \u0628\u0627\u0632 \u062A\u0627 \u0645\u0642\u0627\u0648\u0645\u062A HTF \u0628\u0631\u0627\u06CC \u0644\u0627\u0646\u06AF (ATR)",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [0.2, 12]
+  },
+  htfRoomToShortAtr: {
+    id: "htfRoomToShortAtr",
+    labelFa: "\u0641\u0636\u0627\u06CC \u0628\u0627\u0632 \u062A\u0627 \u062D\u0645\u0627\u06CC\u062A HTF \u0628\u0631\u0627\u06CC \u0634\u0648\u0631\u062A (ATR)",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [0.2, 12]
+  },
+  htfNearestResStrength: {
+    id: "htfNearestResStrength",
+    labelFa: "\u0642\u062F\u0631\u062A \u0646\u0632\u062F\u06CC\u06A9\u200C\u062A\u0631\u06CC\u0646 \u0645\u0642\u0627\u0648\u0645\u062A HTF",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [15, 100]
+  },
+  htfNearestSupStrength: {
+    id: "htfNearestSupStrength",
+    labelFa: "\u0642\u062F\u0631\u062A \u0646\u0632\u062F\u06CC\u06A9\u200C\u062A\u0631\u06CC\u0646 \u062D\u0645\u0627\u06CC\u062A HTF",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [15, 100]
+  },
+  htfNearestResTouches: {
+    id: "htfNearestResTouches",
+    labelFa: "\u062A\u0639\u062F\u0627\u062F \u0628\u0631\u062E\u0648\u0631\u062F \u0645\u0642\u0627\u0648\u0645\u062A HTF",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [2, 12]
+  },
+  htfNearestSupTouches: {
+    id: "htfNearestSupTouches",
+    labelFa: "\u062A\u0639\u062F\u0627\u062F \u0628\u0631\u062E\u0648\u0631\u062F \u062D\u0645\u0627\u06CC\u062A HTF",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [2, 12]
+  },
+  htfBarsSinceTouch: {
+    id: "htfBarsSinceTouch",
+    labelFa: "\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644 \u0627\u0632 \u0622\u062E\u0631\u06CC\u0646 \u062A\u0645\u0627\u0633 \u0633\u0637\u062D HTF",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [0, 100]
+  },
+  htfAtSupport: {
+    id: "htfAtSupport",
+    labelFa: "\u0648\u0627\u06A9\u0646\u0634 \u0631\u0648\u06CC \u062D\u0645\u0627\u06CC\u062A HTF (\u06F0/\u06F1)",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  htfAtResistance: {
+    id: "htfAtResistance",
+    labelFa: "\u0648\u0627\u06A9\u0646\u0634 \u0632\u06CC\u0631 \u0645\u0642\u0627\u0648\u0645\u062A HTF (\u06F0/\u06F1)",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  htfBreakoutRetestBull: {
+    id: "htfBreakoutRetestBull",
+    labelFa: "\u067E\u0648\u0644\u0628\u06A9 \u0635\u0639\u0648\u062F\u06CC \u067E\u0633 \u0627\u0632 \u0634\u06A9\u0633\u062A \u0645\u0642\u0627\u0648\u0645\u062A HTF",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  htfBreakoutRetestBear: {
+    id: "htfBreakoutRetestBear",
+    labelFa: "\u067E\u0648\u0644\u0628\u06A9 \u0646\u0632\u0648\u0644\u06CC \u067E\u0633 \u0627\u0632 \u0634\u06A9\u0633\u062A \u062D\u0645\u0627\u06CC\u062A HTF",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  htfTrend1h: {
+    id: "htfTrend1h",
+    labelFa: "\u0631\u0648\u0646\u062F \u062A\u0627\u06CC\u0645\u200C\u0641\u0631\u06CC\u0645 1h (-\u06F1 \u062A\u0627 \u06F1)",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [-1, 1]
+  },
+  htfTrend4h: {
+    id: "htfTrend4h",
+    labelFa: "\u0631\u0648\u0646\u062F \u062A\u0627\u06CC\u0645\u200C\u0641\u0631\u06CC\u0645 4h (-\u06F1 \u062A\u0627 \u06F1)",
+    domain: "htf_levels",
+    orderflowNative: false,
+    typicalRange: [-1, 1]
+  },
+  // Market Psychology & Crowd Behavior
+  panicSellIntensity: {
+    id: "panicSellIntensity",
+    labelFa: "\u0634\u062F\u062A \u062A\u0631\u0633 \u0648 \u06A9\u0627\u067E\u06CC\u062A\u0648\u0644\u0627\u0633\u06CC\u0648\u0646 \u0641\u0631\u0648\u0634",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [0, 5]
+  },
+  greedChaseZ: {
+    id: "greedChaseZ",
+    labelFa: "\u0634\u0627\u062E\u0635 \u0637\u0645\u0639 \u0648 \u062A\u0639\u0642\u06CC\u0628 \u062D\u0631\u06A9\u062A (FOMO)",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [-3, 5]
+  },
+  trappedBuyersScore: {
+    id: "trappedBuyersScore",
+    labelFa: "\u0634\u062F\u062A \u0628\u0647 \u062A\u0644\u0647 \u0627\u0641\u062A\u0627\u062F\u0646 \u062E\u0631\u06CC\u062F\u0627\u0631\u0627\u0646 \u0633\u0642\u0641",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [0, 5]
+  },
+  trappedSellersScore: {
+    id: "trappedSellersScore",
+    labelFa: "\u0634\u062F\u062A \u0628\u0647 \u062A\u0644\u0647 \u0627\u0641\u062A\u0627\u062F\u0646 \u0641\u0631\u0648\u0634\u0646\u062F\u06AF\u0627\u0646 \u06A9\u0641",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [0, 5]
+  },
+  effortVsResult: {
+    id: "effortVsResult",
+    labelFa: "\u0648\u0627\u06AF\u0631\u0627\u06CC\u06CC \u062A\u0644\u0627\u0634 \u062D\u062C\u0645 \u0628\u0647 \u0646\u062A\u06CC\u062C\u0647 \u0642\u06CC\u0645\u062A",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [-4, 4]
+  },
+  levelAcceptanceScore: {
+    id: "levelAcceptanceScore",
+    labelFa: "\u0627\u0645\u062A\u06CC\u0627\u0632 \u067E\u0630\u06CC\u0631\u0634 \u06CC\u0627 \u067E\u0633\u200C\u0632\u062F\u06AF\u06CC \u0633\u0637\u062D (-\u06F1 \u062A\u0627 \u06F1)",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [-1, 1]
+  },
+  failedBreakoutCount24: {
+    id: "failedBreakoutCount24",
+    labelFa: "\u062A\u0639\u062F\u0627\u062F \u0634\u06A9\u0633\u062A \u0646\u0627\u0645\u0648\u0641\u0642 \u062F\u0631 \u06F2\u06F4 \u06A9\u0646\u062F\u0644 \u0627\u062E\u06CC\u0631",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [0, 6]
+  },
+  rangeDwellRatio24: {
+    id: "rangeDwellRatio24",
+    labelFa: "\u0646\u0633\u0628\u062A \u0645\u0627\u0646\u062F\u06AF\u0627\u0631\u06CC \u062F\u0631 \u0631\u0646\u062C \u06F2\u06F4 \u06A9\u0646\u062F\u0644\u06CC",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [0, 1]
+  },
+  postSpikeFollowThrough: {
+    id: "postSpikeFollowThrough",
+    labelFa: "\u062A\u062F\u0627\u0648\u0645 \u062D\u0631\u06A9\u062A \u0628\u0639\u062F \u0627\u0632 \u0627\u0633\u067E\u0627\u06CC\u06A9 \u062D\u062C\u0645",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [-2.5, 2.5]
+  },
+  exhaustionCapitulationScore: {
+    id: "exhaustionCapitulationScore",
+    labelFa: "\u0627\u0645\u062A\u06CC\u0627\u0632 \u062E\u0633\u062A\u06AF\u06CC \u0648 \u06A9\u0627\u067E\u06CC\u062A\u0648\u0644\u0627\u0633\u06CC\u0648\u0646 \u062C\u0645\u0639\u06CC\u062A",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [0, 5]
+  },
+  indecisionChurnScore: {
+    id: "indecisionChurnScore",
+    labelFa: "\u0627\u0645\u062A\u06CC\u0627\u0632 \u062F\u0631\u062C\u0627 \u0632\u062F\u0646 \u067E\u0631\u062D\u062C\u0645 \u0648 \u062A\u0631\u062F\u06CC\u062F \u0628\u0627\u0632\u0627\u0631",
+    domain: "psychology",
+    orderflowNative: false,
+    typicalRange: [0, 5]
+  },
+  // Native Orderflow ONLY
+  takerImbalance: {
+    id: "takerImbalance",
+    labelFa: "\u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 \u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634 \u0628\u0648\u0645\u06CC (Taker)",
+    domain: "orderflow",
+    orderflowNative: true,
+    typicalRange: [-0.6, 0.6]
+  },
+  takerImbalanceMa3: {
+    id: "takerImbalanceMa3",
+    labelFa: "\u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u06F3 \u06A9\u0646\u062F\u0644\u06CC \u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 Taker",
+    domain: "orderflow",
+    orderflowNative: true,
+    typicalRange: [-0.5, 0.5]
+  },
+  takerImbalanceZ20: {
+    id: "takerImbalanceZ20",
+    labelFa: "Z-Score \u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 Taker (\u06F2\u06F0)",
+    domain: "orderflow",
+    orderflowNative: true,
+    typicalRange: [-3, 3]
+  },
+  orderflowAbsorption: {
+    id: "orderflowAbsorption",
+    labelFa: "\u062C\u0630\u0628 \u0633\u0641\u0627\u0631\u0634 \u0628\u0648\u0645\u06CC (\u062D\u062C\u0645/Taker \u062F\u0631 \u0628\u0631\u0627\u0628\u0631 \u0628\u062F\u0646\u0647)",
+    domain: "orderflow",
+    orderflowNative: true,
+    typicalRange: [-4, 4]
+  }
+};
+var ALL_FEATURE_IDS = Object.keys(FEATURE_CATALOG);
+function computeCausalEma(values, period) {
+  const n = values.length;
+  const out = new Array(n).fill(null);
+  if (n < period || period <= 0) return out;
+  let sum = 0;
+  for (let i2 = 0; i2 < period; i2++) sum += values[i2];
+  let ema = sum / period;
+  out[period - 1] = ema;
+  const k = 2 / (period + 1);
+  for (let i2 = period; i2 < n; i2++) {
+    ema = values[i2] * k + ema * (1 - k);
+    out[i2] = ema;
+  }
+  return out;
+}
+function computeCausalRsi(closes, period = 14) {
+  const n = closes.length;
+  const out = new Array(n).fill(null);
+  if (n <= period || period <= 0) return out;
+  let avgGain = 0;
+  let avgLoss = 0;
+  for (let i2 = 1; i2 <= period; i2++) {
+    const diff = closes[i2] - closes[i2 - 1];
+    if (diff >= 0) avgGain += diff;
+    else avgLoss -= diff;
+  }
+  avgGain /= period;
+  avgLoss /= period;
+  out[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  for (let i2 = period + 1; i2 < n; i2++) {
+    const diff = closes[i2] - closes[i2 - 1];
+    const gain = diff > 0 ? diff : 0;
+    const loss = diff < 0 ? -diff : 0;
+    avgGain = (avgGain * (period - 1) + gain) / period;
+    avgLoss = (avgLoss * (period - 1) + loss) / period;
+    out[i2] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  }
+  return out;
+}
+function computePriorMeanStd(arr, t2, window2) {
+  if (t2 < window2 || window2 < 2) return null;
+  let sum = 0;
+  for (let i2 = t2 - window2; i2 < t2; i2++) sum += arr[i2];
+  const mean3 = sum / window2;
+  let varSum = 0;
+  for (let i2 = t2 - window2; i2 < t2; i2++) {
+    const d = arr[i2] - mean3;
+    varSum += d * d;
+  }
+  const std = Math.sqrt(varSum / window2);
+  return Number.isFinite(std) && std > 0 ? { mean: mean3, std } : null;
+}
+function computePriorNullableMeanStd(arr, t2, window2) {
+  if (t2 < window2) return null;
+  const vals = [];
+  for (let i2 = t2 - window2; i2 < t2; i2++) {
+    const v = arr[i2];
+    if (v !== null && Number.isFinite(v)) vals.push(v);
+  }
+  if (vals.length < Math.max(8, Math.floor(window2 * 0.6))) return null;
+  let sum = 0;
+  for (const v of vals) sum += v;
+  const mean3 = sum / vals.length;
+  let varSum = 0;
+  for (const v of vals) {
+    const d = v - mean3;
+    varSum += d * d;
+  }
+  const std = Math.sqrt(varSum / vals.length);
+  return Number.isFinite(std) && std > 0 ? { mean: mean3, std } : null;
+}
+function buildFeatureMatrix(candles, params = {}) {
+  const n = candles.length;
+  const emaFastPeriod = Math.max(3, Math.min(80, Math.round(params.emaFastPeriod ?? 12)));
+  const emaSlowPeriod = Math.max(emaFastPeriod + 2, Math.min(200, Math.round(params.emaSlowPeriod ?? 36)));
+  const donchianPeriod = Math.max(5, Math.min(120, Math.round(params.donchianPeriod ?? 20)));
+  const atrPeriod = Math.max(5, Math.min(60, Math.round(params.atrPeriod ?? 14)));
+  const dataTier = params.dataTier ?? "ohlcv_only";
+  const baseTimeframe = params.timeframe ?? "5m";
+  const closes = candles.map((c) => c.close);
+  const volumes = candles.map((c) => c.volume);
+  const tradesArr = candles.map(
+    (c) => c.tradesCount !== null && c.tradesCount !== void 0 && Number.isFinite(c.tradesCount) ? c.tradesCount : null
+  );
+  const emaFast = computeCausalEma(closes, emaFastPeriod);
+  const emaSlow = computeCausalEma(closes, emaSlowPeriod);
+  const rsi14 = computeCausalRsi(closes, 14);
+  const atrSpec = computeWilderAtr(candles, atrPeriod);
+  const atr12 = computeWilderAtr(candles, 12);
+  const atr48 = computeWilderAtr(candles, 48);
+  const volTermRatio = new Array(n).fill(null);
+  const atrPct = new Array(n).fill(null);
+  const bbWidth = new Array(n).fill(null);
+  const takerImbalanceRaw = new Array(n).fill(null);
+  let nativeTakerCount = 0;
+  for (let t2 = 0; t2 < n; t2++) {
+    if (candles[t2].status === "forming") {
+      atrSpec[t2] = null;
+      continue;
+    }
+    const a12 = atr12[t2];
+    const a48 = atr48[t2];
+    if (a12 !== null && a48 !== null && a48 > 0) volTermRatio[t2] = a12 / a48;
+    const a = atrSpec[t2];
+    if (a !== null && closes[t2] > 0) atrPct[t2] = a / closes[t2] * 100;
+    if (t2 >= 20) {
+      const ms = computePriorMeanStd(closes, t2 + 1, 20);
+      if (ms && ms.mean > 0) bbWidth[t2] = 4 * ms.std / ms.mean;
+    }
+    if (dataTier === "orderflow_native") {
+      const imb = computeTakerImbalance(candles[t2]);
+      takerImbalanceRaw[t2] = imb;
+      if (imb !== null) nativeTakerCount++;
+    }
+  }
+  const hasNativeOrderflow = dataTier === "orderflow_native" && nativeTakerCount >= Math.max(10, n * 0.5);
+  const compressionBarsArr = computeCompressionStreak(volTermRatio, 0.85);
+  const values = {};
+  for (const id of ALL_FEATURE_IDS) {
+    values[id] = new Array(n).fill(null);
+  }
+  const volRegime = new Array(n).fill("mid");
+  const session = new Array(n);
+  const htfSeries = buildCausalHtfFeatureSeries(
+    candles,
+    baseTimeframe,
+    atrSpec,
+    params.htfConfig ? {
+      timeframes: params.htfConfig.timeframes,
+      lookbackBars: params.htfConfig.lookbackBars,
+      minTouches: params.htfConfig.minTouches,
+      clusterTolerancePct: params.htfConfig.clusterTolerancePct,
+      maxLevels: params.htfConfig.maxLevels
+    } : void 0
+  );
+  for (const key of Object.keys(htfSeries.values)) {
+    values[key] = htfSeries.values[key];
+  }
+  const prevDonchianHi = new Array(n).fill(null);
+  const prevDonchianLo = new Array(n).fill(null);
+  for (let t2 = 0; t2 < n; t2++) {
+    const c = candles[t2];
+    session[t2] = getUtcSessionBlock(c.openTime);
+    if (c.status === "forming") continue;
+    const a = atrSpec[t2];
+    values.utcHour[t2] = new Date(c.openTime).getUTCHours();
+    const ef = emaFast[t2];
+    const es = emaSlow[t2];
+    if (ef !== null && es !== null && es > 0) {
+      values.emaFastSlowPct[t2] = (ef - es) / es * 100;
+    }
+    if (es !== null && t2 >= 5 && emaSlow[t2 - 5] !== null && emaSlow[t2 - 5] > 0) {
+      values.emaSlowSlopePct[t2] = (es - emaSlow[t2 - 5]) / emaSlow[t2 - 5] * 100;
+    }
+    if (es !== null && a !== null && a > 0) {
+      values.priceVsEmaAtr[t2] = (c.close - es) / a;
+    }
+    if (t2 >= donchianPeriod) {
+      let prevHi = -Infinity;
+      let prevLo = Infinity;
+      for (let i2 = t2 - donchianPeriod; i2 < t2; i2++) {
+        if (candles[i2].high > prevHi) prevHi = candles[i2].high;
+        if (candles[i2].low < prevLo) prevLo = candles[i2].low;
+      }
+      prevDonchianHi[t2] = prevHi;
+      prevDonchianLo[t2] = prevLo;
+      const span = prevHi - prevLo;
+      if (span > 0) values.donchianPos[t2] = (c.close - prevLo) / span;
+      if (a !== null && a > 0) {
+        values.breakoutHighAtr[t2] = (c.close - prevHi) / a;
+        values.breakoutLowAtr[t2] = (prevLo - c.close) / a;
+      }
+      values.sweepHighRejection[t2] = c.high > prevHi && c.close < prevHi ? 1 : 0;
+      values.sweepLowRejection[t2] = c.low < prevLo && c.close > prevLo ? 1 : 0;
+    }
+    if (t2 >= 48) {
+      let hi48 = -Infinity;
+      let lo48 = Infinity;
+      for (let i2 = t2 - 48; i2 < t2; i2++) {
+        if (candles[i2].high > hi48) hi48 = candles[i2].high;
+        if (candles[i2].low < lo48) lo48 = candles[i2].low;
+      }
+      if (hi48 > lo48) values.rangePos48[t2] = (c.close - lo48) / (hi48 - lo48);
+    }
+    values.rsi14[t2] = rsi14[t2];
+    if (t2 >= 3 && rsi14[t2] !== null && rsi14[t2 - 3] !== null) {
+      values.rsi14Slope3[t2] = rsi14[t2] - rsi14[t2 - 3];
+    }
+    if (t2 >= 20) {
+      const ms20 = computePriorMeanStd(closes, t2, 20);
+      if (ms20) values.zScoreClose20[t2] = (c.close - ms20.mean) / ms20.std;
+    }
+    if (t2 >= 48) {
+      const ms48 = computePriorMeanStd(closes, t2, 48);
+      if (ms48) values.zScoreClose48[t2] = (c.close - ms48.mean) / ms48.std;
+    }
+    if (t2 >= 6 && closes[t2 - 6] > 0) {
+      values.roc6Pct[t2] = (c.close - closes[t2 - 6]) / closes[t2 - 6] * 100;
+    }
+    if (t2 >= 24 && closes[t2 - 24] > 0) {
+      values.roc24Pct[t2] = (c.close - closes[t2 - 24]) / closes[t2 - 24] * 100;
+    }
+    values.clv[t2] = computeClv(c);
+    const range = c.high - c.low;
+    if (a !== null && a > 0) {
+      values.bodyAtr[t2] = (c.close - c.open) / a;
+      values.absBodyAtr[t2] = Math.abs(c.close - c.open) / a;
+    }
+    if (range > 0) {
+      values.upperWickRatio[t2] = (c.high - Math.max(c.open, c.close)) / range;
+      values.lowerWickRatio[t2] = (Math.min(c.open, c.close) - c.low) / range;
+    }
+    values.atrPct[t2] = atrPct[t2];
+    values.volTermRatio[t2] = volTermRatio[t2];
+    values.compressionBars[t2] = compressionBarsArr[t2];
+    const atrPctRank = computePriorWindowPercentileRank(atrPct, t2, 192, atrPct[t2], 24);
+    values.atrPercentile[t2] = atrPctRank;
+    if (atrPctRank !== null) {
+      volRegime[t2] = atrPctRank <= 1 / 3 ? "low" : atrPctRank <= 2 / 3 ? "mid" : "high";
+    }
+    values.bbWidthPercentile[t2] = computePriorWindowPercentileRank(bbWidth, t2, 192, bbWidth[t2], 24);
+    const er12 = computePathEfficiency(candles, t2, 12);
+    const er24 = computePathEfficiency(candles, t2, 24);
+    values.pathEfficiency12[t2] = er12;
+    values.pathEfficiency24[t2] = er24;
+    if (er12 !== null && er24 !== null) values.efficiencyDelta[t2] = er12 - er24;
+    if (er24 !== null && t2 >= 24) {
+      const sign = c.close >= closes[t2 - 24] ? 1 : -1;
+      values.regimeTrendScore[t2] = sign * er24;
+    }
+    values.deceleration12[t2] = computeDeceleration(candles, atr48, t2, 12);
+    const medVol = computePriorWindowMedian(volumes, t2, 20, 10);
+    if (medVol !== null && medVol > 0) {
+      values.volumeRatio20[t2] = c.volume / medVol;
+    }
+    if (tradesArr[t2] !== null) {
+      const medTrades = computePriorWindowMedian(tradesArr, t2, 20, 10);
+      if (medTrades !== null && medTrades > 0) {
+        values.tradesRatio20[t2] = tradesArr[t2] / medTrades;
+      }
+    }
+    if (hasNativeOrderflow) {
+      values.takerImbalance[t2] = takerImbalanceRaw[t2];
+      values.takerImbalanceMa3[t2] = computeTrailingMean3(takerImbalanceRaw, t2);
+      const tms = computePriorNullableMeanStd(takerImbalanceRaw, t2, 20);
+      if (tms && takerImbalanceRaw[t2] !== null) {
+        values.takerImbalanceZ20[t2] = (takerImbalanceRaw[t2] - tms.mean) / tms.std;
+      }
+    }
+    const volR = values.volumeRatio20[t2] ?? 1;
+    const uw = values.upperWickRatio[t2] ?? 0;
+    const lw = values.lowerWickRatio[t2] ?? 0;
+    const bAtr = values.bodyAtr[t2] ?? 0;
+    const z20 = values.zScoreClose20[t2];
+    const rsi = values.rsi14[t2];
+    const pVsEma = values.priceVsEmaAtr[t2];
+    if (a !== null && a > 0) {
+      const dropAtr = Math.max(0, (c.open - c.close) / a);
+      const lowerSaveAtr = lw * Math.max(0, (c.open - c.low) / a);
+      const stretchDown = z20 !== null ? Math.max(0, -z20) : 0;
+      const volPanic = Math.min(3.5, Math.max(0.4, volR));
+      values.panicSellIntensity[t2] = Math.min(
+        6,
+        (dropAtr * 0.45 + lowerSaveAtr * 0.8 + stretchDown * 0.35) * Math.sqrt(volPanic)
+      );
+      const stretchUp = pVsEma ?? 0;
+      const zVal = z20 ?? 0;
+      const rsiBias = rsi !== null ? (rsi - 50) / 25 : 0;
+      const chaseBoost = c.close > c.open && volR > 1.2 ? Math.min(1.5, (volR - 1) * 0.55) : 0;
+      values.greedChaseZ[t2] = Math.max(-4, Math.min(6, 0.42 * stretchUp + 0.38 * zVal + 0.35 * rsiBias + chaseBoost));
+      const refHi = prevDonchianHi[t2];
+      const refLo = prevDonchianLo[t2];
+      let trappedBull = 0;
+      let trappedBear = 0;
+      if (refHi !== null && t2 >= 2) {
+        const recentHi = Math.max(c.high, candles[t2 - 1].high, candles[t2 - 2].high);
+        if (recentHi > refHi && c.close < refHi) {
+          const overshootAtr = Math.min(2.5, (recentHi - refHi) / a);
+          const snapBackAtr = Math.min(2.5, Math.max(0, (recentHi - c.close) / a));
+          const bearConfirm = (c.close < c.open ? 0.5 : 0) + uw * 0.8;
+          trappedBull = Math.min(6, (overshootAtr + snapBackAtr * 0.7 + bearConfirm) * Math.min(1.8, Math.sqrt(Math.max(0.5, volR))));
+        }
+      }
+      if (refLo !== null && t2 >= 2) {
+        const recentLo = Math.min(c.low, candles[t2 - 1].low, candles[t2 - 2].low);
+        if (recentLo < refLo && c.close > refLo) {
+          const overshootAtr = Math.min(2.5, (refLo - recentLo) / a);
+          const snapBackAtr = Math.min(2.5, Math.max(0, (c.close - recentLo) / a));
+          const bullConfirm = (c.close > c.open ? 0.5 : 0) + lw * 0.8;
+          trappedBear = Math.min(6, (overshootAtr + snapBackAtr * 0.7 + bullConfirm) * Math.min(1.8, Math.sqrt(Math.max(0.5, volR))));
+        }
+      }
+      values.trappedBuyersScore[t2] = trappedBull;
+      values.trappedSellersScore[t2] = trappedBear;
+      const absBody = Math.abs(bAtr);
+      const excessEffort = Math.max(0, volR - 1);
+      const wickDiff = lw - uw;
+      const rawEffortDiv = excessEffort > 0 ? excessEffort / Math.max(0.25, absBody + 0.25) * Math.sign(wickDiff + bAtr * 0.35) : 0;
+      values.effortVsResult[t2] = Math.max(-5, Math.min(5, rawEffortDiv));
+      const activeSup = htfSeries.activeSupportPrice[t2] ?? refLo;
+      const activeRes = htfSeries.activeResistancePrice[t2] ?? refHi;
+      let accScore = 0;
+      if (activeRes !== null && c.high >= activeRes - 0.3 * a) {
+        if (c.close > activeRes + 0.1 * a && bAtr > 0.25) accScore += 0.75;
+        else if (c.high > activeRes && c.close < activeRes) accScore -= 0.85;
+      }
+      if (activeSup !== null && c.low <= activeSup + 0.3 * a) {
+        if (c.close < activeSup - 0.1 * a && bAtr < -0.25) accScore += 0.75;
+        else if (c.low < activeSup && c.close > activeSup) accScore -= 0.85;
+      }
+      values.levelAcceptanceScore[t2] = Math.max(-1, Math.min(1, accScore));
+      let fbCount = 0;
+      const fbStart = Math.max(0, t2 - 23);
+      for (let k = fbStart; k <= t2; k++) {
+        if (values.sweepHighRejection[k] === 1 || values.sweepLowRejection[k] === 1) fbCount++;
+      }
+      values.failedBreakoutCount24[t2] = fbCount;
+      if (t2 >= 24) {
+        let dwellHits = 0;
+        let validDwell = 0;
+        for (let k = t2 - 23; k <= t2; k++) {
+          const rp = values.rangePos48[k];
+          if (rp !== null) {
+            validDwell++;
+            if (rp >= 0.2 && rp <= 0.8) dwellHits++;
+          }
+        }
+        if (validDwell >= 8) {
+          values.rangeDwellRatio24[t2] = dwellHits / validDwell;
+        }
+      }
+      let followThrough = 0;
+      for (let k = t2 - 1; k >= Math.max(0, t2 - 4); k--) {
+        const kv = values.volumeRatio20[k];
+        if (kv !== null && kv >= 1.75) {
+          const spikeDir = candles[k].close >= candles[k].open ? 1 : -1;
+          followThrough = Math.max(-3, Math.min(3, (c.close - candles[k].close) / a * spikeDir));
+          break;
+        }
+      }
+      values.postSpikeFollowThrough[t2] = followThrough;
+      const absZ = z20 !== null ? Math.abs(z20) : 0;
+      const rsiExtreme = rsi !== null ? Math.max(0, Math.abs(rsi - 50) - 20) / 15 : 0;
+      const maxWick = Math.max(uw, lw);
+      const volClimax = volR > 1.3 ? Math.min(2, (volR - 1) * 0.8) : 0;
+      values.exhaustionCapitulationScore[t2] = Math.min(
+        6,
+        Math.max(0, absZ - 0.8) * 0.8 + rsiExtreme * 1.1 + maxWick * 1.4 + volClimax * 0.65
+      );
+      if (t2 >= 3) {
+        const netDispAtr = Math.abs(c.close - closes[t2 - 3]) / a;
+        const barRangeAtr = range / a;
+        values.indecisionChurnScore[t2] = Math.min(
+          6,
+          Math.max(0.5, volR) * barRangeAtr / Math.max(0.25, netDispAtr + 0.25)
+        );
+      }
+      if (hasNativeOrderflow && takerImbalanceRaw[t2] !== null) {
+        const tImb = takerImbalanceRaw[t2];
+        const priceResistance = bAtr * 0.7 + (lw - uw) * 0.9;
+        if (Math.sign(tImb) !== Math.sign(priceResistance) && Math.abs(tImb) > 0.1) {
+          values.orderflowAbsorption[t2] = Math.max(
+            -5,
+            Math.min(5, -tImb * Math.min(3, Math.max(0.8, volR)) * (1 + Math.abs(priceResistance)))
+          );
+        } else {
+          values.orderflowAbsorption[t2] = 0;
+        }
+      }
+    }
+  }
+  return {
+    length: n,
+    dataTier,
+    hasNativeOrderflow,
+    atr: atrSpec,
+    volRegime,
+    session,
+    htfSegments: htfSeries.segments,
+    values
+  };
+}
+
+// src/core/discovery/evaluator.ts
+var VALID_FEATURES = new Set(ALL_FEATURE_IDS);
+var VALID_OPS = /* @__PURE__ */ new Set(["gt", "gte", "lt", "lte", "cross_above", "cross_below"]);
+var VALID_REGIME_GATES = /* @__PURE__ */ new Set([
+  "any",
+  "trending",
+  "ranging",
+  "low_vol",
+  "high_vol",
+  "mid_or_high_vol"
+]);
+function collectReferencedFeatures(node, out = /* @__PURE__ */ new Set()) {
+  if (!node) return out;
+  if (node.type === "leaf") {
+    out.add(node.feature);
+  } else if (Array.isArray(node.conditions)) {
+    for (const child of node.conditions) collectReferencedFeatures(child, out);
+  }
+  return out;
+}
+function getSpecReferencedFeatures(spec) {
+  const set = /* @__PURE__ */ new Set();
+  collectReferencedFeatures(spec.noTradeFilter, set);
+  collectReferencedFeatures(spec.longSetup, set);
+  collectReferencedFeatures(spec.shortSetup, set);
+  collectReferencedFeatures(spec.longEntry, set);
+  collectReferencedFeatures(spec.shortEntry, set);
+  collectReferencedFeatures(spec.longExit?.conditionalExit, set);
+  collectReferencedFeatures(spec.shortExit?.conditionalExit, set);
+  if (spec.regimeAdaptive?.enabled) {
+    collectReferencedFeatures(spec.regimeAdaptive.trendLongExit?.conditionalExit, set);
+    collectReferencedFeatures(spec.regimeAdaptive.trendShortExit?.conditionalExit, set);
+    collectReferencedFeatures(spec.regimeAdaptive.rangeLongExit?.conditionalExit, set);
+    collectReferencedFeatures(spec.regimeAdaptive.rangeShortExit?.conditionalExit, set);
+  }
+  return Array.from(set);
+}
+function specRequiresNativeOrderflow(spec) {
+  return getSpecReferencedFeatures(spec).some((f3) => ORDERFLOW_NATIVE_FEATURES.has(f3));
+}
+function inferTpMode(rule) {
+  if (rule.tpMode === "atr" || rule.tpMode === "pct" || rule.tpMode === "none") {
+    return rule.tpMode;
+  }
+  if (rule.tpAtrMult !== null && rule.tpAtrMult !== void 0) return "atr";
+  if (rule.tpPct !== null && rule.tpPct !== void 0) return "pct";
+  return "none";
+}
+function inferSlMode(rule) {
+  if (rule.slMode === "atr" || rule.slMode === "pct" || rule.slMode === "none") {
+    return rule.slMode;
+  }
+  if (rule.slAtrMult !== null && rule.slAtrMult !== void 0) return "atr";
+  if (rule.slPct !== null && rule.slPct !== void 0) return "pct";
+  return "none";
+}
+function resolveExitDistances(rule, fillPrice, entryAtr) {
+  const tpMode = inferTpMode(rule);
+  const slMode = inferSlMode(rule);
+  let tpDist = null;
+  if (tpMode === "atr" && rule.tpAtrMult !== null && rule.tpAtrMult !== void 0 && rule.tpAtrMult > 0) {
+    tpDist = rule.tpAtrMult * entryAtr;
+  } else if (tpMode === "pct" && rule.tpPct !== null && rule.tpPct !== void 0 && rule.tpPct > 0) {
+    tpDist = fillPrice * rule.tpPct / 100;
+  }
+  let slDist = null;
+  if (slMode === "atr" && rule.slAtrMult !== null && rule.slAtrMult !== void 0 && rule.slAtrMult > 0) {
+    slDist = rule.slAtrMult * entryAtr;
+  } else if (slMode === "pct" && rule.slPct !== null && rule.slPct !== void 0 && rule.slPct > 0) {
+    slDist = fillPrice * rule.slPct / 100;
+  }
+  return { tpDist, slDist, tpMode, slMode };
+}
+function validateConditionNode(node, path4, errors, depth = 0) {
+  if (depth > 4) {
+    errors.push(`${path4}: \u0639\u0645\u0642 \u062F\u0631\u062E\u062A \u0634\u0631\u0637 \u0628\u06CC\u0634 \u0627\u0632 \u062D\u062F \u0645\u062C\u0627\u0632 \u0627\u0633\u062A`);
+    return;
+  }
+  if (!node || typeof node !== "object") {
+    errors.push(`${path4}: \u0633\u0627\u062E\u062A\u0627\u0631 \u0634\u0631\u0637 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A`);
+    return;
+  }
+  const obj = node;
+  if (obj.type === "leaf") {
+    const feature = String(obj.feature ?? "");
+    if (!VALID_FEATURES.has(feature)) {
+      errors.push(`${path4}: \u0648\u06CC\u0698\u06AF\u06CC \u0646\u0627\u0634\u0646\u0627\u062E\u062A\u0647 \u06CC\u0627 \u063A\u06CC\u0631\u0645\u062C\u0627\u0632 "${feature}"`);
+    }
+    const op = String(obj.op ?? "");
+    if (!VALID_OPS.has(op)) {
+      errors.push(`${path4}: \u0639\u0645\u0644\u06AF\u0631 \u0645\u0642\u0627\u06CC\u0633\u0647 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 "${op}"`);
+    }
+    const val = Number(obj.value);
+    if (!Number.isFinite(val) || Math.abs(val) > 1e4) {
+      errors.push(`${path4}: \u0645\u0642\u062F\u0627\u0631 \u0622\u0633\u062A\u0627\u0646\u0647 \u0639\u062F\u062F\u06CC \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A`);
+    }
+    return;
+  }
+  if (obj.type === "group") {
+    if (obj.combinator !== "all" && obj.combinator !== "any") {
+      errors.push(`${path4}: \u062A\u0631\u06A9\u06CC\u0628\u200C\u06AF\u0631 \u0628\u0627\u06CC\u062F all \u06CC\u0627 any \u0628\u0627\u0634\u062F`);
+    }
+    if (!Array.isArray(obj.conditions) || obj.conditions.length === 0 || obj.conditions.length > 8) {
+      errors.push(`${path4}: \u062A\u0639\u062F\u0627\u062F \u0632\u06CC\u0631\u0634\u0631\u0637\u200C\u0647\u0627\u06CC \u06AF\u0631\u0648\u0647 \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F1 \u062A\u0627 \u06F8 \u0628\u0627\u0634\u062F`);
+      return;
+    }
+    obj.conditions.forEach(
+      (child, idx) => validateConditionNode(child, `${path4}.conditions[${idx}]`, errors, depth + 1)
+    );
+    return;
+  }
+  errors.push(`${path4}: \u0646\u0648\u0639 \u06AF\u0631\u0647 \u0634\u0631\u0637 \u0628\u0627\u06CC\u062F leaf \u06CC\u0627 group \u0628\u0627\u0634\u062F`);
+}
+function validateExitRule(exit, path4, errors) {
+  if (!exit || typeof exit !== "object") {
+    errors.push(`${path4}: \u0642\u0648\u0627\u0646\u06CC\u0646 \u062E\u0631\u0648\u062C \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A`);
+    return;
+  }
+  const e2 = exit;
+  const checkOptRange = (key, min, max) => {
+    const raw = e2[key];
+    if (raw === null || raw === void 0) return;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < min || n > max) {
+      errors.push(`${path4}.${key}: \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 ${min} \u062A\u0627 ${max} \u0628\u0627\u0634\u062F`);
+    }
+  };
+  if (e2.tpMode !== void 0 && e2.tpMode !== "atr" && e2.tpMode !== "pct" && e2.tpMode !== "none") {
+    errors.push(`${path4}.tpMode \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A`);
+  }
+  if (e2.slMode !== void 0 && e2.slMode !== "atr" && e2.slMode !== "pct" && e2.slMode !== "none") {
+    errors.push(`${path4}.slMode \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A`);
+  }
+  checkOptRange("tpAtrMult", 0.25, 25);
+  checkOptRange("slAtrMult", 0.25, 15);
+  checkOptRange("tpPct", 0.1, 100);
+  checkOptRange("slPct", 0.1, 50);
+  checkOptRange("breakevenTriggerAtrMult", 0.2, 15);
+  checkOptRange("breakevenOffsetAtrMult", -0.5, 3);
+  checkOptRange("partialTpAtrMult", 0.25, 15);
+  checkOptRange("partialTpClosePct", 10, 90);
+  checkOptRange("trailingAtrMult", 0.35, 15);
+  checkOptRange("trailingActivateAtrMult", 0, 15);
+  checkOptRange("maxHoldBars", 1, 500);
+  if (e2.conditionalExit !== null && e2.conditionalExit !== void 0) {
+    validateConditionNode(e2.conditionalExit, `${path4}.conditionalExit`, errors, 0);
+  }
+  const hasAnyExit = e2.tpAtrMult !== null || e2.slAtrMult !== null || e2.tpPct !== null || e2.slPct !== null || e2.trailingAtrMult !== null || e2.maxHoldBars !== null || e2.conditionalExit !== null;
+  if (!hasAnyExit) {
+    errors.push(`${path4}: \u062D\u062F\u0627\u0642\u0644 \u06CC\u06A9 \u0633\u0627\u0632\u0648\u06A9\u0627\u0631 \u062E\u0631\u0648\u062C (TP/SL/Trailing/Time Stop/\u0634\u0631\u0637\u06CC) \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A`);
+  }
+}
+function validateStrategySpec(raw) {
+  const errors = [];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { valid: false, errors: ["StrategySpec \u0628\u0627\u06CC\u062F \u06CC\u06A9 \u0634\u06CC\u0621 JSON \u0645\u0639\u062A\u0628\u0631 \u0628\u0627\u0634\u062F"] };
+  }
+  const s2 = raw;
+  if (s2.schemaVersion !== 1 && s2.schemaVersion !== 2) errors.push("schemaVersion \u0628\u0627\u06CC\u062F 1 \u06CC\u0627 2 \u0628\u0627\u0634\u062F");
+  if (typeof s2.name !== "string" || s2.name.trim().length < 2) errors.push("\u0646\u0627\u0645 \u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A");
+  if (s2.directionMode !== "both" && s2.directionMode !== "long_only" && s2.directionMode !== "short_only") {
+    errors.push("directionMode \u0628\u0627\u06CC\u062F both / long_only / short_only \u0628\u0627\u0634\u062F");
+  }
+  const emaFast = Number(s2.emaFastPeriod);
+  const emaSlow = Number(s2.emaSlowPeriod);
+  const donchian = Number(s2.donchianPeriod);
+  const atrPeriod = Number(s2.atrPeriod);
+  if (!Number.isFinite(emaFast) || emaFast < 3 || emaFast > 80) errors.push("emaFastPeriod \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F3 \u062A\u0627 \u06F8\u06F0 \u0628\u0627\u0634\u062F");
+  if (!Number.isFinite(emaSlow) || emaSlow <= emaFast || emaSlow > 200) {
+    errors.push("emaSlowPeriod \u0628\u0627\u06CC\u062F \u0628\u0632\u0631\u06AF\u200C\u062A\u0631 \u0627\u0632 emaFastPeriod \u0648 \u062D\u062F\u0627\u06A9\u062B\u0631 \u06F2\u06F0\u06F0 \u0628\u0627\u0634\u062F");
+  }
+  if (!Number.isFinite(donchian) || donchian < 5 || donchian > 120) errors.push("donchianPeriod \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F5 \u062A\u0627 \u06F1\u06F2\u06F0 \u0628\u0627\u0634\u062F");
+  if (!Number.isFinite(atrPeriod) || atrPeriod < 5 || atrPeriod > 60) errors.push("atrPeriod \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F5 \u062A\u0627 \u06F6\u06F0 \u0628\u0627\u0634\u062F");
+  if (!VALID_REGIME_GATES.has(s2.regimeGate)) errors.push("regimeGate \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+  if (s2.noTradeFilter !== null && s2.noTradeFilter !== void 0) {
+    validateConditionNode(s2.noTradeFilter, "noTradeFilter", errors);
+  }
+  if (s2.longSetup !== null && s2.longSetup !== void 0) {
+    validateConditionNode(s2.longSetup, "longSetup", errors);
+  }
+  if (s2.shortSetup !== null && s2.shortSetup !== void 0) {
+    validateConditionNode(s2.shortSetup, "shortSetup", errors);
+  }
+  if (s2.setupValidBars !== null && s2.setupValidBars !== void 0) {
+    const svb = Number(s2.setupValidBars);
+    if (!Number.isFinite(svb) || svb < 1 || svb > 48) {
+      errors.push("setupValidBars \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F1 \u062A\u0627 \u06F4\u06F8 \u06A9\u0646\u062F\u0644 \u0628\u0627\u0634\u062F");
+    }
+  }
+  if (s2.directionMode === "both" || s2.directionMode === "long_only") {
+    if (!s2.longEntry) errors.push("\u0634\u0631\u0637 \u0648\u0631\u0648\u062F Long \u062F\u0631 \u0627\u06CC\u0646 \u062D\u0627\u0644\u062A \u062C\u0647\u062A \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A");
+    else validateConditionNode(s2.longEntry, "longEntry", errors);
+  }
+  if (s2.directionMode === "both" || s2.directionMode === "short_only") {
+    if (!s2.shortEntry) errors.push("\u0634\u0631\u0637 \u0648\u0631\u0648\u062F Short \u062F\u0631 \u0627\u06CC\u0646 \u062D\u0627\u0644\u062A \u062C\u0647\u062A \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A");
+    else validateConditionNode(s2.shortEntry, "shortEntry", errors);
+  }
+  validateExitRule(s2.longExit, "longExit", errors);
+  validateExitRule(s2.shortExit, "shortExit", errors);
+  if (s2.regimeAdaptive && typeof s2.regimeAdaptive === "object") {
+    const ra = s2.regimeAdaptive;
+    if (ra.trendLongExit) validateExitRule(ra.trendLongExit, "regimeAdaptive.trendLongExit", errors);
+    if (ra.trendShortExit) validateExitRule(ra.trendShortExit, "regimeAdaptive.trendShortExit", errors);
+    if (ra.rangeLongExit) validateExitRule(ra.rangeLongExit, "regimeAdaptive.rangeLongExit", errors);
+    if (ra.rangeShortExit) validateExitRule(ra.rangeShortExit, "regimeAdaptive.rangeShortExit", errors);
+  }
+  const sz = s2.sizing;
+  if (!sz || typeof sz !== "object") {
+    errors.push("\u062A\u0646\u0638\u06CC\u0645\u0627\u062A sizing \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A");
+  } else {
+    if (sz.mode !== "fixed_equity_pct" && sz.mode !== "atr_risk_pct") {
+      errors.push("sizing.mode \u0628\u0627\u06CC\u062F fixed_equity_pct \u06CC\u0627 atr_risk_pct \u0628\u0627\u0634\u062F");
+    }
+    const fixedPct = Number(sz.fixedSizePct);
+    const riskPct = Number(sz.riskPerTradePct);
+    const maxPct = Number(sz.maxNotionalPct);
+    const cooldown = Number(sz.cooldownBars);
+    if (!Number.isFinite(fixedPct) || fixedPct <= 0 || fixedPct > 200) errors.push("fixedSizePct \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+    if (!Number.isFinite(riskPct) || riskPct <= 0 || riskPct > 10) errors.push("riskPerTradePct \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F0 \u062A\u0627 \u06F1\u06F0 \u0628\u0627\u0634\u062F");
+    if (!Number.isFinite(maxPct) || maxPct <= 0 || maxPct > 300) errors.push("maxNotionalPct \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+    if (!Number.isFinite(cooldown) || cooldown < 0 || cooldown > 100) errors.push("cooldownBars \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+  }
+  const fee = Number(s2.feeBpsPerSide);
+  const slip = Number(s2.slippageBpsPerSide);
+  if (!Number.isFinite(fee) || fee < 0 || fee > 100) errors.push("feeBpsPerSide \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+  if (!Number.isFinite(slip) || slip < 0 || slip > 100) errors.push("slippageBpsPerSide \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
+  if (errors.length > 0) return { valid: false, errors };
+  return { valid: true, errors: [], spec: raw };
+}
+function evalLeaf(leaf2, fm, t2) {
+  const series = fm.values[leaf2.feature];
+  const cur = series[t2];
+  if (cur === null || !Number.isFinite(cur)) return false;
+  switch (leaf2.op) {
+    case "gt":
+      return cur > leaf2.value;
+    case "gte":
+      return cur >= leaf2.value;
+    case "lt":
+      return cur < leaf2.value;
+    case "lte":
+      return cur <= leaf2.value;
+    case "cross_above": {
+      if (t2 < 1) return false;
+      const prev = series[t2 - 1];
+      if (prev === null || !Number.isFinite(prev)) return false;
+      return prev <= leaf2.value && cur > leaf2.value;
+    }
+    case "cross_below": {
+      if (t2 < 1) return false;
+      const prev = series[t2 - 1];
+      if (prev === null || !Number.isFinite(prev)) return false;
+      return prev >= leaf2.value && cur < leaf2.value;
+    }
+    default:
+      return false;
+  }
+}
+function evalCondition(node, fm, t2) {
+  if (!node) return false;
+  if (node.type === "leaf") return evalLeaf(node, fm, t2);
+  if (node.combinator === "all") {
+    return node.conditions.every((c) => evalCondition(c, fm, t2));
+  }
+  return node.conditions.some((c) => evalCondition(c, fm, t2));
+}
+function passesRegimeGate(gate, fm, t2) {
+  switch (gate) {
+    case "any":
+      return true;
+    case "trending": {
+      const er = fm.values.pathEfficiency24[t2];
+      return er !== null && er >= 0.3;
+    }
+    case "ranging": {
+      const er = fm.values.pathEfficiency24[t2];
+      return er !== null && er <= 0.32;
+    }
+    case "low_vol":
+      return fm.volRegime[t2] === "low";
+    case "high_vol":
+      return fm.volRegime[t2] === "high";
+    case "mid_or_high_vol":
+      return fm.volRegime[t2] === "mid" || fm.volRegime[t2] === "high";
+    default:
+      return true;
+  }
+}
+function pickActiveExitRule(spec, direction, fm, signalBarIdx) {
+  const fallback = direction === "long" ? spec.longExit : spec.shortExit;
+  const ra = spec.regimeAdaptive;
+  if (!ra?.enabled) return fallback;
+  const thr = ra.trendThreshold ?? 0.3;
+  const metricVal = ra.trendMetric === "regimeTrendScore" ? Math.abs(fm.values.regimeTrendScore[signalBarIdx] ?? 0) : fm.values.pathEfficiency24[signalBarIdx] ?? 0;
+  const isTrending = metricVal >= thr;
+  if (direction === "long") {
+    return (isTrending ? ra.trendLongExit : ra.rangeLongExit) ?? fallback;
+  }
+  return (isTrending ? ra.trendShortExit : ra.rangeShortExit) ?? fallback;
+}
+function backtestStrategySpec(input) {
+  const { spec, dataTier } = input;
+  const initialCapital = input.initialCapital ?? 1e4;
+  const costMult = input.costMultiplier ?? 1;
+  const needsOrderflow = specRequiresNativeOrderflow(spec);
+  if (needsOrderflow && dataTier !== "orderflow_native") {
+    return {
+      blockedReason: "\u0627\u06CC\u0646 \u06A9\u0627\u0646\u062F\u06CC\u062F \u0627\u0632 \u0648\u06CC\u0698\u06AF\u06CC\u200C\u0647\u0627\u06CC \u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634 \u0628\u0648\u0645\u06CC (Taker Imbalance / Orderflow Absorption) \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0645\u06CC\u200C\u06A9\u0646\u062F \u0648 \u0631\u0648\u06CC \u062F\u0627\u062F\u0647 ohlcv_only \u0645\u0633\u062F\u0648\u062F \u0627\u0633\u062A (\u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u0628\u0627 CLV \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A).",
+      initialCapital,
+      finalEquity: initialCapital,
+      totalCostsPaid: 0,
+      trades: [],
+      equityCurve: [],
+      ambiguousBarsCount: 0,
+      dataTier,
+      htfSegments: []
+    };
+  }
+  const candles = input.candles.filter((c) => c.status !== "forming");
+  const n = candles.length;
+  if (n < 60) {
+    return {
+      blockedReason: null,
+      initialCapital,
+      finalEquity: initialCapital,
+      totalCostsPaid: 0,
+      trades: [],
+      equityCurve: [],
+      ambiguousBarsCount: 0,
+      dataTier,
+      htfSegments: []
+    };
+  }
+  const fm = input.precomputedMatrix && input.precomputedMatrix.length === n ? input.precomputedMatrix : buildFeatureMatrix(candles, {
+    emaFastPeriod: spec.emaFastPeriod,
+    emaSlowPeriod: spec.emaSlowPeriod,
+    donchianPeriod: spec.donchianPeriod,
+    atrPeriod: spec.atrPeriod,
+    dataTier,
+    timeframe: input.timeframe ?? "5m",
+    htfConfig: spec.htfConfig ?? null
+  });
+  if (needsOrderflow && !fm.hasNativeOrderflow) {
+    return {
+      blockedReason: "\u067E\u0648\u0634\u0634 \u0641\u06CC\u0644\u062F\u0647\u0627\u06CC \u0628\u0648\u0645\u06CC takerBuyQuoteVolume/quoteVolume \u062F\u0631 \u0627\u06CC\u0646 \u0628\u0627\u0632\u0647 \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A (\u062D\u062F\u0627\u0642\u0644 \u06F5\u06F0\u066A \u06A9\u0646\u062F\u0644\u200C\u0647\u0627 \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A).",
+      initialCapital,
+      finalEquity: initialCapital,
+      totalCostsPaid: 0,
+      trades: [],
+      equityCurve: [],
+      ambiguousBarsCount: 0,
+      dataTier,
+      htfSegments: fm.htfSegments
+    };
+  }
+  const feeRate = Math.max(0, spec.feeBpsPerSide * costMult / 1e4);
+  const slipRate = Math.max(0, spec.slippageBpsPerSide * costMult / 1e4);
+  let equity = initialCapital;
+  let peakEquity = initialCapital;
+  let totalCostsPaid = 0;
+  let ambiguousBarsCount = 0;
+  let lastExitBarIdx = -9999;
+  const tradesByUtcDay = /* @__PURE__ */ new Map();
+  const trades = [];
+  const equityCurve = [];
+  let pos = null;
+  let pendingEntry = null;
+  let pendingExitReason = null;
+  let longSetupArmedUntil = -1;
+  let shortSetupArmedUntil = -1;
+  const closePosition = (exitBarIdx, rawExitPrice, exitReason, ambiguousBar = false) => {
+    if (!pos) return;
+    const fillPrice = pos.direction === "long" ? rawExitPrice * (1 - slipRate) : rawExitPrice * (1 + slipRate);
+    const exitNotional = fillPrice * pos.remainingQty;
+    const remainingExitFee = exitNotional * feeRate;
+    const remainingGross = pos.direction === "long" ? (fillPrice - pos.entryPrice) * pos.remainingQty : (pos.entryPrice - fillPrice) * pos.remainingQty;
+    const grossPnl = pos.realizedPartialGross + remainingGross;
+    const costPaid = pos.entryFee + pos.realizedPartialExitFee + remainingExitFee;
+    const netPnl = grossPnl - costPaid;
+    const equityBefore = equity;
+    equity += netPnl;
+    totalCostsPaid += costPaid;
+    if (ambiguousBar) ambiguousBarsCount++;
+    const denomRisk = pos.initialRiskPerUnit && pos.initialRiskPerUnit > 0 ? pos.initialRiskPerUnit * pos.initialQty : null;
+    const rMult = denomRisk !== null ? netPnl / denomRisk : null;
+    trades.push({
+      id: `dt_${trades.length + 1}_${pos.entryBarIdx}`,
+      direction: pos.direction,
+      signalBarIdx: pos.signalBarIdx,
+      entryBarIdx: pos.entryBarIdx,
+      exitBarIdx,
+      signalTimeMs: pos.signalTimeMs,
+      entryTimeMs: pos.entryTimeMs,
+      exitTimeMs: candles[exitBarIdx].closeTime,
+      entryPrice: pos.entryPrice,
+      exitPrice: fillPrice,
+      qty: pos.initialQty,
+      notionalValue: pos.notionalValue,
+      slPrice: pos.slPrice,
+      tpPrice: pos.tpPrice,
+      exitReason,
+      grossPnl,
+      costPaid,
+      netPnl,
+      netReturnPctOnEquity: equityBefore > 0 ? netPnl / equityBefore * 100 : 0,
+      rMultiple: rMult !== null && Number.isFinite(rMult) ? rMult : null,
+      holdingBars: Math.max(1, exitBarIdx - pos.entryBarIdx),
+      ambiguousBar,
+      entryRegime: pos.entryRegime,
+      entrySession: pos.entrySession
+    });
+    lastExitBarIdx = exitBarIdx;
+    pos = null;
+  };
+  const openPositionAtBar = (barIdx, direction, signalBarIdx) => {
+    if (equity <= initialCapital * 0.05) return null;
+    const c = candles[barIdx];
+    const entryAtr = fm.atr[signalBarIdx] ?? c.open * 8e-3;
+    const fillPrice = direction === "long" ? c.open * (1 + slipRate) : c.open * (1 - slipRate);
+    if (!Number.isFinite(fillPrice) || fillPrice <= 0) return null;
+    const activeRule = pickActiveExitRule(spec, direction, fm, signalBarIdx);
+    const { slDist, tpDist } = resolveExitDistances(activeRule, fillPrice, entryAtr);
+    const maxNotional = equity * spec.sizing.maxNotionalPct / 100;
+    let notional = equity * spec.sizing.fixedSizePct / 100;
+    if (spec.sizing.mode === "atr_risk_pct" && slDist && slDist > 0) {
+      const riskAmount = equity * spec.sizing.riskPerTradePct / 100;
+      const units = riskAmount / slDist;
+      notional = Math.min(maxNotional, units * fillPrice);
+    } else {
+      notional = Math.min(maxNotional, notional);
+    }
+    if (!Number.isFinite(notional) || notional <= 0) return null;
+    const qty = notional / fillPrice;
+    const entryFee = notional * feeRate;
+    const slPrice = slDist !== null && slDist > 0 ? direction === "long" ? fillPrice - slDist : fillPrice + slDist : null;
+    const tpPrice = tpDist !== null && tpDist > 0 ? direction === "long" ? fillPrice + tpDist : fillPrice - tpDist : null;
+    let partialPrice = null;
+    let partialCloseFraction = 0;
+    if (activeRule.partialTpAtrMult && activeRule.partialTpAtrMult > 0 && activeRule.partialTpClosePct && activeRule.partialTpClosePct > 0) {
+      const pDist = activeRule.partialTpAtrMult * entryAtr;
+      if (tpDist === null || pDist < tpDist * 0.92) {
+        partialPrice = direction === "long" ? fillPrice + pDist : fillPrice - pDist;
+        partialCloseFraction = Math.min(0.85, Math.max(0.1, activeRule.partialTpClosePct / 100));
+      }
+    }
+    const dayKey = Math.floor(c.openTime / 864e5);
+    tradesByUtcDay.set(dayKey, (tradesByUtcDay.get(dayKey) ?? 0) + 1);
+    const rawRegime = fm.volRegime[signalBarIdx];
+    const mappedRegime = rawRegime === "low" ? "low_vol" : rawRegime === "high" ? "high_vol" : "mid_vol";
+    return {
+      direction,
+      signalBarIdx,
+      entryBarIdx: barIdx,
+      signalTimeMs: candles[signalBarIdx].closeTime,
+      entryTimeMs: c.openTime,
+      entryPrice: fillPrice,
+      initialQty: qty,
+      remainingQty: qty,
+      notionalValue: notional,
+      entryFee,
+      realizedPartialGross: 0,
+      realizedPartialExitFee: 0,
+      partialTaken: false,
+      partialPrice,
+      partialCloseFraction,
+      breakevenMoved: false,
+      entryAtr,
+      slPrice,
+      tpPrice,
+      activeRule,
+      initialRiskPerUnit: slDist !== null && slDist > 0 ? slDist : entryAtr,
+      bestPrice: fillPrice,
+      trailingActive: false,
+      entryRegime: mappedRegime,
+      entrySession: fm.session[signalBarIdx]
+    };
+  };
+  for (let t2 = 0; t2 < n; t2++) {
+    const c = candles[t2];
+    if (pos && pendingExitReason) {
+      closePosition(t2, c.open, pendingExitReason, false);
+      pendingExitReason = null;
+    }
+    if (pendingEntry) {
+      if (!pos) {
+        pos = openPositionAtBar(t2, pendingEntry.direction, pendingEntry.signalBarIdx);
+      } else if (spec.sizing.allowReverse && pos.direction !== pendingEntry.direction) {
+        closePosition(t2, c.open, "reversed", false);
+        pos = openPositionAtBar(t2, pendingEntry.direction, pendingEntry.signalBarIdx);
+      }
+      pendingEntry = null;
+    }
+    if (pos) {
+      const rule = pos.activeRule;
+      let hitSl = false;
+      let hitTp = false;
+      const slExitPrice = pos.slPrice;
+      if (pos.direction === "long") {
+        if (pos.slPrice !== null && c.low <= pos.slPrice) hitSl = true;
+        if (pos.tpPrice !== null && c.high >= pos.tpPrice) hitTp = true;
+      } else {
+        if (pos.slPrice !== null && c.high >= pos.slPrice) hitSl = true;
+        if (pos.tpPrice !== null && c.low <= pos.tpPrice) hitTp = true;
+      }
+      if (hitSl && hitTp && slExitPrice !== null) {
+        closePosition(t2, slExitPrice, pos.trailingActive ? "trailing_sl" : "sl", true);
+      } else if (hitSl && slExitPrice !== null) {
+        closePosition(t2, slExitPrice, pos.trailingActive ? "trailing_sl" : "sl", false);
+      } else {
+        if (!pos.partialTaken && pos.partialPrice !== null && pos.partialCloseFraction > 0) {
+          const hitPartial = pos.direction === "long" ? c.high >= pos.partialPrice : c.low <= pos.partialPrice;
+          if (hitPartial) {
+            const fillPartial = pos.direction === "long" ? pos.partialPrice * (1 - slipRate) : pos.partialPrice * (1 + slipRate);
+            const closeQty = pos.remainingQty * pos.partialCloseFraction;
+            pos.realizedPartialGross += pos.direction === "long" ? (fillPartial - pos.entryPrice) * closeQty : (pos.entryPrice - fillPartial) * closeQty;
+            pos.realizedPartialExitFee += fillPartial * closeQty * feeRate;
+            pos.remainingQty -= closeQty;
+            pos.partialTaken = true;
+          }
+        }
+        if (hitTp && pos.tpPrice !== null) {
+          closePosition(t2, pos.tpPrice, "tp", false);
+        } else {
+          if (pos.direction === "long") {
+            if (c.high > pos.bestPrice) pos.bestPrice = c.high;
+          } else {
+            if (c.low < pos.bestPrice) pos.bestPrice = c.low;
+          }
+          if (!pos.breakevenMoved && rule.breakevenTriggerAtrMult !== null && rule.breakevenTriggerAtrMult !== void 0 && rule.breakevenTriggerAtrMult > 0) {
+            const trigDist = rule.breakevenTriggerAtrMult * pos.entryAtr;
+            const offsetDist = (rule.breakevenOffsetAtrMult ?? 0.05) * pos.entryAtr;
+            if (pos.direction === "long" && pos.bestPrice - pos.entryPrice >= trigDist) {
+              const beSl = pos.entryPrice + offsetDist;
+              if (pos.slPrice === null || beSl > pos.slPrice) {
+                pos.slPrice = beSl;
+              }
+              pos.breakevenMoved = true;
+            } else if (pos.direction === "short" && pos.entryPrice - pos.bestPrice >= trigDist) {
+              const beSl = pos.entryPrice - offsetDist;
+              if (pos.slPrice === null || beSl < pos.slPrice) {
+                pos.slPrice = beSl;
+              }
+              pos.breakevenMoved = true;
+            }
+          }
+          if (rule.trailingAtrMult !== null && rule.trailingAtrMult !== void 0) {
+            const activateDist = (rule.trailingActivateAtrMult ?? 0) * pos.entryAtr;
+            if (pos.direction === "long") {
+              if (pos.bestPrice - pos.entryPrice >= activateDist) {
+                const candSl = pos.bestPrice - rule.trailingAtrMult * pos.entryAtr;
+                if (pos.slPrice === null || candSl > pos.slPrice) {
+                  pos.slPrice = candSl;
+                  pos.trailingActive = true;
+                }
+              }
+            } else {
+              if (pos.entryPrice - pos.bestPrice >= activateDist) {
+                const candSl = pos.bestPrice + rule.trailingAtrMult * pos.entryAtr;
+                if (pos.slPrice === null || candSl < pos.slPrice) {
+                  pos.slPrice = candSl;
+                  pos.trailingActive = true;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    let mtmEquity = equity;
+    if (pos) {
+      const unreal = pos.direction === "long" ? (c.close - pos.entryPrice) * pos.remainingQty : (pos.entryPrice - c.close) * pos.remainingQty;
+      mtmEquity = equity + pos.realizedPartialGross + unreal - pos.entryFee - pos.realizedPartialExitFee;
+    }
+    if (mtmEquity > peakEquity) peakEquity = mtmEquity;
+    const ddPct = peakEquity > 0 ? (peakEquity - mtmEquity) / peakEquity * 100 : 0;
+    if (t2 % Math.max(1, Math.floor(n / 220)) === 0 || t2 === n - 1) {
+      equityCurve.push({
+        timeMs: c.closeTime,
+        barIdx: t2,
+        equity: mtmEquity,
+        drawdownPct: Math.max(0, ddPct)
+      });
+    }
+    if (t2 >= n - 1) continue;
+    if (spec.longSetup) {
+      if (evalCondition(spec.longSetup, fm, t2)) {
+        longSetupArmedUntil = t2 + Math.max(1, spec.setupValidBars ?? 4);
+      }
+    }
+    if (spec.shortSetup) {
+      if (evalCondition(spec.shortSetup, fm, t2)) {
+        shortSetupArmedUntil = t2 + Math.max(1, spec.setupValidBars ?? 4);
+      }
+    }
+    if (pos) {
+      const rule = pos.activeRule;
+      const barsHeld = t2 - pos.entryBarIdx + 1;
+      if (rule.maxHoldBars !== null && rule.maxHoldBars !== void 0 && barsHeld >= rule.maxHoldBars) {
+        pendingExitReason = "time_stop";
+      } else if (rule.conditionalExit && evalCondition(rule.conditionalExit, fm, t2)) {
+        pendingExitReason = "conditional_exit";
+      }
+    }
+    const blockedByNoTrade = spec.noTradeFilter ? evalCondition(spec.noTradeFilter, fm, t2) : false;
+    const regimeOk = passesRegimeGate(spec.regimeGate, fm, t2);
+    const cooldownOk = t2 - lastExitBarIdx >= spec.sizing.cooldownBars;
+    const dayKey = Math.floor(candles[t2 + 1].openTime / 864e5);
+    const dailyOk = spec.sizing.maxDailyTrades === null || (tradesByUtcDay.get(dayKey) ?? 0) < spec.sizing.maxDailyTrades;
+    if (!blockedByNoTrade && regimeOk && cooldownOk && dailyOk && (!pos || spec.sizing.allowReverse)) {
+      const longSetupOk = !spec.longSetup || t2 <= longSetupArmedUntil;
+      const shortSetupOk = !spec.shortSetup || t2 <= shortSetupArmedUntil;
+      const longSig = longSetupOk && (spec.directionMode === "both" || spec.directionMode === "long_only") && spec.longEntry !== null && evalCondition(spec.longEntry, fm, t2);
+      const shortSig = shortSetupOk && (spec.directionMode === "both" || spec.directionMode === "short_only") && spec.shortEntry !== null && evalCondition(spec.shortEntry, fm, t2);
+      if (longSig && !shortSig) {
+        pendingEntry = { direction: "long", signalBarIdx: t2 };
+        longSetupArmedUntil = -1;
+      } else if (shortSig && !longSig) {
+        pendingEntry = { direction: "short", signalBarIdx: t2 };
+        shortSetupArmedUntil = -1;
+      }
+    }
+  }
+  if (pos) {
+    closePosition(n - 1, candles[n - 1].close, "end_of_data", false);
+    if (equityCurve.length > 0) {
+      equityCurve[equityCurve.length - 1].equity = equity;
+    }
+  }
+  return {
+    blockedReason: null,
+    initialCapital,
+    finalEquity: equity,
+    totalCostsPaid,
+    trades,
+    equityCurve,
+    ambiguousBarsCount,
+    dataTier,
+    htfSegments: fm.htfSegments
+  };
+}
+var OP_LABELS_FA = {
+  gt: ">",
+  gte: "\u2265",
+  lt: "<",
+  lte: "\u2264",
+  cross_above: "\u0639\u0628\u0648\u0631 \u0631\u0648 \u0628\u0647 \u0628\u0627\u0644\u0627 \u0627\u0632",
+  cross_below: "\u0639\u0628\u0648\u0631 \u0631\u0648 \u0628\u0647 \u067E\u0627\u06CC\u06CC\u0646 \u0627\u0632"
+};
+function describeConditionFa(node) {
+  if (!node) return "\u2014";
+  if (node.type === "leaf") {
+    const label = FEATURE_CATALOG[node.feature]?.labelFa ?? node.feature;
+    const valStr = Number.isInteger(node.value) ? String(node.value) : node.value.toFixed(2);
+    return `${label} ${OP_LABELS_FA[node.op]} ${valStr}`;
+  }
+  const sep = node.combinator === "all" ? " \u0648 " : " \u06CC\u0627 ";
+  const inner = node.conditions.map((c) => describeConditionFa(c)).join(sep);
+  return node.conditions.length > 1 ? `(${inner})` : inner;
+}
+function describeExitFa(exit) {
+  const parts = [];
+  const tpMode = inferTpMode(exit);
+  const slMode = inferSlMode(exit);
+  if (tpMode === "atr" && exit.tpAtrMult !== null) parts.push(`TP = ${exit.tpAtrMult.toFixed(2)}\xD7ATR`);
+  else if (tpMode === "pct" && exit.tpPct !== null) parts.push(`TP = ${exit.tpPct.toFixed(2)}%`);
+  if (slMode === "atr" && exit.slAtrMult !== null) parts.push(`SL = ${exit.slAtrMult.toFixed(2)}\xD7ATR`);
+  else if (slMode === "pct" && exit.slPct !== null) parts.push(`SL = ${exit.slPct.toFixed(2)}%`);
+  if (exit.partialTpAtrMult && exit.partialTpClosePct) {
+    parts.push(`Partial TP = ${exit.partialTpClosePct}% @ ${exit.partialTpAtrMult.toFixed(2)}\xD7ATR`);
+  }
+  if (exit.breakevenTriggerAtrMult) {
+    parts.push(`BE @ ${exit.breakevenTriggerAtrMult.toFixed(2)}\xD7ATR`);
+  }
+  if (exit.trailingAtrMult !== null && exit.trailingAtrMult !== void 0) {
+    parts.push(`Trailing = ${exit.trailingAtrMult.toFixed(2)}\xD7ATR`);
+  }
+  if (exit.maxHoldBars !== null && exit.maxHoldBars !== void 0) {
+    parts.push(`Time Stop = ${exit.maxHoldBars} \u06A9\u0646\u062F\u0644`);
+  }
+  if (exit.conditionalExit) parts.push(`\u062E\u0631\u0648\u062C \u0634\u0631\u0637\u06CC: ${describeConditionFa(exit.conditionalExit)}`);
+  return parts.length > 0 ? parts.join(" | ") : "\u2014";
+}
+var REGIME_GATE_LABELS_FA = {
+  any: "\u0647\u0645\u0647 \u0631\u0698\u06CC\u0645\u200C\u0647\u0627",
+  trending: "\u0631\u0648\u0646\u062F\u062F\u0627\u0631 (ER\u22650.30)",
+  ranging: "\u0631\u0646\u062C \u0648 \u062E\u0646\u062B\u06CC (ER\u22640.32)",
+  low_vol: "\u0646\u0648\u0633\u0627\u0646 \u067E\u0627\u06CC\u06CC\u0646",
+  high_vol: "\u0646\u0648\u0633\u0627\u0646 \u0628\u0627\u0644\u0627",
+  mid_or_high_vol: "\u0646\u0648\u0633\u0627\u0646 \u0645\u062A\u0648\u0633\u0637 \u062A\u0627 \u0628\u0627\u0644\u0627"
+};
+function describeStrategySpecFa(spec) {
+  return {
+    regimeLabel: REGIME_GATE_LABELS_FA[spec.regimeGate] ?? spec.regimeGate,
+    noTradeText: spec.noTradeFilter ? describeConditionFa(spec.noTradeFilter) : "\u0628\u062F\u0648\u0646 \u0641\u06CC\u0644\u062A\u0631 \u0639\u062F\u0645 \u0645\u0639\u0627\u0645\u0644\u0647",
+    longSetupText: spec.longSetup ? `${describeConditionFa(spec.longSetup)} (\u0645\u0639\u062A\u0628\u0631 \u062A\u0627 ${spec.setupValidBars ?? 4} \u06A9\u0646\u062F\u0644)` : "\u0645\u0633\u062A\u0642\u06CC\u0645 (\u0628\u062F\u0648\u0646 \u0641\u0627\u0632 Setup \u062C\u062F\u0627)",
+    shortSetupText: spec.shortSetup ? `${describeConditionFa(spec.shortSetup)} (\u0645\u0639\u062A\u0628\u0631 \u062A\u0627 ${spec.setupValidBars ?? 4} \u06A9\u0646\u062F\u0644)` : "\u0645\u0633\u062A\u0642\u06CC\u0645 (\u0628\u062F\u0648\u0646 \u0641\u0627\u0632 Setup \u062C\u062F\u0627)",
+    longEntryText: spec.directionMode === "short_only" ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644 (\u0641\u0642\u0637 Short)" : describeConditionFa(spec.longEntry),
+    shortEntryText: spec.directionMode === "long_only" ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644 (\u0641\u0642\u0637 Long)" : describeConditionFa(spec.shortEntry),
+    longExitText: spec.directionMode === "short_only" ? "\u2014" : describeExitFa(spec.longExit),
+    shortExitText: spec.directionMode === "long_only" ? "\u2014" : describeExitFa(spec.shortExit),
+    sizingText: spec.sizing.mode === "atr_risk_pct" ? `\u0631\u06CC\u0633\u06A9 \u062B\u0627\u0628\u062A ${spec.sizing.riskPerTradePct}% \u0633\u0631\u0645\u0627\u06CC\u0647 \u0628\u0631 \u0645\u0628\u0646\u0627\u06CC SL (\u0633\u0642\u0641 \u0627\u0647\u0631\u0645/\u0627\u0646\u062F\u0627\u0632\u0647 ${spec.sizing.maxNotionalPct}%)` : `${spec.sizing.fixedSizePct}% \u0633\u0631\u0645\u0627\u06CC\u0647 \u062F\u0631 \u0647\u0631 \u0645\u0639\u0627\u0645\u0644\u0647 (\u06A9\u0648\u0644\u200C\u062F\u0627\u0648\u0646 ${spec.sizing.cooldownBars} \u06A9\u0646\u062F\u0644)`
+  };
+}
+function buildCandidateChartOverlay(input) {
+  return {
+    strategyId: `discovery_${input.candidateId}`,
+    strategyName: `[\u06A9\u0634\u0641] ${input.candidateName}`,
+    color: "#a855f7",
+    visible: true,
+    visibility: {
+      showTrends: false,
+      showDecisionCandles: false,
+      showPositions: true,
+      showTpSl: true,
+      showKeyLevels: Boolean(input.htfSegments && input.htfSegments.length > 0)
+    },
+    keyLevels: input.htfSegments,
+    signals: input.trades.map((tr) => ({
+      id: `sig_${tr.id}`,
+      strategyId: `discovery_${input.candidateId}`,
+      strategyName: input.candidateName,
+      symbol: input.symbol,
+      sourceTimeframe: input.timeframe,
+      direction: tr.direction,
+      signalTimeMs: tr.signalTimeMs,
+      signalPrice: tr.entryPrice,
+      executionFillPrice: tr.entryPrice,
+      tpPrice: tr.tpPrice ?? void 0,
+      slPrice: tr.slPrice ?? void 0,
+      label: tr.direction === "long" ? "L" : "S"
+    })),
+    trades: input.trades.map((tr) => ({
+      id: tr.id,
+      strategyId: `discovery_${input.candidateId}`,
+      strategyName: input.candidateName,
+      symbol: input.symbol,
+      sourceTimeframe: input.timeframe,
+      direction: tr.direction,
+      signalTimeMs: tr.signalTimeMs,
+      entryTimeMs: tr.entryTimeMs,
+      entryPrice: tr.entryPrice,
+      exitTimeMs: tr.exitTimeMs,
+      exitPrice: tr.exitPrice,
+      takeProfit: tr.tpPrice ?? void 0,
+      stopLoss: tr.slPrice ?? void 0,
+      status: tr.exitReason === "tp" ? "closed_tp" : tr.exitReason === "sl" || tr.exitReason === "trailing_sl" ? "closed_sl" : tr.exitReason === "reversed" ? "closed_reversed" : "closed_aux",
+      pnlPercent: tr.netReturnPctOnEquity,
+      pnlValue: tr.netPnl,
+      qty: tr.qty,
+      exitReason: tr.exitReason === "tp" ? "tp" : tr.exitReason === "sl" || tr.exitReason === "trailing_sl" ? "sl" : tr.exitReason === "reversed" ? "reversed_by_cycle" : "aux_fake_breakout"
+    }))
+  };
+}
+
+// src/core/strategies/promotedAdapter.ts
+function domainToParamGroup(domain) {
+  switch (domain) {
+    case "htf_levels":
+      return "htf_levels";
+    case "psychology":
+      return "psychology";
+    case "trend":
+      return "trend";
+    default:
+      return "filters";
+  }
+}
+function inferNumericStepAndBounds(feature, value) {
+  const meta = FEATURE_CATALOG[feature];
+  const [lo0, hi0] = meta?.typicalRange ?? [-5, 5];
+  const lo = Math.min(lo0, value - Math.max(1, Math.abs(value) * 0.6));
+  const hi = Math.max(hi0, value + Math.max(1, Math.abs(value) * 0.6));
+  const span = Math.max(0.2, hi - lo);
+  if (feature === "utcHour" || feature === "compressionBars" || feature === "failedBreakoutCount24" || feature === "htfNearestResTouches" || feature === "htfNearestSupTouches") {
+    return { min: Math.floor(lo), max: Math.ceil(hi), step: 1 };
+  }
+  if (feature === "rsi14" || feature === "htfNearestResStrength" || feature === "htfNearestSupStrength" || feature === "htfBarsSinceTouch") {
+    return { min: Math.round(lo), max: Math.round(hi), step: 2 };
+  }
+  const step = span <= 1.5 ? 0.05 : span <= 4 ? 0.1 : span <= 12 ? 0.25 : 0.5;
+  return {
+    min: Number(lo.toFixed(2)),
+    max: Number(hi.toFixed(2)),
+    step
+  };
+}
+function collectLeafBindings(node, section, path4, out) {
+  if (!node) return;
+  if (node.type === "leaf") {
+    const paramKey = `cond_${section}_${path4.join("_") || "0"}`;
+    out.push({
+      paramKey,
+      section,
+      path: path4,
+      feature: node.feature,
+      defaultValue: node.value
+    });
+    return;
+  }
+  node.conditions.forEach((child, idx) => {
+    collectLeafBindings(child, section, [...path4, idx], out);
+  });
+}
+function cloneNodeWithParamOverrides(node, section, path4, params) {
+  if (!node) return null;
+  if (node.type === "leaf") {
+    const paramKey = `cond_${section}_${path4.join("_") || "0"}`;
+    const raw = params[paramKey];
+    const nextVal = raw !== void 0 && raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : node.value;
+    return {
+      ...node,
+      value: nextVal
+    };
+  }
+  return {
+    ...node,
+    conditions: node.conditions.map((child, idx) => cloneNodeWithParamOverrides(child, section, [...path4, idx], params)).filter((c) => c !== null)
+  };
+}
+function buildFlatDefaultParams(spec, bindings) {
+  const longTpMode = inferTpMode(spec.longExit);
+  const longSlMode = inferSlMode(spec.longExit);
+  const shortTpMode = inferTpMode(spec.shortExit);
+  const shortSlMode = inferSlMode(spec.shortExit);
+  const defaults = {
+    directionMode: spec.directionMode,
+    regimeGate: spec.regimeGate,
+    emaFastPeriod: spec.emaFastPeriod,
+    emaSlowPeriod: spec.emaSlowPeriod,
+    donchianPeriod: spec.donchianPeriod,
+    atrPeriod: spec.atrPeriod,
+    setupValidBars: spec.setupValidBars ?? 4,
+    // Long exit
+    longTpMode,
+    longSlMode,
+    longTpAtrMult: spec.longExit.tpAtrMult ?? 2.4,
+    longSlAtrMult: spec.longExit.slAtrMult ?? 1.5,
+    longTpPct: spec.longExit.tpPct ?? 1.2,
+    longSlPct: spec.longExit.slPct ?? 0.8,
+    longBreakevenAtr: spec.longExit.breakevenTriggerAtrMult ?? null,
+    longPartialTpAtr: spec.longExit.partialTpAtrMult ?? null,
+    longPartialTpPct: spec.longExit.partialTpClosePct ?? 50,
+    longTrailingAtr: spec.longExit.trailingAtrMult ?? null,
+    longMaxHoldBars: spec.longExit.maxHoldBars ?? null,
+    // Short exit
+    shortTpMode,
+    shortSlMode,
+    shortTpAtrMult: spec.shortExit.tpAtrMult ?? 2.4,
+    shortSlAtrMult: spec.shortExit.slAtrMult ?? 1.5,
+    shortTpPct: spec.shortExit.tpPct ?? 1.2,
+    shortSlPct: spec.shortExit.slPct ?? 0.8,
+    shortBreakevenAtr: spec.shortExit.breakevenTriggerAtrMult ?? null,
+    shortPartialTpAtr: spec.shortExit.partialTpAtrMult ?? null,
+    shortPartialTpPct: spec.shortExit.partialTpClosePct ?? 50,
+    shortTrailingAtr: spec.shortExit.trailingAtrMult ?? null,
+    shortMaxHoldBars: spec.shortExit.maxHoldBars ?? null,
+    // Sizing
+    sizingMode: spec.sizing.mode,
+    fixedSizePct: spec.sizing.fixedSizePct,
+    riskPerTradePct: spec.sizing.riskPerTradePct,
+    maxNotionalPct: spec.sizing.maxNotionalPct,
+    cooldownBars: spec.sizing.cooldownBars,
+    allowReverse: spec.sizing.allowReverse
+  };
+  for (const b of bindings) {
+    defaults[b.paramKey] = b.defaultValue;
+  }
+  return defaults;
+}
+function buildExitFromParams(base, prefix, params) {
+  const tpMode = params[`${prefix}TpMode`] ?? inferTpMode(base);
+  const slMode = params[`${prefix}SlMode`] ?? inferSlMode(base);
+  const tpAtrRaw = Number(params[`${prefix}TpAtrMult`]);
+  const slAtrRaw = Number(params[`${prefix}SlAtrMult`]);
+  const tpPctRaw = Number(params[`${prefix}TpPct`]);
+  const slPctRaw = Number(params[`${prefix}SlPct`]);
+  const nullableNum = (key) => {
+    const v = params[key];
+    if (v === null || v === void 0 || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const partialAtr = nullableNum(`${prefix}PartialTpAtr`);
+  const partialPctRaw = Number(params[`${prefix}PartialTpPct`]);
+  return {
+    ...base,
+    tpMode,
+    slMode,
+    tpAtrMult: tpMode === "atr" && Number.isFinite(tpAtrRaw) ? tpAtrRaw : null,
+    slAtrMult: slMode === "atr" && Number.isFinite(slAtrRaw) ? slAtrRaw : null,
+    tpPct: tpMode === "pct" && Number.isFinite(tpPctRaw) ? tpPctRaw : null,
+    slPct: slMode === "pct" && Number.isFinite(slPctRaw) ? slPctRaw : null,
+    breakevenTriggerAtrMult: nullableNum(`${prefix}BreakevenAtr`),
+    breakevenOffsetAtrMult: nullableNum(`${prefix}BreakevenAtr`) ? 0.05 : null,
+    partialTpAtrMult: partialAtr,
+    partialTpClosePct: partialAtr ? Number.isFinite(partialPctRaw) ? partialPctRaw : 50 : null,
+    trailingAtrMult: nullableNum(`${prefix}TrailingAtr`),
+    trailingActivateAtrMult: nullableNum(`${prefix}TrailingAtr`) ? 1 : base.trailingActivateAtrMult,
+    maxHoldBars: nullableNum(`${prefix}MaxHoldBars`)
+  };
+}
+function reconstructSpecFromParams(baseSpec, params, account) {
+  const cloned = JSON.parse(JSON.stringify(baseSpec));
+  const emaFast = Math.max(3, Math.min(80, Math.round(Number(params.emaFastPeriod ?? cloned.emaFastPeriod))));
+  const emaSlow = Math.max(emaFast + 2, Math.min(200, Math.round(Number(params.emaSlowPeriod ?? cloned.emaSlowPeriod))));
+  cloned.schemaVersion = 2;
+  cloned.directionMode = params.directionMode ?? cloned.directionMode;
+  cloned.regimeGate = params.regimeGate ?? cloned.regimeGate;
+  cloned.emaFastPeriod = emaFast;
+  cloned.emaSlowPeriod = emaSlow;
+  cloned.donchianPeriod = Math.max(5, Math.min(120, Math.round(Number(params.donchianPeriod ?? cloned.donchianPeriod))));
+  cloned.atrPeriod = Math.max(5, Math.min(60, Math.round(Number(params.atrPeriod ?? cloned.atrPeriod))));
+  if (cloned.longSetup || cloned.shortSetup) {
+    cloned.setupValidBars = Math.max(1, Math.min(30, Math.round(Number(params.setupValidBars ?? cloned.setupValidBars ?? 4))));
+  }
+  cloned.noTradeFilter = cloneNodeWithParamOverrides(cloned.noTradeFilter, "noTradeFilter", [], params);
+  cloned.longSetup = cloneNodeWithParamOverrides(cloned.longSetup, "longSetup", [], params);
+  cloned.shortSetup = cloneNodeWithParamOverrides(cloned.shortSetup, "shortSetup", [], params);
+  cloned.longEntry = cloneNodeWithParamOverrides(cloned.longEntry, "longEntry", [], params);
+  cloned.shortEntry = cloneNodeWithParamOverrides(cloned.shortEntry, "shortEntry", [], params);
+  cloned.longExit = buildExitFromParams(cloned.longExit, "long", params);
+  cloned.shortExit = buildExitFromParams(cloned.shortExit, "short", params);
+  cloned.sizing = {
+    ...cloned.sizing,
+    mode: params.sizingMode ?? cloned.sizing.mode,
+    fixedSizePct: Number(params.fixedSizePct ?? cloned.sizing.fixedSizePct),
+    riskPerTradePct: Number(params.riskPerTradePct ?? cloned.sizing.riskPerTradePct),
+    maxNotionalPct: Number(params.maxNotionalPct ?? cloned.sizing.maxNotionalPct),
+    cooldownBars: Math.max(0, Math.round(Number(params.cooldownBars ?? cloned.sizing.cooldownBars))),
+    allowReverse: Boolean(params.allowReverse ?? cloned.sizing.allowReverse)
+  };
+  if (account) {
+    cloned.feeBpsPerSide = Math.max(0, Number(account.commissionPct) * 100);
+    cloned.slippageBpsPerSide = Math.max(0, Number(account.slippagePct) * 100);
+  }
+  return cloned;
+}
+function getPromotedStrategyId(promotedId) {
+  return promotedId.startsWith("promoted_") ? promotedId : `promoted_${promotedId}`;
+}
+function createPromotedStrategyDefinition(promoted) {
+  const strategyId = getPromotedStrategyId(promoted.id);
+  const baseSpec = promoted.spec;
+  const bindings = [];
+  collectLeafBindings(baseSpec.longSetup, "longSetup", [], bindings);
+  collectLeafBindings(baseSpec.shortSetup, "shortSetup", [], bindings);
+  collectLeafBindings(baseSpec.longEntry, "longEntry", [], bindings);
+  collectLeafBindings(baseSpec.shortEntry, "shortEntry", [], bindings);
+  collectLeafBindings(baseSpec.noTradeFilter, "noTradeFilter", [], bindings);
+  const defaultParams = buildFlatDefaultParams(baseSpec, bindings);
+  const faSummary = describeStrategySpecFa(baseSpec);
+  const parameterSchema = [
+    {
+      key: "directionMode",
+      label: "\u062C\u0647\u062A \u0645\u062C\u0627\u0632 \u0645\u0639\u0627\u0645\u0644\u0627\u062A",
+      group: "setup_trigger",
+      type: "select",
+      options: [
+        { value: "both", label: "\u0647\u0631 \u062F\u0648 \u062C\u0647\u062A (Long + Short)" },
+        { value: "long_only", label: "\u0641\u0642\u0637 \u062E\u0631\u06CC\u062F (Long Only)" },
+        { value: "short_only", label: "\u0641\u0642\u0637 \u0641\u0631\u0648\u0634 (Short Only)" }
+      ]
+    },
+    {
+      key: "regimeGate",
+      label: "\u0641\u06CC\u0644\u062A\u0631 \u0631\u0698\u06CC\u0645 \u0628\u0627\u0632\u0627\u0631",
+      group: "setup_trigger",
+      type: "select",
+      options: [
+        { value: "any", label: "\u0647\u0645\u0647 \u0631\u0698\u06CC\u0645\u200C\u0647\u0627" },
+        { value: "trending", label: "\u0631\u0648\u0646\u062F\u062F\u0627\u0631 (ER\u22650.30)" },
+        { value: "ranging", label: "\u0631\u0646\u062C (ER\u22640.32)" },
+        { value: "low_vol", label: "\u0646\u0648\u0633\u0627\u0646 \u067E\u0627\u06CC\u06CC\u0646" },
+        { value: "high_vol", label: "\u0646\u0648\u0633\u0627\u0646 \u0628\u0627\u0644\u0627" },
+        { value: "mid_or_high_vol", label: "\u0646\u0648\u0633\u0627\u0646 \u0645\u062A\u0648\u0633\u0637 \u062A\u0627 \u0628\u0627\u0644\u0627" }
+      ]
+    },
+    ...baseSpec.longSetup || baseSpec.shortSetup ? [
+      {
+        key: "setupValidBars",
+        label: "\u0627\u0639\u062A\u0628\u0627\u0631 Setup (\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644)",
+        group: "setup_trigger",
+        type: "number",
+        min: 1,
+        max: 24,
+        step: 1,
+        suffix: "\u06A9\u0646\u062F\u0644"
+      }
+    ] : [],
+    { key: "emaFastPeriod", label: "\u062F\u0648\u0631\u0647 EMA \u0633\u0631\u06CC\u0639", group: "indicators", type: "number", min: 3, max: 60, step: 1 },
+    { key: "emaSlowPeriod", label: "\u062F\u0648\u0631\u0647 EMA \u06A9\u0646\u062F", group: "indicators", type: "number", min: 10, max: 180, step: 2 },
+    { key: "donchianPeriod", label: "\u062F\u0648\u0631\u0647 \u062F\u0648\u0646\u0686\u06CC\u0627\u0646", group: "indicators", type: "number", min: 5, max: 100, step: 1 },
+    { key: "atrPeriod", label: "\u062F\u0648\u0631\u0647 ATR", group: "indicators", type: "number", min: 5, max: 50, step: 1 }
+  ];
+  const sectionLabel = {
+    longSetup: "\u0633\u062A\u0627\u067E Long",
+    shortSetup: "\u0633\u062A\u0627\u067E Short",
+    longEntry: "\u0648\u0631\u0648\u062F Long",
+    shortEntry: "\u0648\u0631\u0648\u062F Short",
+    noTradeFilter: "\u0639\u062F\u0645 \u0645\u0639\u0627\u0645\u0644\u0647"
+  };
+  for (const b of bindings) {
+    const featMeta = FEATURE_CATALOG[b.feature];
+    const bounds = inferNumericStepAndBounds(b.feature, b.defaultValue);
+    parameterSchema.push({
+      key: b.paramKey,
+      label: `${sectionLabel[b.section]}: ${featMeta?.labelFa ?? b.feature}`,
+      group: domainToParamGroup(featMeta?.domain ?? "momentum"),
+      type: "number",
+      min: bounds.min,
+      max: bounds.max,
+      step: bounds.step
+    });
+  }
+  const exitMethodOpts = [
+    { value: "atr", label: "\u0645\u0636\u0631\u0628 ATR" },
+    { value: "pct", label: "\u062F\u0631\u0635\u062F \u062B\u0627\u0628\u062A (%)" },
+    { value: "none", label: "\u0628\u062F\u0648\u0646 \u062A\u0627\u0631\u06AF\u062A \u062B\u0627\u0628\u062A" }
+  ];
+  parameterSchema.push(
+    { key: "longTpMode", label: "\u0631\u0648\u0634 TP \u0644\u0627\u0646\u06AF", group: "risk", type: "select", options: exitMethodOpts },
+    {
+      key: "longTpAtrMult",
+      label: "\u062D\u062F \u0633\u0648\u062F Long (ATR)",
+      group: "risk",
+      type: "number",
+      min: 0.4,
+      max: 12,
+      step: 0.1,
+      suffix: "\xD7ATR",
+      visibleWhen: (p) => p.longTpMode === "atr"
+    },
+    {
+      key: "longTpPct",
+      label: "\u062D\u062F \u0633\u0648\u062F Long (%)",
+      group: "risk",
+      type: "number",
+      min: 0.15,
+      max: 30,
+      step: 0.1,
+      suffix: "%",
+      visibleWhen: (p) => p.longTpMode === "pct"
+    },
+    { key: "longSlMode", label: "\u0631\u0648\u0634 SL \u0644\u0627\u0646\u06AF", group: "risk", type: "select", options: exitMethodOpts },
+    {
+      key: "longSlAtrMult",
+      label: "\u062D\u062F \u0636\u0631\u0631 Long (ATR)",
+      group: "risk",
+      type: "number",
+      min: 0.4,
+      max: 10,
+      step: 0.1,
+      suffix: "\xD7ATR",
+      visibleWhen: (p) => p.longSlMode === "atr"
+    },
+    {
+      key: "longSlPct",
+      label: "\u062D\u062F \u0636\u0631\u0631 Long (%)",
+      group: "risk",
+      type: "number",
+      min: 0.15,
+      max: 25,
+      step: 0.1,
+      suffix: "%",
+      visibleWhen: (p) => p.longSlMode === "pct"
+    },
+    { key: "shortTpMode", label: "\u0631\u0648\u0634 TP \u0634\u0648\u0631\u062A", group: "risk", type: "select", options: exitMethodOpts },
+    {
+      key: "shortTpAtrMult",
+      label: "\u062D\u062F \u0633\u0648\u062F Short (ATR)",
+      group: "risk",
+      type: "number",
+      min: 0.4,
+      max: 12,
+      step: 0.1,
+      suffix: "\xD7ATR",
+      visibleWhen: (p) => p.shortTpMode === "atr"
+    },
+    {
+      key: "shortTpPct",
+      label: "\u062D\u062F \u0633\u0648\u062F Short (%)",
+      group: "risk",
+      type: "number",
+      min: 0.15,
+      max: 30,
+      step: 0.1,
+      suffix: "%",
+      visibleWhen: (p) => p.shortTpMode === "pct"
+    },
+    { key: "shortSlMode", label: "\u0631\u0648\u0634 SL \u0634\u0648\u0631\u062A", group: "risk", type: "select", options: exitMethodOpts },
+    {
+      key: "shortSlAtrMult",
+      label: "\u062D\u062F \u0636\u0631\u0631 Short (ATR)",
+      group: "risk",
+      type: "number",
+      min: 0.4,
+      max: 10,
+      step: 0.1,
+      suffix: "\xD7ATR",
+      visibleWhen: (p) => p.shortSlMode === "atr"
+    },
+    {
+      key: "shortSlPct",
+      label: "\u062D\u062F \u0636\u0631\u0631 Short (%)",
+      group: "risk",
+      type: "number",
+      min: 0.15,
+      max: 25,
+      step: 0.1,
+      suffix: "%",
+      visibleWhen: (p) => p.shortSlMode === "pct"
+    },
+    // Advanced Exit Management
+    { key: "longBreakevenAtr", label: "\u0627\u0646\u062A\u0642\u0627\u0644 \u0628\u0647 \u0633\u0631 \u0628\u0647 \u0633\u0631 Long (ATR)", group: "exit_management", type: "nullable_number", min: 0.25, max: 8, step: 0.1, suffix: "\xD7ATR" },
+    { key: "longPartialTpAtr", label: "\u062A\u0627\u0631\u06AF\u062A \u0645\u06CC\u0627\u0646\u06CC Long (ATR)", group: "exit_management", type: "nullable_number", min: 0.4, max: 8, step: 0.1, suffix: "\xD7ATR" },
+    { key: "longPartialTpPct", label: "\u062F\u0631\u0635\u062F \u062E\u0631\u0648\u062C \u0645\u06CC\u0627\u0646\u06CC Long", group: "exit_management", type: "number", min: 15, max: 85, step: 5, suffix: "%" },
+    { key: "longTrailingAtr", label: "Trailing Stop Long (ATR)", group: "exit_management", type: "nullable_number", min: 0.4, max: 8, step: 0.1, suffix: "\xD7ATR" },
+    { key: "longMaxHoldBars", label: "\u0633\u0642\u0641 \u0646\u06AF\u0647\u062F\u0627\u0631\u06CC Long (\u06A9\u0646\u062F\u0644)", group: "exit_management", type: "nullable_number", min: 2, max: 300, step: 2 },
+    { key: "shortBreakevenAtr", label: "\u0627\u0646\u062A\u0642\u0627\u0644 \u0628\u0647 \u0633\u0631 \u0628\u0647 \u0633\u0631 Short (ATR)", group: "exit_management", type: "nullable_number", min: 0.25, max: 8, step: 0.1, suffix: "\xD7ATR" },
+    { key: "shortPartialTpAtr", label: "\u062A\u0627\u0631\u06AF\u062A \u0645\u06CC\u0627\u0646\u06CC Short (ATR)", group: "exit_management", type: "nullable_number", min: 0.4, max: 8, step: 0.1, suffix: "\xD7ATR" },
+    { key: "shortPartialTpPct", label: "\u062F\u0631\u0635\u062F \u062E\u0631\u0648\u062C \u0645\u06CC\u0627\u0646\u06CC Short", group: "exit_management", type: "number", min: 15, max: 85, step: 5, suffix: "%" },
+    { key: "shortTrailingAtr", label: "Trailing Stop Short (ATR)", group: "exit_management", type: "nullable_number", min: 0.4, max: 8, step: 0.1, suffix: "\xD7ATR" },
+    { key: "shortMaxHoldBars", label: "\u0633\u0642\u0641 \u0646\u06AF\u0647\u062F\u0627\u0631\u06CC Short (\u06A9\u0646\u062F\u0644)", group: "exit_management", type: "nullable_number", min: 2, max: 300, step: 2 },
+    // Sizing
+    {
+      key: "sizingMode",
+      label: "\u0645\u062F\u0644 \u062D\u062C\u0645 \u0645\u0639\u0627\u0645\u0644\u0647",
+      group: "sizing",
+      type: "select",
+      options: [
+        { value: "atr_risk_pct", label: "\u0631\u06CC\u0633\u06A9 \u062B\u0627\u0628\u062A (% \u0628\u0631 \u0645\u0628\u0646\u0627\u06CC SL)" },
+        { value: "fixed_equity_pct", label: "\u062F\u0631\u0635\u062F \u062B\u0627\u0628\u062A \u0627\u0632 \u0633\u0631\u0645\u0627\u06CC\u0647" }
+      ]
+    },
+    { key: "fixedSizePct", label: "\u0627\u0646\u062F\u0627\u0632\u0647 \u062B\u0627\u0628\u062A \u0633\u0631\u0645\u0627\u06CC\u0647 (%)", group: "sizing", type: "number", min: 5, max: 100, step: 5, suffix: "%" },
+    { key: "riskPerTradePct", label: "\u0631\u06CC\u0633\u06A9 \u0647\u0631 \u0645\u0639\u0627\u0645\u0644\u0647 (%)", group: "sizing", type: "number", min: 0.25, max: 5, step: 0.1, suffix: "%" },
+    { key: "maxNotionalPct", label: "\u0633\u0642\u0641 \u062D\u062C\u0645 \u0645\u0639\u0627\u0645\u0644\u0647 (%)", group: "sizing", type: "number", min: 10, max: 200, step: 10, suffix: "%" },
+    { key: "cooldownBars", label: "\u0641\u0627\u0635\u0644\u0647 \u062A\u0646\u0641\u0633 \u067E\u0633 \u0627\u0632 \u062E\u0631\u0648\u062C (\u06A9\u0646\u062F\u0644)", group: "sizing", type: "number", min: 0, max: 40, step: 1 },
+    { key: "allowReverse", label: "\u0645\u0639\u06A9\u0648\u0633\u200C\u0633\u0627\u0632\u06CC \u062E\u0648\u062F\u06A9\u0627\u0631 \u0631\u0648\u06CC \u0633\u06CC\u06AF\u0646\u0627\u0644 \u0645\u062E\u0627\u0644\u0641", group: "sizing", type: "boolean" }
+  );
+  return {
+    id: strategyId,
+    name: `[\u0627\u0631\u062A\u0642\u0627\u06CC\u0627\u0641\u062A\u0647] ${promoted.name}`,
+    shortName: promoted.name.slice(0, 26),
+    version: promoted.spec.schemaVersion === 2 ? "v2.0" : "v1.0",
+    isPromoted: true,
+    promotedStrategyId: promoted.id,
+    sourceCandidateId: promoted.candidateId,
+    description: `${promoted.description} \u2014 \u0631\u0698\u06CC\u0645: ${faSummary.regimeLabel} | Long: ${faSummary.longExitText} | Short: ${faSummary.shortExitText}`,
+    parameterSchema,
+    defaultParams,
+    validateParams: (params) => {
+      const errs = [];
+      const ef = Number(params.emaFastPeriod);
+      const es = Number(params.emaSlowPeriod);
+      if (!Number.isFinite(ef) || ef < 3 || ef > 80) errs.push("\u062F\u0648\u0631\u0647 EMA \u0633\u0631\u06CC\u0639 \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F3 \u062A\u0627 \u06F8\u06F0 \u0628\u0627\u0634\u062F.");
+      if (!Number.isFinite(es) || es <= ef || es > 200) errs.push("\u062F\u0648\u0631\u0647 EMA \u06A9\u0646\u062F \u0628\u0627\u06CC\u062F \u0628\u0632\u0631\u06AF\u200C\u062A\u0631 \u0627\u0632 \u0633\u0631\u06CC\u0639 \u0628\u0627\u0634\u062F.");
+      return { valid: errs.length === 0, errors: errs };
+    },
+    runBacktest: ({ datasetId, symbol, exchange, marketType, timeframe, candles, params, account }) => {
+      const t0 = performance.now();
+      const closedCandles = candles.filter((c) => c.status !== "forming");
+      const formingBarsSkipped = candles.length - closedCandles.length;
+      const spec = reconstructSpecFromParams(baseSpec, params, account);
+      const dataTier = exchange === "simulator" ? "synthetic_test" : closedCandles.some((c) => c.takerBuyQuoteVolume !== null && c.takerBuyQuoteVolume !== void 0) ? "orderflow_native" : "ohlcv_only";
+      const res = backtestStrategySpec({
+        candles: closedCandles,
+        spec,
+        dataTier,
+        timeframe,
+        initialCapital: account.initialCapital
+      });
+      const warnings = [];
+      if (res.blockedReason) warnings.push(res.blockedReason);
+      const trades = res.trades.map((tr, idx) => {
+        const cycleId = `prom_cyc_${idx + 1}`;
+        return {
+          id: tr.id,
+          cycleId,
+          cycleNumber: idx + 1,
+          positionNumber: 1,
+          direction: tr.direction,
+          signalBarIdx: tr.signalBarIdx,
+          signalTimeMs: tr.signalTimeMs,
+          signalPrice: tr.entryPrice,
+          signalCandleClass: "C",
+          entryBarIdx: tr.entryBarIdx,
+          entryTimeMs: tr.entryTimeMs,
+          entryPrice: tr.entryPrice,
+          qty: tr.qty,
+          notionalValue: tr.notionalValue,
+          equityAtDecision: account.initialCapital,
+          sizePct: tr.notionalValue / Math.max(1, account.initialCapital) * 100,
+          tpPrice: tr.tpPrice ?? tr.entryPrice,
+          slPrice: tr.slPrice ?? tr.entryPrice,
+          tpSource: inferTpMode(spec.longExit) === "pct" ? "fixed_pct" : "atr_mult",
+          slSource: inferSlMode(spec.longExit) === "pct" ? "fixed_pct" : "atr_mult",
+          entryTriggerReason: "initial_signal",
+          exitBarIdx: tr.exitBarIdx,
+          exitTimeMs: tr.exitTimeMs,
+          exitPrice: tr.exitPrice,
+          exitReason: tr.exitReason === "tp" ? "tp" : tr.exitReason === "sl" || tr.exitReason === "trailing_sl" ? "sl" : tr.exitReason === "reversed" ? "reversed_by_cycle" : tr.exitReason === "end_of_data" ? "open" : "aux_fake_breakout",
+          grossPnl: tr.grossPnl,
+          commissionPaid: tr.costPaid,
+          netPnl: tr.netPnl,
+          pnlPercentOnNotional: tr.notionalValue > 0 ? tr.netPnl / tr.notionalValue * 100 : 0,
+          pnlPercentOnEquity: tr.netReturnPctOnEquity,
+          holdingBars: tr.holdingBars,
+          bothTargetsTouchedOnBar: tr.ambiguousBar
+        };
+      });
+      const cycles = trades.map((tr, idx) => ({
+        id: tr.cycleId,
+        cycleNumber: idx + 1,
+        trend: {
+          id: `prom_tr_${idx + 1}`,
+          cycleId: tr.cycleId,
+          trendNumber: idx + 1,
+          direction: tr.direction === "long" ? "bullish" : "bearish",
+          startTimeMs: tr.signalTimeMs,
+          endTimeMs: tr.exitTimeMs ?? tr.entryTimeMs,
+          startPrice: tr.entryPrice,
+          endPrice: tr.exitPrice ?? tr.entryPrice,
+          minPrice: Math.min(tr.entryPrice, tr.exitPrice ?? tr.entryPrice),
+          maxPrice: Math.max(tr.entryPrice, tr.exitPrice ?? tr.entryPrice),
+          lengthBars: tr.holdingBars,
+          movePercent: tr.pnlPercentOnNotional,
+          priceRangeR: Math.abs((tr.exitPrice ?? tr.entryPrice) - tr.entryPrice),
+          endCandleClass: "C"
+        },
+        startBarIdx: tr.signalBarIdx,
+        endBarIdx: tr.exitBarIdx ?? tr.entryBarIdx,
+        L: tr.holdingBars,
+        R: Math.abs((tr.exitPrice ?? tr.entryPrice) - tr.entryPrice),
+        D: tr.pnlPercentOnNotional,
+        threshold25: 0,
+        endCandleClass: "C",
+        windowStartBarIdx: tr.signalBarIdx,
+        windowEndBarIdx: tr.exitBarIdx ?? tr.entryBarIdx,
+        windowBarsAllowed: tr.holdingBars,
+        positionsOpened: 1,
+        trades: [tr],
+        decisionMarkers: [],
+        status: "completed",
+        endReason: tr.exitReason === "tp" ? "tp_hit" : tr.exitReason === "sl" ? "sl_3_failed" : "reversed_by_cycle",
+        endTimeMs: tr.exitTimeMs ?? tr.entryTimeMs,
+        totalNetPnl: tr.netPnl,
+        totalCommission: tr.commissionPaid,
+        pnlAttributable: true
+      }));
+      let peak = account.initialCapital;
+      const equityCurve = res.equityCurve.length > 0 ? res.equityCurve.map((pt) => {
+        if (pt.equity > peak) peak = pt.equity;
+        return {
+          barIdx: pt.barIdx,
+          timeMs: pt.timeMs,
+          equity: pt.equity,
+          cash: pt.equity,
+          unrealizedPnl: 0,
+          drawdownValue: Math.max(0, peak - pt.equity),
+          drawdownPercent: pt.drawdownPct,
+          netPositionUnits: 0
+        };
+      }) : [
+        {
+          barIdx: 0,
+          timeMs: closedCandles[0]?.openTime ?? Date.now(),
+          equity: account.initialCapital,
+          cash: account.initialCapital,
+          unrealizedPnl: 0,
+          drawdownValue: 0,
+          drawdownPercent: 0,
+          netPositionUnits: 0
+        }
+      ];
+      const summary = computeStrategyAnalytics({
+        cycles,
+        trades,
+        equityCurve,
+        candles: closedCandles,
+        initialCapital: account.initialCapital
+      });
+      return {
+        strategyId,
+        strategyName: `[\u0627\u0631\u062A\u0642\u0627\u06CC\u0627\u0641\u062A\u0647] ${promoted.name}`,
+        datasetId,
+        symbol,
+        exchange,
+        marketType,
+        timeframe,
+        rangeStartMs: closedCandles[0]?.openTime ?? 0,
+        rangeEndMs: closedCandles[closedCandles.length - 1]?.closeTime ?? 0,
+        candlesCount: closedCandles.length,
+        formingBarsSkipped,
+        params: { ...defaultParams, ...params },
+        account,
+        trends: [],
+        decisionMarkers: [],
+        cycles,
+        trades,
+        equityCurve,
+        summary,
+        keyLevels: res.htfSegments,
+        executionMs: Math.round(performance.now() - t0),
+        warnings
+      };
+    }
+  };
+}
+
 // src/core/strategies/registry.ts
-var STRATEGY_REGISTRY = [
+var BUILTIN_STRATEGIES = [
   trendStagedStrategyDefinition,
   fakeBreakoutStrategyDefinition
 ];
+var PROMOTED_STRATEGIES = /* @__PURE__ */ new Map();
 function getStrategyDefinition(id) {
-  return STRATEGY_REGISTRY.find((s2) => s2.id === id) ?? STRATEGY_REGISTRY[0];
+  const normalizedPromId = id.startsWith("promoted_") ? id : `promoted_${id}`;
+  return BUILTIN_STRATEGIES.find((s2) => s2.id === id) ?? PROMOTED_STRATEGIES.get(id) ?? PROMOTED_STRATEGIES.get(normalizedPromId) ?? BUILTIN_STRATEGIES[0];
 }
 function executeRegisteredStrategy(input) {
   const def = getStrategyDefinition(input.strategyId);
@@ -54008,7 +56637,7 @@ var StorageError = class extends Error {
     }
   }
 };
-var CURRENT_SCHEMA_VERSION = 3;
+var CURRENT_SCHEMA_VERSION = 4;
 var overrideDataDir = null;
 var overrideBackupsDir = null;
 var dbInstance = null;
@@ -54429,6 +57058,31 @@ function applySchemaMigrations(db) {
         );
 
         CREATE INDEX IF NOT EXISTS idx_promoted_strategies_promoted ON promoted_strategies(promoted_at DESC);
+      `);
+      setMetaRaw(db, "schema_version", "3");
+      db.exec("PRAGMA user_version = 3");
+    }
+    if (currentVersion < 4) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS optimization_runs (
+          id TEXT PRIMARY KEY,
+          strategy_id TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          objective TEXT NOT NULL,
+          summary_json TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_optimization_runs_strategy ON optimization_runs(strategy_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS gemini_cache (
+          cache_key TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          response_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
       `);
       setMetaRaw(db, "schema_version", String(CURRENT_SCHEMA_VERSION));
       db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);
@@ -55655,6 +58309,52 @@ function deletePinnedStrategyRun(id) {
     db.prepare("DELETE FROM pinned_runs WHERE id = ?").run(id);
   });
 }
+var MAX_OPTIMIZATION_RUNS = 80;
+function listOptimizationRuns(strategyId, limit = 40) {
+  const db = getDb();
+  const safeLimit = Math.max(1, Math.min(200, limit));
+  const rows = strategyId ? db.prepare("SELECT id, payload_json FROM optimization_runs WHERE strategy_id = ? ORDER BY created_at DESC LIMIT ?").all(strategyId, safeLimit) : db.prepare("SELECT id, payload_json FROM optimization_runs ORDER BY created_at DESC LIMIT ?").all(safeLimit);
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, `optimization_runs(${r2.id})`));
+}
+function saveOptimizationRun(run) {
+  runInTransaction((db) => {
+    const summaryJson = JSON.stringify({
+      strategyName: run.strategyName,
+      symbol: run.symbol,
+      evaluationsCount: run.evaluationsCount,
+      bestScore: run.bestCandidate?.discoveryScore ?? null
+    });
+    db.prepare(
+      `INSERT INTO optimization_runs (
+        id, strategy_id, dataset_id, timeframe, objective, summary_json, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        summary_json = excluded.summary_json,
+        payload_json = excluded.payload_json,
+        created_at = excluded.created_at`
+    ).run(
+      run.id,
+      run.strategyId,
+      run.datasetId,
+      run.timeframe,
+      run.objective,
+      summaryJson,
+      JSON.stringify(run),
+      run.createdAt ?? Date.now()
+    );
+    db.prepare(
+      `DELETE FROM optimization_runs
+       WHERE id NOT IN (
+         SELECT id FROM optimization_runs ORDER BY created_at DESC LIMIT ?
+       )`
+    ).run(MAX_OPTIMIZATION_RUNS);
+  });
+}
+function deleteOptimizationRun(id) {
+  runInTransaction((db) => {
+    db.prepare("DELETE FROM optimization_runs WHERE id = ?").run(id);
+  });
+}
 function listStrategyActiveConfigs() {
   const db = getDb();
   const rows = db.prepare(
@@ -55681,6 +58381,30 @@ function listStrategyActiveConfigs() {
     };
   }
   return out;
+}
+function getStrategyActiveConfig(strategyId) {
+  const db = getDb();
+  const r2 = db.prepare(
+    "SELECT strategy_id, params_json, account_json, selected_preset_id, optimizer_json, updated_at FROM strategy_configs WHERE strategy_id = ?"
+  ).get(strategyId);
+  if (!r2) return void 0;
+  return {
+    strategyId: r2.strategy_id,
+    params: parseJsonColumn(
+      r2.params_json,
+      `strategy_configs(${r2.strategy_id}).params`
+    ),
+    account: parseJsonColumn(
+      r2.account_json,
+      `strategy_configs(${r2.strategy_id}).account`
+    ),
+    selectedPresetId: r2.selected_preset_id ?? null,
+    optimizerConfig: r2.optimizer_json ? parseJsonColumn(
+      r2.optimizer_json,
+      `strategy_configs(${r2.strategy_id}).optimizer`
+    ) : null,
+    updatedAt: Number(r2.updated_at)
+  };
 }
 function upsertStrategyActiveConfig(config) {
   const next = {
@@ -56219,7 +58943,7 @@ function exportFullBackup() {
   }));
   return {
     format: "chart-view-backup-v1",
-    schemaVersion: 3,
+    schemaVersion: 4,
     exportedAt: Date.now(),
     dbEpoch: getDbEpoch(),
     datasets,
@@ -56236,7 +58960,8 @@ function exportFullBackup() {
     discoverySessions,
     strategyCandidates,
     discoveryEvents,
-    promotedStrategies
+    promotedStrategies,
+    optimizationRuns: listOptimizationRuns(void 0, 150)
   };
 }
 function saveLocalBackupFile(prefix = "manual_backup") {
@@ -56324,6 +59049,7 @@ function importFullBackup(rawBackup, mode = "merge") {
       db.prepare("DELETE FROM strategy_candidates").run();
       db.prepare("DELETE FROM discovery_sessions").run();
       db.prepare("DELETE FROM promoted_strategies").run();
+      db.prepare("DELETE FROM optimization_runs").run();
     });
     candlesCache.clear();
   }
@@ -56621,6 +59347,31 @@ function importFullBackup(rawBackup, mode = "merge") {
           p.validationSnapshot ? JSON.stringify(p.validationSnapshot) : null,
           p.promotedAt ?? Date.now(),
           p.status ?? "active"
+        );
+      }
+    }
+    if (Array.isArray(bkp.optimizationRuns)) {
+      const stmt = db.prepare(
+        `INSERT OR IGNORE INTO optimization_runs (
+          id, strategy_id, dataset_id, timeframe, objective, summary_json, payload_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const r2 of bkp.optimizationRuns) {
+        if (!r2 || !r2.id || !r2.strategyId) continue;
+        stmt.run(
+          r2.id,
+          r2.strategyId,
+          r2.datasetId,
+          r2.timeframe,
+          r2.objective ?? "balanced_stability",
+          JSON.stringify({
+            strategyName: r2.strategyName,
+            symbol: r2.symbol,
+            evaluationsCount: r2.evaluationsCount,
+            bestScore: r2.bestCandidate?.discoveryScore ?? null
+          }),
+          JSON.stringify(r2),
+          r2.createdAt ?? Date.now()
         );
       }
     }
@@ -57474,1101 +60225,7 @@ function registerResearchRoutes(app) {
 }
 
 // server/discoveryRoutes.ts
-var import_crypto4 = __toESM(require("crypto"), 1);
-
-// src/types/discovery.ts
-var ORDERFLOW_NATIVE_FEATURES = /* @__PURE__ */ new Set([
-  "takerImbalance",
-  "takerImbalanceMa3",
-  "takerImbalanceZ20"
-]);
-
-// src/core/discovery/features.ts
-var FEATURE_CATALOG = {
-  emaFastSlowPct: {
-    id: "emaFastSlowPct",
-    labelFa: "\u0641\u0627\u0635\u0644\u0647 EMA \u0633\u0631\u06CC\u0639 \u0648 \u06A9\u0646\u062F (\u066A)",
-    domain: "trend",
-    orderflowNative: false,
-    typicalRange: [-3, 3]
-  },
-  emaSlowSlopePct: {
-    id: "emaSlowSlopePct",
-    labelFa: "\u0634\u06CC\u0628 \u06F5 \u06A9\u0646\u062F\u0644\u06CC EMA \u06A9\u0646\u062F (\u066A)",
-    domain: "trend",
-    orderflowNative: false,
-    typicalRange: [-2, 2]
-  },
-  priceVsEmaAtr: {
-    id: "priceVsEmaAtr",
-    labelFa: "\u0641\u0627\u0635\u0644\u0647 \u0642\u06CC\u0645\u062A \u0627\u0632 EMA \u06A9\u0646\u062F (ATR)",
-    domain: "trend",
-    orderflowNative: false,
-    typicalRange: [-4, 4]
-  },
-  donchianPos: {
-    id: "donchianPos",
-    labelFa: "\u0645\u0648\u0642\u0639\u06CC\u062A \u062F\u0631 \u06A9\u0627\u0646\u0627\u0644 \u062F\u0648\u0646\u0686\u06CC\u0627\u0646 (\u06F0 \u062A\u0627 \u06F1)",
-    domain: "trend",
-    orderflowNative: false,
-    typicalRange: [0, 1]
-  },
-  breakoutHighAtr: {
-    id: "breakoutHighAtr",
-    labelFa: "\u0634\u06A9\u0633\u062A \u0633\u0642\u0641 \u062F\u0648\u0646\u0686\u06CC\u0627\u0646 (ATR)",
-    domain: "trend",
-    orderflowNative: false,
-    typicalRange: [-2, 2]
-  },
-  breakoutLowAtr: {
-    id: "breakoutLowAtr",
-    labelFa: "\u0634\u06A9\u0633\u062A \u06A9\u0641 \u062F\u0648\u0646\u0686\u06CC\u0627\u0646 (ATR)",
-    domain: "trend",
-    orderflowNative: false,
-    typicalRange: [-2, 2]
-  },
-  sweepHighRejection: {
-    id: "sweepHighRejection",
-    labelFa: "\u0633\u0648\u0626\u06CC\u067E \u0648 \u0628\u0627\u0632\u06AF\u0634\u062A \u0633\u0642\u0641 (\u06F0/\u06F1)",
-    domain: "trend",
-    orderflowNative: false,
-    typicalRange: [0, 1]
-  },
-  sweepLowRejection: {
-    id: "sweepLowRejection",
-    labelFa: "\u0633\u0648\u0626\u06CC\u067E \u0648 \u0628\u0627\u0632\u06AF\u0634\u062A \u06A9\u0641 (\u06F0/\u06F1)",
-    domain: "trend",
-    orderflowNative: false,
-    typicalRange: [0, 1]
-  },
-  rangePos48: {
-    id: "rangePos48",
-    labelFa: "\u0645\u0648\u0642\u0639\u06CC\u062A \u062F\u0631 \u062F\u0627\u0645\u0646\u0647 \u06F4\u06F8 \u06A9\u0646\u062F\u0644",
-    domain: "trend",
-    orderflowNative: false,
-    typicalRange: [0, 1]
-  },
-  rsi14: {
-    id: "rsi14",
-    labelFa: "\u0634\u0627\u062E\u0635 \u0642\u062F\u0631\u062A \u0646\u0633\u0628\u06CC RSI(14)",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [15, 85]
-  },
-  rsi14Slope3: {
-    id: "rsi14Slope3",
-    labelFa: "\u0634\u06CC\u0628 \u06F3 \u06A9\u0646\u062F\u0644\u06CC RSI(14)",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [-25, 25]
-  },
-  zScoreClose20: {
-    id: "zScoreClose20",
-    labelFa: "Z-Score \u0642\u06CC\u0645\u062A \u0628\u0633\u062A\u0647 (\u06F2\u06F0)",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [-3.5, 3.5]
-  },
-  zScoreClose48: {
-    id: "zScoreClose48",
-    labelFa: "Z-Score \u0642\u06CC\u0645\u062A \u0628\u0633\u062A\u0647 (\u06F4\u06F8)",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [-3.5, 3.5]
-  },
-  roc6Pct: {
-    id: "roc6Pct",
-    labelFa: "\u0646\u0631\u062E \u062A\u063A\u06CC\u06CC\u0631 \u06F6 \u06A9\u0646\u062F\u0644\u06CC (\u066A)",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [-4, 4]
-  },
-  roc24Pct: {
-    id: "roc24Pct",
-    labelFa: "\u0646\u0631\u062E \u062A\u063A\u06CC\u06CC\u0631 \u06F2\u06F4 \u06A9\u0646\u062F\u0644\u06CC (\u066A)",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [-8, 8]
-  },
-  clv: {
-    id: "clv",
-    labelFa: "\u0645\u0648\u0642\u0639\u06CC\u062A \u0628\u0633\u062A\u0647 \u0634\u062F\u0646 \u062F\u0631 \u06A9\u0646\u062F\u0644 (CLV)",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [-1, 1]
-  },
-  bodyAtr: {
-    id: "bodyAtr",
-    labelFa: "\u0628\u062F\u0646\u0647 \u062C\u0647\u062A\u200C\u062F\u0627\u0631 \u06A9\u0646\u062F\u0644 (ATR)",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [-3, 3]
-  },
-  absBodyAtr: {
-    id: "absBodyAtr",
-    labelFa: "\u0627\u0646\u062F\u0627\u0632\u0647 \u0628\u062F\u0646\u0647 \u06A9\u0646\u062F\u0644 (ATR)",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [0, 3]
-  },
-  upperWickRatio: {
-    id: "upperWickRatio",
-    labelFa: "\u0646\u0633\u0628\u062A \u0634\u062F\u0648 \u0628\u0627\u0644\u0627\u06CC\u06CC \u0628\u0647 \u0631\u0646\u062C",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [0, 1]
-  },
-  lowerWickRatio: {
-    id: "lowerWickRatio",
-    labelFa: "\u0646\u0633\u0628\u062A \u0634\u062F\u0648 \u067E\u0627\u06CC\u06CC\u0646\u06CC \u0628\u0647 \u0631\u0646\u062C",
-    domain: "momentum",
-    orderflowNative: false,
-    typicalRange: [0, 1]
-  },
-  atrPct: {
-    id: "atrPct",
-    labelFa: "\u062F\u0631\u0635\u062F \u0646\u0648\u0633\u0627\u0646 ATR \u0628\u0647 \u0642\u06CC\u0645\u062A",
-    domain: "volatility",
-    orderflowNative: false,
-    typicalRange: [0.05, 5]
-  },
-  volTermRatio: {
-    id: "volTermRatio",
-    labelFa: "\u0646\u0633\u0628\u062A \u0646\u0648\u0633\u0627\u0646 \u06A9\u0648\u062A\u0627\u0647 \u0628\u0647 \u0628\u0644\u0646\u062F ATR(12/48)",
-    domain: "volatility",
-    orderflowNative: false,
-    typicalRange: [0.4, 2]
-  },
-  atrPercentile: {
-    id: "atrPercentile",
-    labelFa: "\u0635\u062F\u06A9 \u0646\u0648\u0633\u0627\u0646 ATR \u062F\u0631 \u06F1\u06F9\u06F2 \u06A9\u0646\u062F\u0644 \u0642\u0628\u0644",
-    domain: "volatility",
-    orderflowNative: false,
-    typicalRange: [0, 1]
-  },
-  bbWidthPercentile: {
-    id: "bbWidthPercentile",
-    labelFa: "\u0635\u062F\u06A9 \u0639\u0631\u0636 \u0628\u0627\u0646\u062F \u0628\u0648\u0644\u06CC\u0646\u06AF\u0631 (\u06F2\u06F0)",
-    domain: "volatility",
-    orderflowNative: false,
-    typicalRange: [0, 1]
-  },
-  compressionBars: {
-    id: "compressionBars",
-    labelFa: "\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644 \u0645\u062A\u0648\u0627\u0644\u06CC \u0641\u0634\u0631\u062F\u06AF\u06CC",
-    domain: "volatility",
-    orderflowNative: false,
-    typicalRange: [0, 40]
-  },
-  regimeTrendScore: {
-    id: "regimeTrendScore",
-    labelFa: "\u0627\u0645\u062A\u06CC\u0627\u0632 \u062C\u0647\u062A\u200C\u062F\u0627\u0631 \u0631\u0698\u06CC\u0645 \u0631\u0648\u0646\u062F (-\u06F1 \u062A\u0627 \u06F1)",
-    domain: "volatility",
-    orderflowNative: false,
-    typicalRange: [-1, 1]
-  },
-  utcHour: {
-    id: "utcHour",
-    labelFa: "\u0633\u0627\u0639\u062A UTC \u06A9\u0646\u062F\u0644",
-    domain: "volatility",
-    orderflowNative: false,
-    typicalRange: [0, 23]
-  },
-  pathEfficiency12: {
-    id: "pathEfficiency12",
-    labelFa: "\u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 \u06A9\u0627\u0641\u0645\u0646 ER(12)",
-    domain: "efficiency",
-    orderflowNative: false,
-    typicalRange: [0, 1]
-  },
-  pathEfficiency24: {
-    id: "pathEfficiency24",
-    labelFa: "\u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 \u06A9\u0627\u0641\u0645\u0646 ER(24)",
-    domain: "efficiency",
-    orderflowNative: false,
-    typicalRange: [0, 1]
-  },
-  efficiencyDelta: {
-    id: "efficiencyDelta",
-    labelFa: "\u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 ER(12)\u2212ER(24)",
-    domain: "efficiency",
-    orderflowNative: false,
-    typicalRange: [-0.6, 0.6]
-  },
-  deceleration12: {
-    id: "deceleration12",
-    labelFa: "\u0634\u062A\u0627\u0628/\u06A9\u0627\u0647\u0634 \u0645\u0648\u0645\u0646\u062A\u0648\u0645 \u06F1\u06F2 \u06A9\u0646\u062F\u0644\u06CC",
-    domain: "efficiency",
-    orderflowNative: false,
-    typicalRange: [-3, 3]
-  },
-  volumeRatio20: {
-    id: "volumeRatio20",
-    labelFa: "\u0646\u0633\u0628\u062A \u062D\u062C\u0645 \u0628\u0647 \u0645\u06CC\u0627\u0646\u0647 \u06F2\u06F0 \u06A9\u0646\u062F\u0644 \u0642\u0628\u0644",
-    domain: "volume",
-    orderflowNative: false,
-    typicalRange: [0.2, 5]
-  },
-  tradesRatio20: {
-    id: "tradesRatio20",
-    labelFa: "\u0646\u0633\u0628\u062A \u062A\u0639\u062F\u0627\u062F \u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0628\u0647 \u0645\u06CC\u0627\u0646\u0647 \u0642\u0628\u0644",
-    domain: "volume",
-    orderflowNative: false,
-    typicalRange: [0.2, 5]
-  },
-  takerImbalance: {
-    id: "takerImbalance",
-    labelFa: "\u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 \u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634 \u0628\u0648\u0645\u06CC (Taker)",
-    domain: "orderflow",
-    orderflowNative: true,
-    typicalRange: [-0.6, 0.6]
-  },
-  takerImbalanceMa3: {
-    id: "takerImbalanceMa3",
-    labelFa: "\u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u06F3 \u06A9\u0646\u062F\u0644\u06CC \u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 Taker",
-    domain: "orderflow",
-    orderflowNative: true,
-    typicalRange: [-0.5, 0.5]
-  },
-  takerImbalanceZ20: {
-    id: "takerImbalanceZ20",
-    labelFa: "Z-Score \u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 Taker (\u06F2\u06F0)",
-    domain: "orderflow",
-    orderflowNative: true,
-    typicalRange: [-3, 3]
-  }
-};
-var ALL_FEATURE_IDS = Object.keys(FEATURE_CATALOG);
-function computeCausalEma(values, period) {
-  const n = values.length;
-  const out = new Array(n).fill(null);
-  if (n < period || period <= 0) return out;
-  let sum = 0;
-  for (let i2 = 0; i2 < period; i2++) sum += values[i2];
-  let ema = sum / period;
-  out[period - 1] = ema;
-  const k = 2 / (period + 1);
-  for (let i2 = period; i2 < n; i2++) {
-    ema = values[i2] * k + ema * (1 - k);
-    out[i2] = ema;
-  }
-  return out;
-}
-function computeCausalRsi(closes, period = 14) {
-  const n = closes.length;
-  const out = new Array(n).fill(null);
-  if (n <= period || period <= 0) return out;
-  let avgGain = 0;
-  let avgLoss = 0;
-  for (let i2 = 1; i2 <= period; i2++) {
-    const diff = closes[i2] - closes[i2 - 1];
-    if (diff >= 0) avgGain += diff;
-    else avgLoss -= diff;
-  }
-  avgGain /= period;
-  avgLoss /= period;
-  out[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
-  for (let i2 = period + 1; i2 < n; i2++) {
-    const diff = closes[i2] - closes[i2 - 1];
-    const gain = diff > 0 ? diff : 0;
-    const loss = diff < 0 ? -diff : 0;
-    avgGain = (avgGain * (period - 1) + gain) / period;
-    avgLoss = (avgLoss * (period - 1) + loss) / period;
-    out[i2] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
-  }
-  return out;
-}
-function computePriorMeanStd(arr, t2, window2) {
-  if (t2 < window2 || window2 < 2) return null;
-  let sum = 0;
-  for (let i2 = t2 - window2; i2 < t2; i2++) sum += arr[i2];
-  const mean3 = sum / window2;
-  let varSum = 0;
-  for (let i2 = t2 - window2; i2 < t2; i2++) {
-    const d = arr[i2] - mean3;
-    varSum += d * d;
-  }
-  const std = Math.sqrt(varSum / window2);
-  return Number.isFinite(std) && std > 0 ? { mean: mean3, std } : null;
-}
-function computePriorNullableMeanStd(arr, t2, window2) {
-  if (t2 < window2) return null;
-  const vals = [];
-  for (let i2 = t2 - window2; i2 < t2; i2++) {
-    const v = arr[i2];
-    if (v !== null && Number.isFinite(v)) vals.push(v);
-  }
-  if (vals.length < Math.max(8, Math.floor(window2 * 0.6))) return null;
-  let sum = 0;
-  for (const v of vals) sum += v;
-  const mean3 = sum / vals.length;
-  let varSum = 0;
-  for (const v of vals) {
-    const d = v - mean3;
-    varSum += d * d;
-  }
-  const std = Math.sqrt(varSum / vals.length);
-  return Number.isFinite(std) && std > 0 ? { mean: mean3, std } : null;
-}
-function buildFeatureMatrix(candles, params = {}) {
-  const n = candles.length;
-  const emaFastPeriod = Math.max(3, Math.min(80, Math.round(params.emaFastPeriod ?? 12)));
-  const emaSlowPeriod = Math.max(emaFastPeriod + 2, Math.min(200, Math.round(params.emaSlowPeriod ?? 36)));
-  const donchianPeriod = Math.max(5, Math.min(120, Math.round(params.donchianPeriod ?? 20)));
-  const atrPeriod = Math.max(5, Math.min(60, Math.round(params.atrPeriod ?? 14)));
-  const dataTier = params.dataTier ?? "ohlcv_only";
-  const closes = candles.map((c) => c.close);
-  const volumes = candles.map((c) => c.volume);
-  const tradesArr = candles.map(
-    (c) => c.tradesCount !== null && c.tradesCount !== void 0 && Number.isFinite(c.tradesCount) ? c.tradesCount : null
-  );
-  const emaFast = computeCausalEma(closes, emaFastPeriod);
-  const emaSlow = computeCausalEma(closes, emaSlowPeriod);
-  const rsi14 = computeCausalRsi(closes, 14);
-  const atrSpec = computeWilderAtr(candles, atrPeriod);
-  const atr12 = computeWilderAtr(candles, 12);
-  const atr48 = computeWilderAtr(candles, 48);
-  const volTermRatio = new Array(n).fill(null);
-  const atrPct = new Array(n).fill(null);
-  const bbWidth = new Array(n).fill(null);
-  const takerImbalanceRaw = new Array(n).fill(null);
-  let nativeTakerCount = 0;
-  for (let t2 = 0; t2 < n; t2++) {
-    const a12 = atr12[t2];
-    const a48 = atr48[t2];
-    if (a12 !== null && a48 !== null && a48 > 0) volTermRatio[t2] = a12 / a48;
-    const a = atrSpec[t2];
-    if (a !== null && closes[t2] > 0) atrPct[t2] = a / closes[t2] * 100;
-    if (t2 >= 20) {
-      const ms = computePriorMeanStd(closes, t2 + 1, 20);
-      if (ms && ms.mean > 0) bbWidth[t2] = 4 * ms.std / ms.mean;
-    }
-    if (dataTier === "orderflow_native") {
-      const imb = computeTakerImbalance(candles[t2]);
-      takerImbalanceRaw[t2] = imb;
-      if (imb !== null) nativeTakerCount++;
-    }
-  }
-  const hasNativeOrderflow = dataTier === "orderflow_native" && nativeTakerCount >= Math.max(10, n * 0.5);
-  const compressionBarsArr = computeCompressionStreak(volTermRatio, 0.85);
-  const values = {};
-  for (const id of ALL_FEATURE_IDS) {
-    values[id] = new Array(n).fill(null);
-  }
-  const volRegime = new Array(n).fill("mid");
-  const session = new Array(n);
-  for (let t2 = 0; t2 < n; t2++) {
-    const c = candles[t2];
-    const a = atrSpec[t2];
-    session[t2] = getUtcSessionBlock(c.openTime);
-    values.utcHour[t2] = new Date(c.openTime).getUTCHours();
-    const ef = emaFast[t2];
-    const es = emaSlow[t2];
-    if (ef !== null && es !== null && es > 0) {
-      values.emaFastSlowPct[t2] = (ef - es) / es * 100;
-    }
-    if (es !== null && t2 >= 5 && emaSlow[t2 - 5] !== null && emaSlow[t2 - 5] > 0) {
-      values.emaSlowSlopePct[t2] = (es - emaSlow[t2 - 5]) / emaSlow[t2 - 5] * 100;
-    }
-    if (es !== null && a !== null && a > 0) {
-      values.priceVsEmaAtr[t2] = (c.close - es) / a;
-    }
-    if (t2 >= donchianPeriod) {
-      let prevHi = -Infinity;
-      let prevLo = Infinity;
-      for (let i2 = t2 - donchianPeriod; i2 < t2; i2++) {
-        if (candles[i2].high > prevHi) prevHi = candles[i2].high;
-        if (candles[i2].low < prevLo) prevLo = candles[i2].low;
-      }
-      const span = prevHi - prevLo;
-      if (span > 0) values.donchianPos[t2] = (c.close - prevLo) / span;
-      if (a !== null && a > 0) {
-        values.breakoutHighAtr[t2] = (c.close - prevHi) / a;
-        values.breakoutLowAtr[t2] = (prevLo - c.close) / a;
-      }
-      values.sweepHighRejection[t2] = c.high > prevHi && c.close < prevHi ? 1 : 0;
-      values.sweepLowRejection[t2] = c.low < prevLo && c.close > prevLo ? 1 : 0;
-    }
-    if (t2 >= 48) {
-      let hi48 = -Infinity;
-      let lo48 = Infinity;
-      for (let i2 = t2 - 48; i2 < t2; i2++) {
-        if (candles[i2].high > hi48) hi48 = candles[i2].high;
-        if (candles[i2].low < lo48) lo48 = candles[i2].low;
-      }
-      if (hi48 > lo48) values.rangePos48[t2] = (c.close - lo48) / (hi48 - lo48);
-    }
-    values.rsi14[t2] = rsi14[t2];
-    if (t2 >= 3 && rsi14[t2] !== null && rsi14[t2 - 3] !== null) {
-      values.rsi14Slope3[t2] = rsi14[t2] - rsi14[t2 - 3];
-    }
-    if (t2 >= 20) {
-      const ms20 = computePriorMeanStd(closes, t2, 20);
-      if (ms20) values.zScoreClose20[t2] = (c.close - ms20.mean) / ms20.std;
-    }
-    if (t2 >= 48) {
-      const ms48 = computePriorMeanStd(closes, t2, 48);
-      if (ms48) values.zScoreClose48[t2] = (c.close - ms48.mean) / ms48.std;
-    }
-    if (t2 >= 6 && closes[t2 - 6] > 0) {
-      values.roc6Pct[t2] = (c.close - closes[t2 - 6]) / closes[t2 - 6] * 100;
-    }
-    if (t2 >= 24 && closes[t2 - 24] > 0) {
-      values.roc24Pct[t2] = (c.close - closes[t2 - 24]) / closes[t2 - 24] * 100;
-    }
-    values.clv[t2] = computeClv(c);
-    const range = c.high - c.low;
-    if (a !== null && a > 0) {
-      values.bodyAtr[t2] = (c.close - c.open) / a;
-      values.absBodyAtr[t2] = Math.abs(c.close - c.open) / a;
-    }
-    if (range > 0) {
-      values.upperWickRatio[t2] = (c.high - Math.max(c.open, c.close)) / range;
-      values.lowerWickRatio[t2] = (Math.min(c.open, c.close) - c.low) / range;
-    }
-    values.atrPct[t2] = atrPct[t2];
-    values.volTermRatio[t2] = volTermRatio[t2];
-    values.compressionBars[t2] = compressionBarsArr[t2];
-    const atrPctRank = computePriorWindowPercentileRank(atrPct, t2, 192, atrPct[t2], 24);
-    values.atrPercentile[t2] = atrPctRank;
-    if (atrPctRank !== null) {
-      volRegime[t2] = atrPctRank <= 1 / 3 ? "low" : atrPctRank <= 2 / 3 ? "mid" : "high";
-    }
-    values.bbWidthPercentile[t2] = computePriorWindowPercentileRank(bbWidth, t2, 192, bbWidth[t2], 24);
-    const er12 = computePathEfficiency(candles, t2, 12);
-    const er24 = computePathEfficiency(candles, t2, 24);
-    values.pathEfficiency12[t2] = er12;
-    values.pathEfficiency24[t2] = er24;
-    if (er12 !== null && er24 !== null) values.efficiencyDelta[t2] = er12 - er24;
-    if (er24 !== null && t2 >= 24) {
-      const sign = c.close >= closes[t2 - 24] ? 1 : -1;
-      values.regimeTrendScore[t2] = sign * er24;
-    }
-    values.deceleration12[t2] = computeDeceleration(candles, atr48, t2, 12);
-    const medVol = computePriorWindowMedian(volumes, t2, 20, 10);
-    if (medVol !== null && medVol > 0) {
-      values.volumeRatio20[t2] = c.volume / medVol;
-    }
-    if (tradesArr[t2] !== null) {
-      const medTrades = computePriorWindowMedian(tradesArr, t2, 20, 10);
-      if (medTrades !== null && medTrades > 0) {
-        values.tradesRatio20[t2] = tradesArr[t2] / medTrades;
-      }
-    }
-    if (hasNativeOrderflow) {
-      values.takerImbalance[t2] = takerImbalanceRaw[t2];
-      values.takerImbalanceMa3[t2] = computeTrailingMean3(takerImbalanceRaw, t2);
-      const tms = computePriorNullableMeanStd(takerImbalanceRaw, t2, 20);
-      if (tms && takerImbalanceRaw[t2] !== null) {
-        values.takerImbalanceZ20[t2] = (takerImbalanceRaw[t2] - tms.mean) / tms.std;
-      }
-    }
-  }
-  return {
-    length: n,
-    dataTier,
-    hasNativeOrderflow,
-    atr: atrSpec,
-    volRegime,
-    session,
-    values
-  };
-}
-
-// src/core/discovery/evaluator.ts
-var VALID_FEATURES = new Set(ALL_FEATURE_IDS);
-var VALID_OPS = /* @__PURE__ */ new Set(["gt", "gte", "lt", "lte", "cross_above", "cross_below"]);
-var VALID_REGIME_GATES = /* @__PURE__ */ new Set([
-  "any",
-  "trending",
-  "ranging",
-  "low_vol",
-  "high_vol",
-  "mid_or_high_vol"
-]);
-function collectReferencedFeatures(node, out = /* @__PURE__ */ new Set()) {
-  if (!node) return out;
-  if (node.type === "leaf") {
-    out.add(node.feature);
-  } else if (Array.isArray(node.conditions)) {
-    for (const child of node.conditions) collectReferencedFeatures(child, out);
-  }
-  return out;
-}
-function getSpecReferencedFeatures(spec) {
-  const set = /* @__PURE__ */ new Set();
-  collectReferencedFeatures(spec.noTradeFilter, set);
-  collectReferencedFeatures(spec.longEntry, set);
-  collectReferencedFeatures(spec.shortEntry, set);
-  collectReferencedFeatures(spec.longExit?.conditionalExit, set);
-  collectReferencedFeatures(spec.shortExit?.conditionalExit, set);
-  return Array.from(set);
-}
-function specRequiresNativeOrderflow(spec) {
-  return getSpecReferencedFeatures(spec).some((f3) => ORDERFLOW_NATIVE_FEATURES.has(f3));
-}
-function validateConditionNode(node, path4, errors, depth = 0) {
-  if (depth > 4) {
-    errors.push(`${path4}: \u0639\u0645\u0642 \u062F\u0631\u062E\u062A \u0634\u0631\u0637 \u0628\u06CC\u0634 \u0627\u0632 \u062D\u062F \u0645\u062C\u0627\u0632 \u0627\u0633\u062A`);
-    return;
-  }
-  if (!node || typeof node !== "object") {
-    errors.push(`${path4}: \u0633\u0627\u062E\u062A\u0627\u0631 \u0634\u0631\u0637 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A`);
-    return;
-  }
-  const obj = node;
-  if (obj.type === "leaf") {
-    const feature = String(obj.feature ?? "");
-    if (!VALID_FEATURES.has(feature)) {
-      errors.push(`${path4}: \u0648\u06CC\u0698\u06AF\u06CC \u0646\u0627\u0634\u0646\u0627\u062E\u062A\u0647 \u06CC\u0627 \u063A\u06CC\u0631\u0645\u062C\u0627\u0632 "${feature}"`);
-    }
-    const op = String(obj.op ?? "");
-    if (!VALID_OPS.has(op)) {
-      errors.push(`${path4}: \u0639\u0645\u0644\u06AF\u0631 \u0645\u0642\u0627\u06CC\u0633\u0647 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 "${op}"`);
-    }
-    const val = Number(obj.value);
-    if (!Number.isFinite(val) || Math.abs(val) > 1e4) {
-      errors.push(`${path4}: \u0645\u0642\u062F\u0627\u0631 \u0622\u0633\u062A\u0627\u0646\u0647 \u0639\u062F\u062F\u06CC \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A`);
-    }
-    return;
-  }
-  if (obj.type === "group") {
-    if (obj.combinator !== "all" && obj.combinator !== "any") {
-      errors.push(`${path4}: \u062A\u0631\u06A9\u06CC\u0628\u200C\u06AF\u0631 \u0628\u0627\u06CC\u062F all \u06CC\u0627 any \u0628\u0627\u0634\u062F`);
-    }
-    if (!Array.isArray(obj.conditions) || obj.conditions.length === 0 || obj.conditions.length > 8) {
-      errors.push(`${path4}: \u062A\u0639\u062F\u0627\u062F \u0632\u06CC\u0631\u0634\u0631\u0637\u200C\u0647\u0627\u06CC \u06AF\u0631\u0648\u0647 \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F1 \u062A\u0627 \u06F8 \u0628\u0627\u0634\u062F`);
-      return;
-    }
-    obj.conditions.forEach(
-      (child, idx) => validateConditionNode(child, `${path4}.conditions[${idx}]`, errors, depth + 1)
-    );
-    return;
-  }
-  errors.push(`${path4}: \u0646\u0648\u0639 \u06AF\u0631\u0647 \u0634\u0631\u0637 \u0628\u0627\u06CC\u062F leaf \u06CC\u0627 group \u0628\u0627\u0634\u062F`);
-}
-function validateExitRule(exit, path4, errors) {
-  if (!exit || typeof exit !== "object") {
-    errors.push(`${path4}: \u0642\u0648\u0627\u0646\u06CC\u0646 \u062E\u0631\u0648\u062C \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A`);
-    return;
-  }
-  const e2 = exit;
-  const checkOptRange = (key, min, max) => {
-    const raw = e2[key];
-    if (raw === null || raw === void 0) return;
-    const n = Number(raw);
-    if (!Number.isFinite(n) || n < min || n > max) {
-      errors.push(`${path4}.${key}: \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 ${min} \u062A\u0627 ${max} \u0628\u0627\u0634\u062F`);
-    }
-  };
-  checkOptRange("tpAtrMult", 0.3, 25);
-  checkOptRange("slAtrMult", 0.3, 15);
-  checkOptRange("tpPct", 0.1, 100);
-  checkOptRange("slPct", 0.1, 50);
-  checkOptRange("trailingAtrMult", 0.4, 15);
-  checkOptRange("trailingActivateAtrMult", 0, 15);
-  checkOptRange("maxHoldBars", 1, 500);
-  if (e2.conditionalExit !== null && e2.conditionalExit !== void 0) {
-    validateConditionNode(e2.conditionalExit, `${path4}.conditionalExit`, errors, 0);
-  }
-  const hasAnyExit = e2.tpAtrMult !== null || e2.slAtrMult !== null || e2.tpPct !== null || e2.slPct !== null || e2.trailingAtrMult !== null || e2.maxHoldBars !== null || e2.conditionalExit !== null;
-  if (!hasAnyExit) {
-    errors.push(`${path4}: \u062D\u062F\u0627\u0642\u0644 \u06CC\u06A9 \u0633\u0627\u0632\u0648\u06A9\u0627\u0631 \u062E\u0631\u0648\u062C (TP/SL/Trailing/Time Stop/\u0634\u0631\u0637\u06CC) \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A`);
-  }
-}
-function validateStrategySpec(raw) {
-  const errors = [];
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { valid: false, errors: ["StrategySpec \u0628\u0627\u06CC\u062F \u06CC\u06A9 \u0634\u06CC\u0621 JSON \u0645\u0639\u062A\u0628\u0631 \u0628\u0627\u0634\u062F"] };
-  }
-  const s2 = raw;
-  if (s2.schemaVersion !== 1) errors.push("schemaVersion \u0628\u0627\u06CC\u062F 1 \u0628\u0627\u0634\u062F");
-  if (typeof s2.name !== "string" || s2.name.trim().length < 2) errors.push("\u0646\u0627\u0645 \u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A");
-  if (s2.directionMode !== "both" && s2.directionMode !== "long_only" && s2.directionMode !== "short_only") {
-    errors.push("directionMode \u0628\u0627\u06CC\u062F both / long_only / short_only \u0628\u0627\u0634\u062F");
-  }
-  const emaFast = Number(s2.emaFastPeriod);
-  const emaSlow = Number(s2.emaSlowPeriod);
-  const donchian = Number(s2.donchianPeriod);
-  const atrPeriod = Number(s2.atrPeriod);
-  if (!Number.isFinite(emaFast) || emaFast < 3 || emaFast > 80) errors.push("emaFastPeriod \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F3 \u062A\u0627 \u06F8\u06F0 \u0628\u0627\u0634\u062F");
-  if (!Number.isFinite(emaSlow) || emaSlow <= emaFast || emaSlow > 200) {
-    errors.push("emaSlowPeriod \u0628\u0627\u06CC\u062F \u0628\u0632\u0631\u06AF\u200C\u062A\u0631 \u0627\u0632 emaFastPeriod \u0648 \u062D\u062F\u0627\u06A9\u062B\u0631 \u06F2\u06F0\u06F0 \u0628\u0627\u0634\u062F");
-  }
-  if (!Number.isFinite(donchian) || donchian < 5 || donchian > 120) errors.push("donchianPeriod \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F5 \u062A\u0627 \u06F1\u06F2\u06F0 \u0628\u0627\u0634\u062F");
-  if (!Number.isFinite(atrPeriod) || atrPeriod < 5 || atrPeriod > 60) errors.push("atrPeriod \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F5 \u062A\u0627 \u06F6\u06F0 \u0628\u0627\u0634\u062F");
-  if (!VALID_REGIME_GATES.has(s2.regimeGate)) errors.push("regimeGate \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
-  if (s2.noTradeFilter !== null && s2.noTradeFilter !== void 0) {
-    validateConditionNode(s2.noTradeFilter, "noTradeFilter", errors);
-  }
-  if (s2.directionMode === "both" || s2.directionMode === "long_only") {
-    if (!s2.longEntry) errors.push("\u0634\u0631\u0637 \u0648\u0631\u0648\u062F Long \u062F\u0631 \u0627\u06CC\u0646 \u062D\u0627\u0644\u062A \u062C\u0647\u062A \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A");
-    else validateConditionNode(s2.longEntry, "longEntry", errors);
-  }
-  if (s2.directionMode === "both" || s2.directionMode === "short_only") {
-    if (!s2.shortEntry) errors.push("\u0634\u0631\u0637 \u0648\u0631\u0648\u062F Short \u062F\u0631 \u0627\u06CC\u0646 \u062D\u0627\u0644\u062A \u062C\u0647\u062A \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A");
-    else validateConditionNode(s2.shortEntry, "shortEntry", errors);
-  }
-  validateExitRule(s2.longExit, "longExit", errors);
-  validateExitRule(s2.shortExit, "shortExit", errors);
-  const sz = s2.sizing;
-  if (!sz || typeof sz !== "object") {
-    errors.push("\u062A\u0646\u0638\u06CC\u0645\u0627\u062A sizing \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A");
-  } else {
-    if (sz.mode !== "fixed_equity_pct" && sz.mode !== "atr_risk_pct") {
-      errors.push("sizing.mode \u0628\u0627\u06CC\u062F fixed_equity_pct \u06CC\u0627 atr_risk_pct \u0628\u0627\u0634\u062F");
-    }
-    const fixedPct = Number(sz.fixedSizePct);
-    const riskPct = Number(sz.riskPerTradePct);
-    const maxPct = Number(sz.maxNotionalPct);
-    const cooldown = Number(sz.cooldownBars);
-    if (!Number.isFinite(fixedPct) || fixedPct <= 0 || fixedPct > 200) errors.push("fixedSizePct \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
-    if (!Number.isFinite(riskPct) || riskPct <= 0 || riskPct > 10) errors.push("riskPerTradePct \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F0 \u062A\u0627 \u06F1\u06F0 \u0628\u0627\u0634\u062F");
-    if (!Number.isFinite(maxPct) || maxPct <= 0 || maxPct > 300) errors.push("maxNotionalPct \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
-    if (!Number.isFinite(cooldown) || cooldown < 0 || cooldown > 100) errors.push("cooldownBars \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
-  }
-  const fee = Number(s2.feeBpsPerSide);
-  const slip = Number(s2.slippageBpsPerSide);
-  if (!Number.isFinite(fee) || fee < 0 || fee > 100) errors.push("feeBpsPerSide \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
-  if (!Number.isFinite(slip) || slip < 0 || slip > 100) errors.push("slippageBpsPerSide \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A");
-  if (errors.length > 0) return { valid: false, errors };
-  return { valid: true, errors: [], spec: raw };
-}
-function evalLeaf(leaf2, fm, t2) {
-  const series = fm.values[leaf2.feature];
-  const cur = series[t2];
-  if (cur === null || !Number.isFinite(cur)) return false;
-  switch (leaf2.op) {
-    case "gt":
-      return cur > leaf2.value;
-    case "gte":
-      return cur >= leaf2.value;
-    case "lt":
-      return cur < leaf2.value;
-    case "lte":
-      return cur <= leaf2.value;
-    case "cross_above": {
-      if (t2 < 1) return false;
-      const prev = series[t2 - 1];
-      if (prev === null || !Number.isFinite(prev)) return false;
-      return prev <= leaf2.value && cur > leaf2.value;
-    }
-    case "cross_below": {
-      if (t2 < 1) return false;
-      const prev = series[t2 - 1];
-      if (prev === null || !Number.isFinite(prev)) return false;
-      return prev >= leaf2.value && cur < leaf2.value;
-    }
-    default:
-      return false;
-  }
-}
-function evalCondition(node, fm, t2) {
-  if (!node) return false;
-  if (node.type === "leaf") return evalLeaf(node, fm, t2);
-  if (node.combinator === "all") {
-    return node.conditions.every((c) => evalCondition(c, fm, t2));
-  }
-  return node.conditions.some((c) => evalCondition(c, fm, t2));
-}
-function passesRegimeGate(gate, fm, t2) {
-  switch (gate) {
-    case "any":
-      return true;
-    case "trending": {
-      const er = fm.values.pathEfficiency24[t2];
-      return er !== null && er >= 0.3;
-    }
-    case "ranging": {
-      const er = fm.values.pathEfficiency24[t2];
-      return er !== null && er <= 0.32;
-    }
-    case "low_vol":
-      return fm.volRegime[t2] === "low";
-    case "high_vol":
-      return fm.volRegime[t2] === "high";
-    case "mid_or_high_vol":
-      return fm.volRegime[t2] === "mid" || fm.volRegime[t2] === "high";
-    default:
-      return true;
-  }
-}
-function backtestStrategySpec(input) {
-  const { spec, dataTier } = input;
-  const initialCapital = input.initialCapital ?? 1e4;
-  const costMult = input.costMultiplier ?? 1;
-  const needsOrderflow = specRequiresNativeOrderflow(spec);
-  if (needsOrderflow && dataTier !== "orderflow_native") {
-    return {
-      blockedReason: "\u0627\u06CC\u0646 \u06A9\u0627\u0646\u062F\u06CC\u062F \u0627\u0632 \u0648\u06CC\u0698\u06AF\u06CC\u200C\u0647\u0627\u06CC \u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634 \u0628\u0648\u0645\u06CC (Taker Imbalance) \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0645\u06CC\u200C\u06A9\u0646\u062F \u0648 \u0631\u0648\u06CC \u062F\u0627\u062F\u0647 ohlcv_only \u0645\u0633\u062F\u0648\u062F \u0627\u0633\u062A (\u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u0628\u0627 CLV \u0645\u062C\u0627\u0632 \u0646\u06CC\u0633\u062A).",
-      initialCapital,
-      finalEquity: initialCapital,
-      totalCostsPaid: 0,
-      trades: [],
-      equityCurve: [],
-      ambiguousBarsCount: 0,
-      dataTier
-    };
-  }
-  const candles = input.candles.filter((c) => c.status !== "forming");
-  const n = candles.length;
-  if (n < 60) {
-    return {
-      blockedReason: null,
-      initialCapital,
-      finalEquity: initialCapital,
-      totalCostsPaid: 0,
-      trades: [],
-      equityCurve: [],
-      ambiguousBarsCount: 0,
-      dataTier
-    };
-  }
-  const fm = input.precomputedMatrix && input.precomputedMatrix.length === n ? input.precomputedMatrix : buildFeatureMatrix(candles, {
-    emaFastPeriod: spec.emaFastPeriod,
-    emaSlowPeriod: spec.emaSlowPeriod,
-    donchianPeriod: spec.donchianPeriod,
-    atrPeriod: spec.atrPeriod,
-    dataTier
-  });
-  if (needsOrderflow && !fm.hasNativeOrderflow) {
-    return {
-      blockedReason: "\u067E\u0648\u0634\u0634 \u0641\u06CC\u0644\u062F\u0647\u0627\u06CC \u0628\u0648\u0645\u06CC takerBuyQuoteVolume/quoteVolume \u062F\u0631 \u0627\u06CC\u0646 \u0628\u0627\u0632\u0647 \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A (\u062D\u062F\u0627\u0642\u0644 \u06F5\u06F0\u066A \u06A9\u0646\u062F\u0644\u200C\u0647\u0627 \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A).",
-      initialCapital,
-      finalEquity: initialCapital,
-      totalCostsPaid: 0,
-      trades: [],
-      equityCurve: [],
-      ambiguousBarsCount: 0,
-      dataTier
-    };
-  }
-  const feeRate = Math.max(0, spec.feeBpsPerSide * costMult / 1e4);
-  const slipRate = Math.max(0, spec.slippageBpsPerSide * costMult / 1e4);
-  let equity = initialCapital;
-  let peakEquity = initialCapital;
-  let totalCostsPaid = 0;
-  let ambiguousBarsCount = 0;
-  let lastExitBarIdx = -9999;
-  const tradesByUtcDay = /* @__PURE__ */ new Map();
-  const trades = [];
-  const equityCurve = [];
-  let pos = null;
-  let pendingEntry = null;
-  let pendingExitReason = null;
-  const closePosition = (exitBarIdx, rawExitPrice, exitReason, ambiguousBar = false) => {
-    if (!pos) return;
-    const fillPrice = pos.direction === "long" ? rawExitPrice * (1 - slipRate) : rawExitPrice * (1 + slipRate);
-    const exitNotional = fillPrice * pos.qty;
-    const exitFee = exitNotional * feeRate;
-    const grossPnl = pos.direction === "long" ? (fillPrice - pos.entryPrice) * pos.qty : (pos.entryPrice - fillPrice) * pos.qty;
-    const costPaid = pos.entryFee + exitFee;
-    const netPnl = grossPnl - costPaid;
-    const equityBefore = equity;
-    equity += netPnl;
-    totalCostsPaid += costPaid;
-    if (ambiguousBar) ambiguousBarsCount++;
-    const rMult = pos.initialRiskPerUnit && pos.initialRiskPerUnit > 0 ? (pos.direction === "long" ? fillPrice - pos.entryPrice : pos.entryPrice - fillPrice) / pos.initialRiskPerUnit - costPaid / (pos.initialRiskPerUnit * pos.qty) : null;
-    trades.push({
-      id: `dt_${trades.length + 1}_${pos.entryBarIdx}`,
-      direction: pos.direction,
-      signalBarIdx: pos.signalBarIdx,
-      entryBarIdx: pos.entryBarIdx,
-      exitBarIdx,
-      signalTimeMs: pos.signalTimeMs,
-      entryTimeMs: pos.entryTimeMs,
-      exitTimeMs: candles[exitBarIdx].closeTime,
-      entryPrice: pos.entryPrice,
-      exitPrice: fillPrice,
-      qty: pos.qty,
-      notionalValue: pos.notionalValue,
-      slPrice: pos.slPrice,
-      tpPrice: pos.tpPrice,
-      exitReason,
-      grossPnl,
-      costPaid,
-      netPnl,
-      netReturnPctOnEquity: equityBefore > 0 ? netPnl / equityBefore * 100 : 0,
-      rMultiple: rMult !== null && Number.isFinite(rMult) ? rMult : null,
-      holdingBars: Math.max(1, exitBarIdx - pos.entryBarIdx),
-      ambiguousBar,
-      entryRegime: pos.entryRegime,
-      entrySession: pos.entrySession
-    });
-    lastExitBarIdx = exitBarIdx;
-    pos = null;
-  };
-  const openPositionAtBar = (barIdx, direction, signalBarIdx) => {
-    if (equity <= initialCapital * 0.05) return null;
-    const c = candles[barIdx];
-    const entryAtr = fm.atr[signalBarIdx] ?? c.open * 8e-3;
-    const fillPrice = direction === "long" ? c.open * (1 + slipRate) : c.open * (1 - slipRate);
-    if (!Number.isFinite(fillPrice) || fillPrice <= 0) return null;
-    const exitRule = direction === "long" ? spec.longExit : spec.shortExit;
-    let slDist = null;
-    if (exitRule.slAtrMult !== null) slDist = exitRule.slAtrMult * entryAtr;
-    if (exitRule.slPct !== null) {
-      const dPct = fillPrice * exitRule.slPct / 100;
-      slDist = slDist === null ? dPct : Math.min(slDist, dPct);
-    }
-    let tpDist = null;
-    if (exitRule.tpAtrMult !== null) tpDist = exitRule.tpAtrMult * entryAtr;
-    if (exitRule.tpPct !== null) {
-      const dPct = fillPrice * exitRule.tpPct / 100;
-      tpDist = tpDist === null ? dPct : Math.min(tpDist, dPct);
-    }
-    const maxNotional = equity * spec.sizing.maxNotionalPct / 100;
-    let notional = equity * spec.sizing.fixedSizePct / 100;
-    if (spec.sizing.mode === "atr_risk_pct" && slDist && slDist > 0) {
-      const riskAmount = equity * spec.sizing.riskPerTradePct / 100;
-      const units = riskAmount / slDist;
-      notional = Math.min(maxNotional, units * fillPrice);
-    } else {
-      notional = Math.min(maxNotional, notional);
-    }
-    if (!Number.isFinite(notional) || notional <= 0) return null;
-    const qty = notional / fillPrice;
-    const entryFee = notional * feeRate;
-    const slPrice = slDist !== null && slDist > 0 ? direction === "long" ? fillPrice - slDist : fillPrice + slDist : null;
-    const tpPrice = tpDist !== null && tpDist > 0 ? direction === "long" ? fillPrice + tpDist : fillPrice - tpDist : null;
-    const dayKey = Math.floor(c.openTime / 864e5);
-    tradesByUtcDay.set(dayKey, (tradesByUtcDay.get(dayKey) ?? 0) + 1);
-    const rawRegime = fm.volRegime[signalBarIdx];
-    const mappedRegime = rawRegime === "low" ? "low_vol" : rawRegime === "high" ? "high_vol" : "mid_vol";
-    return {
-      direction,
-      signalBarIdx,
-      entryBarIdx: barIdx,
-      signalTimeMs: candles[signalBarIdx].closeTime,
-      entryTimeMs: c.openTime,
-      entryPrice: fillPrice,
-      qty,
-      notionalValue: notional,
-      entryFee,
-      entryAtr,
-      slPrice,
-      tpPrice,
-      initialRiskPerUnit: slDist !== null && slDist > 0 ? slDist : entryAtr,
-      bestPrice: fillPrice,
-      trailingActive: false,
-      entryRegime: mappedRegime,
-      entrySession: fm.session[signalBarIdx]
-    };
-  };
-  for (let t2 = 0; t2 < n; t2++) {
-    const c = candles[t2];
-    if (pos && pendingExitReason) {
-      closePosition(t2, c.open, pendingExitReason, false);
-      pendingExitReason = null;
-    }
-    if (pendingEntry) {
-      if (!pos) {
-        pos = openPositionAtBar(t2, pendingEntry.direction, pendingEntry.signalBarIdx);
-      } else if (spec.sizing.allowReverse && pos.direction !== pendingEntry.direction) {
-        closePosition(t2, c.open, "reversed", false);
-        pos = openPositionAtBar(t2, pendingEntry.direction, pendingEntry.signalBarIdx);
-      }
-      pendingEntry = null;
-    }
-    if (pos) {
-      const rule = pos.direction === "long" ? spec.longExit : spec.shortExit;
-      let hitSl = false;
-      let hitTp = false;
-      let slExitPrice = pos.slPrice;
-      if (pos.direction === "long") {
-        if (pos.slPrice !== null && c.low <= pos.slPrice) hitSl = true;
-        if (pos.tpPrice !== null && c.high >= pos.tpPrice) hitTp = true;
-      } else {
-        if (pos.slPrice !== null && c.high >= pos.slPrice) hitSl = true;
-        if (pos.tpPrice !== null && c.low <= pos.tpPrice) hitTp = true;
-      }
-      if (hitSl && hitTp && slExitPrice !== null) {
-        closePosition(t2, slExitPrice, pos.trailingActive ? "trailing_sl" : "sl", true);
-      } else if (hitSl && slExitPrice !== null) {
-        closePosition(t2, slExitPrice, pos.trailingActive ? "trailing_sl" : "sl", false);
-      } else if (hitTp && pos.tpPrice !== null) {
-        closePosition(t2, pos.tpPrice, "tp", false);
-      } else {
-        if (rule.trailingAtrMult !== null) {
-          const activateDist = (rule.trailingActivateAtrMult ?? 0) * pos.entryAtr;
-          if (pos.direction === "long") {
-            if (c.high > pos.bestPrice) pos.bestPrice = c.high;
-            if (pos.bestPrice - pos.entryPrice >= activateDist) {
-              const candSl = pos.bestPrice - rule.trailingAtrMult * pos.entryAtr;
-              if (pos.slPrice === null || candSl > pos.slPrice) {
-                pos.slPrice = candSl;
-                pos.trailingActive = true;
-              }
-            }
-          } else {
-            if (c.low < pos.bestPrice) pos.bestPrice = c.low;
-            if (pos.entryPrice - pos.bestPrice >= activateDist) {
-              const candSl = pos.bestPrice + rule.trailingAtrMult * pos.entryAtr;
-              if (pos.slPrice === null || candSl < pos.slPrice) {
-                pos.slPrice = candSl;
-                pos.trailingActive = true;
-              }
-            }
-          }
-        }
-      }
-    }
-    let mtmEquity = equity;
-    if (pos) {
-      const unreal = pos.direction === "long" ? (c.close - pos.entryPrice) * pos.qty : (pos.entryPrice - c.close) * pos.qty;
-      mtmEquity = equity + unreal - pos.entryFee;
-    }
-    if (mtmEquity > peakEquity) peakEquity = mtmEquity;
-    const ddPct = peakEquity > 0 ? (peakEquity - mtmEquity) / peakEquity * 100 : 0;
-    if (t2 % Math.max(1, Math.floor(n / 220)) === 0 || t2 === n - 1) {
-      equityCurve.push({
-        timeMs: c.closeTime,
-        barIdx: t2,
-        equity: mtmEquity,
-        drawdownPct: Math.max(0, ddPct)
-      });
-    }
-    if (t2 >= n - 1) continue;
-    if (pos) {
-      const rule = pos.direction === "long" ? spec.longExit : spec.shortExit;
-      const barsHeld = t2 - pos.entryBarIdx + 1;
-      if (rule.maxHoldBars !== null && barsHeld >= rule.maxHoldBars) {
-        pendingExitReason = "time_stop";
-      } else if (rule.conditionalExit && evalCondition(rule.conditionalExit, fm, t2)) {
-        pendingExitReason = "conditional_exit";
-      }
-    }
-    const blockedByNoTrade = spec.noTradeFilter ? evalCondition(spec.noTradeFilter, fm, t2) : false;
-    const regimeOk = passesRegimeGate(spec.regimeGate, fm, t2);
-    const cooldownOk = t2 - lastExitBarIdx >= spec.sizing.cooldownBars;
-    const dayKey = Math.floor(candles[t2 + 1].openTime / 864e5);
-    const dailyOk = spec.sizing.maxDailyTrades === null || (tradesByUtcDay.get(dayKey) ?? 0) < spec.sizing.maxDailyTrades;
-    if (!blockedByNoTrade && regimeOk && cooldownOk && dailyOk && (!pos || spec.sizing.allowReverse)) {
-      const longSig = (spec.directionMode === "both" || spec.directionMode === "long_only") && spec.longEntry !== null && evalCondition(spec.longEntry, fm, t2);
-      const shortSig = (spec.directionMode === "both" || spec.directionMode === "short_only") && spec.shortEntry !== null && evalCondition(spec.shortEntry, fm, t2);
-      if (longSig && !shortSig) {
-        pendingEntry = { direction: "long", signalBarIdx: t2 };
-      } else if (shortSig && !longSig) {
-        pendingEntry = { direction: "short", signalBarIdx: t2 };
-      }
-    }
-  }
-  if (pos) {
-    closePosition(n - 1, candles[n - 1].close, "end_of_data", false);
-    if (equityCurve.length > 0) {
-      equityCurve[equityCurve.length - 1].equity = equity;
-    }
-  }
-  return {
-    blockedReason: null,
-    initialCapital,
-    finalEquity: equity,
-    totalCostsPaid,
-    trades,
-    equityCurve,
-    ambiguousBarsCount,
-    dataTier
-  };
-}
-var OP_LABELS_FA = {
-  gt: ">",
-  gte: "\u2265",
-  lt: "<",
-  lte: "\u2264",
-  cross_above: "\u0639\u0628\u0648\u0631 \u0631\u0648 \u0628\u0647 \u0628\u0627\u0644\u0627 \u0627\u0632",
-  cross_below: "\u0639\u0628\u0648\u0631 \u0631\u0648 \u0628\u0647 \u067E\u0627\u06CC\u06CC\u0646 \u0627\u0632"
-};
-function describeConditionFa(node) {
-  if (!node) return "\u2014";
-  if (node.type === "leaf") {
-    const label = FEATURE_CATALOG[node.feature]?.labelFa ?? node.feature;
-    const valStr = Number.isInteger(node.value) ? String(node.value) : node.value.toFixed(2);
-    return `${label} ${OP_LABELS_FA[node.op]} ${valStr}`;
-  }
-  const sep = node.combinator === "all" ? " \u0648 " : " \u06CC\u0627 ";
-  const inner = node.conditions.map((c) => describeConditionFa(c)).join(sep);
-  return node.conditions.length > 1 ? `(${inner})` : inner;
-}
-function describeExitFa(exit) {
-  const parts = [];
-  if (exit.tpAtrMult !== null) parts.push(`TP = ${exit.tpAtrMult.toFixed(2)}\xD7ATR`);
-  if (exit.tpPct !== null) parts.push(`TP = ${exit.tpPct.toFixed(2)}%`);
-  if (exit.slAtrMult !== null) parts.push(`SL = ${exit.slAtrMult.toFixed(2)}\xD7ATR`);
-  if (exit.slPct !== null) parts.push(`SL = ${exit.slPct.toFixed(2)}%`);
-  if (exit.trailingAtrMult !== null) {
-    parts.push(`Trailing = ${exit.trailingAtrMult.toFixed(2)}\xD7ATR`);
-  }
-  if (exit.maxHoldBars !== null) parts.push(`Time Stop = ${exit.maxHoldBars} \u06A9\u0646\u062F\u0644`);
-  if (exit.conditionalExit) parts.push(`\u062E\u0631\u0648\u062C \u0634\u0631\u0637\u06CC: ${describeConditionFa(exit.conditionalExit)}`);
-  return parts.length > 0 ? parts.join(" | ") : "\u2014";
-}
-var REGIME_GATE_LABELS_FA = {
-  any: "\u0647\u0645\u0647 \u0631\u0698\u06CC\u0645\u200C\u0647\u0627",
-  trending: "\u0631\u0648\u0646\u062F\u062F\u0627\u0631 (ER\u22650.30)",
-  ranging: "\u0631\u0646\u062C \u0648 \u062E\u0646\u062B\u06CC (ER\u22640.32)",
-  low_vol: "\u0646\u0648\u0633\u0627\u0646 \u067E\u0627\u06CC\u06CC\u0646",
-  high_vol: "\u0646\u0648\u0633\u0627\u0646 \u0628\u0627\u0644\u0627",
-  mid_or_high_vol: "\u0646\u0648\u0633\u0627\u0646 \u0645\u062A\u0648\u0633\u0637 \u062A\u0627 \u0628\u0627\u0644\u0627"
-};
-function describeStrategySpecFa(spec) {
-  return {
-    regimeLabel: REGIME_GATE_LABELS_FA[spec.regimeGate] ?? spec.regimeGate,
-    noTradeText: spec.noTradeFilter ? describeConditionFa(spec.noTradeFilter) : "\u0628\u062F\u0648\u0646 \u0641\u06CC\u0644\u062A\u0631 \u0639\u062F\u0645 \u0645\u0639\u0627\u0645\u0644\u0647",
-    longEntryText: spec.directionMode === "short_only" ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644 (\u0641\u0642\u0637 Short)" : describeConditionFa(spec.longEntry),
-    shortEntryText: spec.directionMode === "long_only" ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644 (\u0641\u0642\u0637 Long)" : describeConditionFa(spec.shortEntry),
-    longExitText: spec.directionMode === "short_only" ? "\u2014" : describeExitFa(spec.longExit),
-    shortExitText: spec.directionMode === "long_only" ? "\u2014" : describeExitFa(spec.shortExit),
-    sizingText: spec.sizing.mode === "atr_risk_pct" ? `\u0631\u06CC\u0633\u06A9 \u062B\u0627\u0628\u062A ${spec.sizing.riskPerTradePct}% \u0633\u0631\u0645\u0627\u06CC\u0647 \u0628\u0631 \u0645\u0628\u0646\u0627\u06CC SL (\u0633\u0642\u0641 \u0627\u0647\u0631\u0645/\u0627\u0646\u062F\u0627\u0632\u0647 ${spec.sizing.maxNotionalPct}%)` : `${spec.sizing.fixedSizePct}% \u0633\u0631\u0645\u0627\u06CC\u0647 \u062F\u0631 \u0647\u0631 \u0645\u0639\u0627\u0645\u0644\u0647 (\u06A9\u0648\u0644\u200C\u062F\u0627\u0648\u0646 ${spec.sizing.cooldownBars} \u06A9\u0646\u062F\u0644)`
-  };
-}
-function buildCandidateChartOverlay(input) {
-  return {
-    strategyId: `discovery_${input.candidateId}`,
-    strategyName: `[\u06A9\u0634\u0641] ${input.candidateName}`,
-    color: "#a855f7",
-    visible: true,
-    visibility: {
-      showTrends: false,
-      showDecisionCandles: false,
-      showPositions: true,
-      showTpSl: true
-    },
-    signals: input.trades.map((tr) => ({
-      id: `sig_${tr.id}`,
-      strategyId: `discovery_${input.candidateId}`,
-      strategyName: input.candidateName,
-      symbol: input.symbol,
-      sourceTimeframe: input.timeframe,
-      direction: tr.direction,
-      signalTimeMs: tr.signalTimeMs,
-      signalPrice: tr.entryPrice,
-      executionFillPrice: tr.entryPrice,
-      tpPrice: tr.tpPrice ?? void 0,
-      slPrice: tr.slPrice ?? void 0,
-      label: tr.direction === "long" ? "L" : "S"
-    })),
-    trades: input.trades.map((tr) => ({
-      id: tr.id,
-      strategyId: `discovery_${input.candidateId}`,
-      strategyName: input.candidateName,
-      symbol: input.symbol,
-      sourceTimeframe: input.timeframe,
-      direction: tr.direction,
-      signalTimeMs: tr.signalTimeMs,
-      entryTimeMs: tr.entryTimeMs,
-      entryPrice: tr.entryPrice,
-      exitTimeMs: tr.exitTimeMs,
-      exitPrice: tr.exitPrice,
-      takeProfit: tr.tpPrice ?? void 0,
-      stopLoss: tr.slPrice ?? void 0,
-      status: tr.exitReason === "tp" ? "closed_tp" : tr.exitReason === "sl" || tr.exitReason === "trailing_sl" ? "closed_sl" : tr.exitReason === "reversed" ? "closed_reversed" : "closed_aux",
-      pnlPercent: tr.netReturnPctOnEquity,
-      pnlValue: tr.netPnl,
-      qty: tr.qty,
-      exitReason: tr.exitReason === "tp" ? "tp" : tr.exitReason === "sl" || tr.exitReason === "trailing_sl" ? "sl" : tr.exitReason === "reversed" ? "reversed_by_cycle" : "aux_fake_breakout"
-    }))
-  };
-}
+var import_crypto5 = __toESM(require("crypto"), 1);
 
 // src/core/discovery/generator.ts
 function createPrng(seed) {
@@ -58603,39 +60260,42 @@ var ALL_ARCHETYPES = [
   "regime_adaptive_hybrid",
   "session_momentum"
 ];
-function baseExit(rng, style) {
-  if (style === "trend") {
-    return {
-      tpAtrMult: rRange(rng, 2.4, 4.2),
-      slAtrMult: rRange(rng, 1.3, 2.2),
-      tpPct: null,
-      slPct: null,
-      trailingAtrMult: rng() > 0.45 ? rRange(rng, 1.8, 2.8) : null,
-      trailingActivateAtrMult: rng() > 0.5 ? rRange(rng, 0.8, 1.5) : 1,
-      maxHoldBars: rInt(rng, 28, 72),
-      conditionalExit: null
-    };
-  }
-  if (style === "reversion") {
-    return {
-      tpAtrMult: rRange(rng, 1.5, 2.6),
-      slAtrMult: rRange(rng, 1.2, 2),
-      tpPct: null,
-      slPct: null,
-      trailingAtrMult: null,
-      trailingActivateAtrMult: null,
-      maxHoldBars: rInt(rng, 14, 36),
-      conditionalExit: null
-    };
-  }
+var ALL_LINEAGE_TAGS = [
+  "htf_structure_retest",
+  "psychology_crowd_fade",
+  "trend_pullback_stateful",
+  "compression_expansion",
+  "regime_adaptive_policy",
+  "orderflow_absorption"
+];
+var LINEAGE_LABELS_FA = {
+  htf_structure_retest: "\u0633\u0627\u062E\u062A\u0627\u0631 HTF \u0648 \u067E\u0648\u0644\u0628\u06A9 \u0633\u0637\u0648\u062D",
+  psychology_crowd_fade: "\u0631\u0648\u0627\u0646\u200C\u0634\u0646\u0627\u0633\u06CC \u062C\u0645\u0639\u06CC\u062A \u0648 \u062A\u0644\u0647 \u0645\u0639\u0627\u0645\u0644\u0647\u200C\u06AF\u0631\u0627\u0646",
+  trend_pullback_stateful: "\u0631\u0648\u0646\u062F \u0648 Setup\u2192Trigger \u0645\u0631\u062D\u0644\u0647\u200C\u0627\u06CC",
+  compression_expansion: "\u0641\u0634\u0631\u062F\u06AF\u06CC \u0646\u0648\u0633\u0627\u0646 \u0648 \u0627\u0646\u0628\u0633\u0627\u0637",
+  regime_adaptive_policy: "\u0633\u06CC\u0627\u0633\u062A \u062A\u0637\u0628\u06CC\u0642\u06CC \u0631\u0648\u0646\u062F/\u0631\u0646\u062C",
+  orderflow_absorption: "\u062C\u0630\u0628 \u0633\u0641\u0627\u0631\u0634 \u0628\u0648\u0645\u06CC (Orderflow)"
+};
+function makeAtrExitRule(rng, style, withAdvanced = true) {
+  const tp = style === "trend" ? rRange(rng, 2.2, 4) : style === "reversion" ? rRange(rng, 1.4, 2.6) : rRange(rng, 2, 3.6);
+  const sl = style === "trend" ? rRange(rng, 1.2, 2.1) : style === "reversion" ? rRange(rng, 1.1, 1.9) : rRange(rng, 1.2, 1.9);
+  const useBe = withAdvanced && rng() > 0.35;
+  const usePartial = withAdvanced && rng() > 0.5 && tp >= 2;
+  const useTrail = style !== "reversion" && rng() > 0.45;
   return {
-    tpAtrMult: rRange(rng, 2.2, 3.8),
-    slAtrMult: rRange(rng, 1.2, 2),
+    tpMode: "atr",
+    slMode: "atr",
+    tpAtrMult: tp,
+    slAtrMult: sl,
     tpPct: null,
     slPct: null,
-    trailingAtrMult: rng() > 0.5 ? rRange(rng, 1.6, 2.5) : null,
-    trailingActivateAtrMult: 1,
-    maxHoldBars: rInt(rng, 20, 48),
+    breakevenTriggerAtrMult: useBe ? rRange(rng, 0.75, 1.35) : null,
+    breakevenOffsetAtrMult: useBe ? 0.05 : null,
+    partialTpAtrMult: usePartial ? rRange(rng, 0.9, Math.max(1, tp * 0.58)) : null,
+    partialTpClosePct: usePartial ? pick(rng, [40, 50, 60]) : null,
+    trailingAtrMult: useTrail ? rRange(rng, 1.5, 2.6) : null,
+    trailingActivateAtrMult: useTrail ? rRange(rng, 0.9, 1.5) : null,
+    maxHoldBars: style === "trend" ? rInt(rng, 28, 72) : style === "reversion" ? rInt(rng, 14, 36) : rInt(rng, 20, 48),
     conditionalExit: null
   };
 }
@@ -58645,284 +60305,264 @@ function leaf(feature, op, value) {
 function allOf(...conditions) {
   return { type: "group", combinator: "all", conditions };
 }
+function anyOf(...conditions) {
+  return { type: "group", combinator: "any", conditions };
+}
+function getSpecDistinctDomains(spec) {
+  const feats = getSpecReferencedFeatures(spec);
+  const domains = /* @__PURE__ */ new Set();
+  for (const f3 of feats) {
+    const meta = FEATURE_CATALOG[f3];
+    if (meta) domains.add(meta.domain);
+  }
+  return Array.from(domains);
+}
 function computeSpecFingerprint(spec) {
   const feats = [...getSpecReferencedFeatures(spec)].sort().join(",");
+  const tpM = inferTpMode(spec.longExit);
+  const slM = inferSlMode(spec.longExit);
   return [
     spec.archetype,
+    spec.lineageTag ?? "",
     spec.directionMode,
     spec.regimeGate,
+    spec.longSetup ? "st" : "ns",
+    spec.regimeAdaptive?.enabled ? "ra" : "nr",
     feats,
+    `${tpM}/${slM}`,
+    spec.longExit.breakevenTriggerAtrMult ? "be" : "nb",
+    spec.longExit.partialTpAtrMult ? "pt" : "np",
     spec.longExit.trailingAtrMult ? "tr" : "fx",
     spec.longExit.conditionalExit ? "ce" : "nc"
   ].join("|");
 }
-function generateArchetypeCandidate(input) {
+function assembleCompositionalCandidate(input) {
   const rng = createPrng(input.seed);
   const idx = input.seqIndex ?? 1;
-  const archetype = input.archetype === "orderflow_imbalance" && !input.allowOrderflow ? "momentum_exhaustion_fade" : input.archetype;
+  const lineageTag = input.lineageTag === "orderflow_absorption" && !input.allowOrderflow ? "psychology_crowd_fade" : input.lineageTag;
   const emaFast = rInt(rng, 8, 16);
   const emaSlow = rInt(rng, Math.max(emaFast + 10, 26), 54);
   const donchian = rInt(rng, 14, 30);
   const atrPeriod = pick(rng, [12, 14, 18]);
-  const baseSizing = {
-    mode: rng() > 0.35 ? "atr_risk_pct" : "fixed_equity_pct",
+  const sizing = {
+    mode: rng() > 0.3 ? "atr_risk_pct" : "fixed_equity_pct",
     fixedSizePct: rRange(rng, 18, 35, 0),
-    riskPerTradePct: rRange(rng, 0.7, 1.4, 2),
+    riskPerTradePct: rRange(rng, 0.75, 1.45, 2),
     maxNotionalPct: 100,
     cooldownBars: rInt(rng, 2, 6),
     allowReverse: false,
     maxDailyTrades: pick(rng, [4, 6, 8, null])
   };
+  let archetype = "custom_composite";
   let name = "";
   let hypothesis = "";
   let rationale = "";
   let regimeGate = "any";
   let noTradeFilter = null;
+  let longSetup = null;
+  let shortSetup = null;
+  let setupValidBars = null;
   let longEntry;
   let shortEntry;
   let longExit;
   let shortExit;
-  switch (archetype) {
-    case "trend_continuation": {
-      const slopeThr = rRange(rng, 0.04, 0.16);
-      const rsiPullL = rRange(rng, 42, 54, 0);
-      const rsiPullS = rRange(rng, 46, 58, 0);
+  let regimeAdaptive = null;
+  switch (lineageTag) {
+    case "htf_structure_retest": {
+      archetype = rng() > 0.5 ? "custom_composite" : "wick_rejection_reversal";
+      const roomMin = rRange(rng, 1.2, 2.2);
+      const strengthMin = rInt(rng, 28, 52);
+      const htfBiasMin = rRange(rng, -0.1, 0.15);
+      setupValidBars = rInt(rng, 3, 6);
+      longSetup = anyOf(
+        allOf(leaf("htfAtSupport", "gte", 1), leaf("htfNearestSupStrength", "gte", strengthMin)),
+        leaf("htfBreakoutRetestBull", "gte", 1)
+      );
+      shortSetup = anyOf(
+        allOf(leaf("htfAtResistance", "gte", 1), leaf("htfNearestResStrength", "gte", strengthMin)),
+        leaf("htfBreakoutRetestBear", "gte", 1)
+      );
+      longEntry = allOf(
+        leaf("htfRoomToLongAtr", "gt", roomMin),
+        leaf("htfTrend1h", "gt", htfBiasMin),
+        leaf("clv", "gt", rRange(rng, 0.15, 0.45)),
+        leaf("volumeRatio20", "gt", rRange(rng, 0.9, 1.25))
+      );
+      shortEntry = allOf(
+        leaf("htfRoomToShortAtr", "gt", roomMin),
+        leaf("htfTrend1h", "lt", -htfBiasMin),
+        leaf("clv", "lt", -rRange(rng, 0.15, 0.45)),
+        leaf("volumeRatio20", "gt", rRange(rng, 0.9, 1.25))
+      );
+      noTradeFilter = leaf("indecisionChurnScore", "gt", rRange(rng, 3.2, 4.5));
+      longExit = makeAtrExitRule(rng, "trend", true);
+      shortExit = makeAtrExitRule(rng, "trend", true);
+      name = `\u0648\u0627\u06A9\u0646\u0634 \u0648 \u067E\u0648\u0644\u0628\u06A9 \u0633\u0637\u0648\u062D HTF #${idx}`;
+      hypothesis = "\u0648\u0627\u06A9\u0646\u0634 \u0645\u0639\u062A\u0628\u0631 \u0642\u06CC\u0645\u062A \u0631\u0648\u06CC \u062D\u0645\u0627\u06CC\u062A/\u0645\u0642\u0627\u0648\u0645\u062A \u062A\u0627\u06CC\u0645\u200C\u0641\u0631\u06CC\u0645 \u0628\u0627\u0644\u0627\u062A\u0631 (1h/4h/1D) \u0628\u0627 \u0641\u0636\u0627\u06CC \u06A9\u0627\u0641\u06CC \u062A\u0627 \u0633\u0637\u062D \u0645\u0642\u0627\u0628\u0644 \u0648 \u062A\u0627\u06CC\u06CC\u062F \u06A9\u0644\u0648\u0632 \u0648 \u062D\u062C\u0645\u060C \u0646\u0631\u062E \u0628\u0631\u062F \u067E\u0627\u06CC\u062F\u0627\u0631\u062A\u0631\u06CC \u0627\u06CC\u062C\u0627\u062F \u0645\u06CC\u200C\u06A9\u0646\u062F.";
+      rationale = "\u062A\u0631\u06A9\u06CC\u0628 \u0686\u0646\u062F\u062F\u0627\u0645\u0646\u0647\u200C\u0627\u06CC (HTF S/R + Microstructure + Volume) \u0628\u0627 \u0645\u0639\u0645\u0627\u0631\u06CC Setup\u2192Trigger \u0639\u0644\u0651\u06CC.";
+      break;
+    }
+    case "psychology_crowd_fade": {
+      archetype = rng() > 0.5 ? "failed_breakout_reversion" : "momentum_exhaustion_fade";
+      const trapMin = rRange(rng, 0.9, 1.8);
+      const exhaustMin = rRange(rng, 1.2, 2.2);
+      const greedThr = rRange(rng, 1.2, 2.1);
+      setupValidBars = rInt(rng, 2, 5);
+      longSetup = anyOf(
+        leaf("trappedSellersScore", "gt", trapMin),
+        allOf(leaf("panicSellIntensity", "gt", exhaustMin), leaf("exhaustionCapitulationScore", "gt", 1.4))
+      );
+      shortSetup = anyOf(
+        leaf("trappedBuyersScore", "gt", trapMin),
+        allOf(leaf("greedChaseZ", "gt", greedThr), leaf("exhaustionCapitulationScore", "gt", 1.4))
+      );
+      longEntry = allOf(
+        leaf("clv", "gt", rRange(rng, 0.15, 0.45)),
+        leaf("htfRoomToLongAtr", "gt", rRange(rng, 0.9, 1.6)),
+        leaf("effortVsResult", "gt", -0.2)
+      );
+      shortEntry = allOf(
+        leaf("clv", "lt", -rRange(rng, 0.15, 0.45)),
+        leaf("htfRoomToShortAtr", "gt", rRange(rng, 0.9, 1.6)),
+        leaf("effortVsResult", "lt", 0.2)
+      );
+      noTradeFilter = leaf("failedBreakoutCount24", "gt", rInt(rng, 4, 6));
+      longExit = { ...makeAtrExitRule(rng, "reversion", true), conditionalExit: leaf("zScoreClose20", "cross_above", 0.2) };
+      shortExit = { ...makeAtrExitRule(rng, "reversion", true), conditionalExit: leaf("zScoreClose20", "cross_below", -0.2) };
+      name = `\u0634\u06A9\u0627\u0631 \u062A\u0644\u0647 \u062C\u0645\u0639\u06CC\u062A \u0648 \u06A9\u0627\u067E\u06CC\u062A\u0648\u0644\u0627\u0633\u06CC\u0648\u0646 #${idx}`;
+      hypothesis = "\u067E\u0633 \u0627\u0632 \u0628\u0647 \u062A\u0644\u0647 \u0627\u0641\u062A\u0627\u062F\u0646 \u062E\u0631\u06CC\u062F\u0627\u0631\u0627\u0646/\u0641\u0631\u0648\u0634\u0646\u062F\u06AF\u0627\u0646 \u06CC\u0627 \u0627\u0648\u062C \u062A\u0631\u0633/\u0637\u0645\u0639 \u062F\u0631 \u0645\u062C\u0627\u0648\u0631\u062A \u0633\u0637\u0648\u062D\u060C \u0628\u0627\u0632\u06AF\u0634\u062A \u0642\u06CC\u0645\u062A \u0647\u0645\u200C\u0631\u0627\u0633\u062A\u0627 \u0628\u0627 \u062C\u0630\u0628 \u062D\u062C\u0645 \u0645\u0632\u06CC\u062A \u0622\u0645\u0627\u0631\u06CC \u0628\u0627\u0644\u0627\u062A\u0631\u06CC \u0627\u06CC\u062C\u0627\u062F \u0645\u06CC\u200C\u06A9\u0646\u062F.";
+      rationale = "\u0633\u0646\u062A\u0632 \u0648\u06CC\u0698\u06AF\u06CC\u200C\u0647\u0627\u06CC \u0631\u0648\u0627\u0646\u200C\u0634\u0646\u0627\u0633\u06CC \u0628\u0627\u0632\u0627\u0631 (Trapped Traders, Panic/Greed, Effort-vs-Result) + \u0641\u0636\u0627\u06CC \u062D\u0631\u06A9\u062A HTF.";
+      break;
+    }
+    case "trend_pullback_stateful": {
+      archetype = "trend_continuation";
       regimeGate = pick(rng, ["any", "trending", "mid_or_high_vol"]);
+      setupValidBars = rInt(rng, 4, 8);
+      const rsiPullL = rRange(rng, 40, 50, 0);
+      const rsiPullS = rRange(rng, 50, 60, 0);
+      longSetup = allOf(
+        leaf("emaFastSlowPct", "gt", rRange(rng, 0.05, 0.2)),
+        leaf("htfTrend4h", "gte", -0.05),
+        leaf("rsi14", "lt", rsiPullL)
+      );
+      shortSetup = allOf(
+        leaf("emaFastSlowPct", "lt", -rRange(rng, 0.05, 0.2)),
+        leaf("htfTrend4h", "lte", 0.05),
+        leaf("rsi14", "gt", rsiPullS)
+      );
       longEntry = allOf(
-        leaf("emaFastSlowPct", "gt", rRange(rng, 0.05, 0.25)),
-        leaf("emaSlowSlopePct", "gt", slopeThr),
-        leaf("rsi14", "gt", rsiPullL),
-        leaf("rsi14Slope3", "gt", 1.5),
-        leaf("clv", "gt", 0.15)
+        leaf("rsi14Slope3", "gt", rRange(rng, 1.5, 4)),
+        leaf("clv", "gt", 0.2),
+        leaf("htfRoomToLongAtr", "gt", rRange(rng, 1.1, 2))
       );
       shortEntry = allOf(
-        leaf("emaFastSlowPct", "lt", -rRange(rng, 0.05, 0.25)),
-        leaf("emaSlowSlopePct", "lt", -slopeThr),
-        leaf("rsi14", "lt", rsiPullS),
-        leaf("rsi14Slope3", "lt", -1.5),
-        leaf("clv", "lt", -0.15)
+        leaf("rsi14Slope3", "lt", -rRange(rng, 1.5, 4)),
+        leaf("clv", "lt", -0.2),
+        leaf("htfRoomToShortAtr", "gt", rRange(rng, 1.1, 2))
       );
-      longExit = { ...baseExit(rng, "trend"), conditionalExit: leaf("emaFastSlowPct", "cross_below", 0) };
-      shortExit = { ...baseExit(rng, "trend"), conditionalExit: leaf("emaFastSlowPct", "cross_above", 0) };
       noTradeFilter = leaf("atrPercentile", "lt", 0.12);
-      name = `\u0627\u062F\u0627\u0645\u0647 \u0631\u0648\u0646\u062F EMA+RSI #${idx}`;
-      hypothesis = "\u062F\u0631 \u0628\u0627\u0632\u0627\u0631\u0647\u0627\u06CC \u062F\u0627\u0631\u0627\u06CC \u0634\u06CC\u0628 EMA \u0645\u0639\u062A\u0628\u0631\u060C \u0628\u0627\u0632\u06AF\u0634\u062A \u06A9\u0648\u062A\u0627\u0647\u200C\u0645\u062F\u062A \u0645\u0648\u0645\u0646\u062A\u0648\u0645 (RSI) \u0648 \u0628\u0633\u062A\u0647 \u0634\u062F\u0646 \u0642\u0648\u06CC (CLV) \u0627\u062D\u062A\u0645\u0627\u0644 \u0627\u062F\u0627\u0645\u0647 \u062D\u0631\u06A9\u062A \u0631\u0627 \u0628\u0627\u0644\u0627 \u0645\u06CC\u200C\u0628\u0631\u062F.";
-      rationale = "\u062A\u0648\u0644\u06CC\u062F \u0645\u0639\u0645\u0627\u0631\u06CC \u067E\u0627\u06CC\u0647 \u0631\u0648\u0646\u062F-\u0645\u062D\u0648\u0631 \u0645\u0633\u062A\u0642\u0644 \u0627\u0632 Trend Staged \u0628\u0627 \u062E\u0631\u0648\u062C \u0634\u0631\u0637\u06CC \u06A9\u0631\u0627\u0633 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646.";
+      longExit = { ...makeAtrExitRule(rng, "trend", true), conditionalExit: leaf("emaFastSlowPct", "cross_below", 0) };
+      shortExit = { ...makeAtrExitRule(rng, "trend", true), conditionalExit: leaf("emaFastSlowPct", "cross_above", 0) };
+      name = `\u0631\u0648\u0646\u062F \u0645\u0631\u062D\u0644\u0647\u200C\u0627\u06CC Setup\u2192Trigger #${idx}`;
+      hypothesis = "\u062C\u062F\u0627\u0633\u0627\u0632\u06CC \u0641\u0627\u0632 \u062A\u0634\u062E\u06CC\u0635 \u0631\u0648\u0646\u062F \u0648 \u0627\u0635\u0644\u0627\u062D (Setup) \u0627\u0632 \u0644\u062D\u0638\u0647 \u0686\u0631\u062E\u0634 \u0645\u0648\u0645\u0646\u062A\u0648\u0645 (Trigger) \u0636\u0645\u0646 \u0628\u0631\u0631\u0633\u06CC \u0631\u0648\u0646\u062F 4h\u060C \u0633\u06CC\u06AF\u0646\u0627\u0644\u200C\u0647\u0627\u06CC \u0641\u06CC\u06A9 \u0645\u06CC\u0627\u0646\u0647 \u067E\u0648\u0644\u0628\u06A9 \u0631\u0627 \u0641\u06CC\u0644\u062A\u0631 \u0645\u06CC\u200C\u06A9\u0646\u062F.";
+      rationale = "\u0633\u06CC\u0627\u0633\u062A \u0645\u0631\u062D\u0644\u0647\u200C\u0627\u06CC \u0645\u0633\u062A\u0642\u0644 \u0628\u0627 Setup \u067E\u0627\u0628\u0631\u062C\u0627 \u062A\u0627 \u06F8 \u06A9\u0646\u062F\u0644\u060C \u062A\u0627\u06CC\u06CC\u062F HTF \u0648 \u062E\u0631\u0648\u062C \u0634\u0631\u0637\u06CC + BE/Trailing.";
       break;
     }
-    case "breakout_expansion": {
-      const volThr = rRange(rng, 1.15, 1.85);
-      const brkAtr = rRange(rng, 0.05, 0.35);
-      regimeGate = pick(rng, ["any", "mid_or_high_vol"]);
+    case "compression_expansion": {
+      archetype = rng() > 0.45 ? "volatility_squeeze_release" : "breakout_expansion";
+      const bbMax = rRange(rng, 0.25, 0.42);
+      const volThr = rRange(rng, 1.05, 1.45);
+      setupValidBars = rInt(rng, 3, 6);
+      longSetup = anyOf(leaf("bbWidthPercentile", "lt", bbMax), leaf("compressionBars", "gte", 3));
+      shortSetup = anyOf(leaf("bbWidthPercentile", "lt", bbMax), leaf("compressionBars", "gte", 3));
       longEntry = allOf(
-        leaf("breakoutHighAtr", "gt", brkAtr),
+        leaf("bodyAtr", "gt", rRange(rng, 0.3, 0.68)),
         leaf("volumeRatio20", "gt", volThr),
-        leaf("pathEfficiency12", "gt", rRange(rng, 0.28, 0.45))
+        leaf("htfRoomToLongAtr", "gt", rRange(rng, 0.9, 1.65)),
+        leaf("levelAcceptanceScore", "gt", -0.25)
       );
       shortEntry = allOf(
-        leaf("breakoutLowAtr", "gt", brkAtr),
+        leaf("bodyAtr", "lt", -rRange(rng, 0.3, 0.68)),
         leaf("volumeRatio20", "gt", volThr),
-        leaf("pathEfficiency12", "gt", rRange(rng, 0.28, 0.45))
+        leaf("htfRoomToShortAtr", "gt", rRange(rng, 0.9, 1.65)),
+        leaf("levelAcceptanceScore", "gt", -0.25)
       );
-      longExit = baseExit(rng, "breakout");
-      shortExit = baseExit(rng, "breakout");
-      noTradeFilter = leaf("compressionBars", "gt", 14);
-      name = `\u0634\u06A9\u0633\u062A \u062F\u0648\u0646\u0686\u06CC\u0627\u0646 \u0648 \u062D\u062C\u0645 #${idx}`;
-      hypothesis = "\u0634\u06A9\u0633\u062A \u0645\u0639\u062A\u0628\u0631 \u0633\u0642\u0641/\u06A9\u0641 \u06A9\u0627\u0646\u0627\u0644 \u0647\u0645\u200C\u0632\u0645\u0627\u0646 \u0628\u0627 \u062C\u0647\u0634 \u062D\u062C\u0645 \u0648 \u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 \u0628\u0627\u0644\u0627 \u0645\u0639\u0645\u0648\u0644\u0627\u064B \u0627\u062F\u0627\u0645\u0647 \u062D\u0631\u06A9\u062A \u062C\u0647\u062A\u200C\u062F\u0627\u0631 \u0627\u06CC\u062C\u0627\u062F \u0645\u06CC\u200C\u06A9\u0646\u062F.";
-      rationale = "\u0645\u0639\u0645\u0627\u0631\u06CC Breakout \u0645\u0633\u062A\u0642\u0644 \u0627\u0632 Fake Breakout \u0628\u0631\u0627\u06CC \u0633\u0646\u062C\u0634 \u0631\u0641\u062A\u0627\u0631 \u0627\u062F\u0627\u0645\u0647\u200C\u062F\u0627\u0631 \u067E\u0633 \u0627\u0632 \u0634\u06A9\u0633\u062A.";
+      noTradeFilter = leaf("postSpikeFollowThrough", "lt", -0.9);
+      longExit = makeAtrExitRule(rng, "breakout", true);
+      shortExit = makeAtrExitRule(rng, "breakout", true);
+      name = `\u0641\u0634\u0631\u062F\u06AF\u06CC \u0648 \u0634\u06A9\u0633\u062A \u0628\u0627 \u0641\u0636\u0627\u06CC HTF #${idx}`;
+      hypothesis = "\u062E\u0631\u0648\u062C \u0627\u0632 \u0641\u0634\u0631\u062F\u06AF\u06CC \u0646\u0648\u0633\u0627\u0646 (BB Width \u067E\u0627\u06CC\u06CC\u0646) \u0641\u0642\u0637 \u0632\u0645\u0627\u0646\u06CC \u0628\u0627\u06A9\u06CC\u0641\u06CC\u062A \u0627\u0633\u062A \u06A9\u0647 \u067E\u0630\u06CC\u0631\u0634 \u0633\u0637\u062D \u0648 \u0641\u0636\u0627\u06CC \u0628\u0627\u0632 \u06A9\u0627\u0641\u06CC \u062A\u0627 \u0645\u0627\u0646\u0639 HTF \u0628\u0639\u062F\u06CC \u0648\u062C\u0648\u062F \u062F\u0627\u0634\u062A\u0647 \u0628\u0627\u0634\u062F.";
+      rationale = "\u0633\u06CC\u0627\u0633\u062A \u0627\u0646\u0628\u0633\u0627\u0637 \u0646\u0648\u0633\u0627\u0646 \u062A\u0631\u06A9\u06CC\u0628\u200C\u0634\u062F\u0647 \u0628\u0627 \u067E\u0630\u06CC\u0631\u0634 \u0634\u06A9\u0633\u062A\u060C \u0627\u0633\u067E\u0627\u06CC\u06A9 \u062D\u062C\u0645 \u0648 \u0641\u06CC\u0644\u062A\u0631 \u0641\u0627\u0644\u0648-\u062A\u0631\u0648.";
       break;
     }
-    case "failed_breakout_reversion": {
-      const volThr = rRange(rng, 1.05, 1.6);
-      longEntry = allOf(
-        leaf("sweepLowRejection", "gte", 1),
-        leaf("clv", "gt", rRange(rng, 0.1, 0.4)),
-        leaf("volumeRatio20", "gt", volThr)
+    case "regime_adaptive_policy": {
+      archetype = "regime_adaptive_hybrid";
+      const erCut = rRange(rng, 0.26, 0.36);
+      const zThr = rRange(rng, 1.35, 2.05);
+      longEntry = anyOf(
+        allOf(leaf("pathEfficiency24", "gt", erCut), leaf("emaFastSlowPct", "gt", 0.1), leaf("clv", "gt", 0.2), leaf("htfRoomToLongAtr", "gt", 1.1)),
+        allOf(leaf("pathEfficiency24", "lte", erCut), leaf("zScoreClose20", "lt", -zThr), leaf("htfAtSupport", "gte", 1))
       );
-      shortEntry = allOf(
-        leaf("sweepHighRejection", "gte", 1),
-        leaf("clv", "lt", -rRange(rng, 0.1, 0.4)),
-        leaf("volumeRatio20", "gt", volThr)
+      shortEntry = anyOf(
+        allOf(leaf("pathEfficiency24", "gt", erCut), leaf("emaFastSlowPct", "lt", -0.1), leaf("clv", "lt", -0.2), leaf("htfRoomToShortAtr", "gt", 1.1)),
+        allOf(leaf("pathEfficiency24", "lte", erCut), leaf("zScoreClose20", "gt", zThr), leaf("htfAtResistance", "gte", 1))
       );
-      longExit = { ...baseExit(rng, "reversion"), conditionalExit: leaf("donchianPos", "gt", 0.65) };
-      shortExit = { ...baseExit(rng, "reversion"), conditionalExit: leaf("donchianPos", "lt", 0.35) };
-      name = `\u0628\u0627\u0632\u06AF\u0634\u062A \u0633\u0648\u0626\u06CC\u067E \u0646\u0642\u062F\u06CC\u0646\u06AF\u06CC #${idx}`;
-      hypothesis = "\u067E\u0633 \u0627\u0632 \u0634\u06A9\u0633\u062A \u0646\u0627\u0645\u0648\u0641\u0642 \u0633\u0642\u0641/\u06A9\u0641 \u06A9\u0627\u0646\u0627\u0644 \u0648 \u0628\u0633\u062A\u0647 \u0634\u062F\u0646 \u0642\u0648\u06CC \u062F\u0631 \u062E\u0644\u0627\u0641 \u062C\u0647\u062A \u0634\u06A9\u0633\u062A (Rejection)\u060C \u0642\u06CC\u0645\u062A \u062A\u0645\u0627\u06CC\u0644 \u0628\u0647 \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u062F\u0631\u0648\u0646 \u062F\u0627\u0645\u0646\u0647 \u062F\u0627\u0631\u062F.";
-      rationale = "\u0627\u0644\u06AF\u0648\u06CC \u0633\u0648\u0626\u06CC\u067E \u0646\u0642\u062F\u06CC\u0646\u06AF\u06CC \u0628\u0631 \u0645\u0628\u0646\u0627\u06CC \u0648\u06CC\u0698\u06AF\u06CC\u200C\u0647\u0627\u06CC \u0639\u0644\u0651\u06CC \u062F\u0648\u0646\u0686\u06CC\u0627\u0646 \u0648 CLV \u0628\u062F\u0648\u0646 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0627\u0632 \u06A9\u062F\u0647\u0627\u06CC fake_breakout_v1.";
-      break;
-    }
-    case "mean_reversion_zscore": {
-      const zThr = rRange(rng, 1.65, 2.45);
-      const rsiLo = rRange(rng, 24, 34, 0);
-      const rsiHi = rRange(rng, 66, 76, 0);
-      regimeGate = pick(rng, ["any", "ranging"]);
-      longEntry = allOf(
-        leaf("zScoreClose20", "lt", -zThr),
-        leaf("rsi14", "lt", rsiLo),
-        leaf("clv", "gt", -0.2)
-      );
-      shortEntry = allOf(
-        leaf("zScoreClose20", "gt", zThr),
-        leaf("rsi14", "gt", rsiHi),
-        leaf("clv", "lt", 0.2)
-      );
-      longExit = { ...baseExit(rng, "reversion"), conditionalExit: leaf("zScoreClose20", "cross_above", 0) };
-      shortExit = { ...baseExit(rng, "reversion"), conditionalExit: leaf("zScoreClose20", "cross_below", 0) };
-      noTradeFilter = leaf("pathEfficiency24", "gt", 0.58);
-      name = `\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 Z-Score #${idx}`;
-      hypothesis = "\u062F\u0631 \u0634\u0631\u0627\u06CC\u0637 \u063A\u06CC\u0631\u0631\u0648\u0646\u062F\u062F\u0627\u0631\u060C \u0627\u0646\u062D\u0631\u0627\u0641 \u0634\u062F\u06CC\u062F \u0642\u06CC\u0645\u062A \u0627\u0632 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 (Z-Score) \u0647\u0645\u0631\u0627\u0647 \u0628\u0627 \u0627\u0634\u0628\u0627\u0639 RSI \u0641\u0631\u0635\u062A \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u0631\u0627 \u0645\u06CC\u200C\u0633\u0627\u0632\u062F.";
-      rationale = "\u0645\u0639\u0645\u0627\u0631\u06CC \u06A9\u0627\u0645\u0644\u0627\u064B \u0622\u0645\u0627\u0631\u06CC \u0628\u0627 \u0641\u06CC\u0644\u062A\u0631 \u0645\u0645\u0627\u0646\u0639\u062A \u0627\u0632 \u0648\u0631\u0648\u062F \u062F\u0631 \u0631\u0648\u0646\u062F\u0647\u0627\u06CC \u062A\u0646\u062F (ER>0.58).";
-      break;
-    }
-    case "volatility_squeeze_release": {
-      const bbMax = rRange(rng, 0.2, 0.35);
-      const bodyMin = rRange(rng, 0.45, 0.9);
-      longEntry = allOf(
-        leaf("bbWidthPercentile", "lt", bbMax),
-        leaf("bodyAtr", "gt", bodyMin),
-        leaf("clv", "gt", 0.35),
-        leaf("volumeRatio20", "gt", rRange(rng, 1.15, 1.6))
-      );
-      shortEntry = allOf(
-        leaf("bbWidthPercentile", "lt", bbMax),
-        leaf("bodyAtr", "lt", -bodyMin),
-        leaf("clv", "lt", -0.35),
-        leaf("volumeRatio20", "gt", rRange(rng, 1.15, 1.6))
-      );
-      longExit = baseExit(rng, "breakout");
-      shortExit = baseExit(rng, "breakout");
-      name = `\u0631\u0647\u0627\u06CC\u06CC \u0627\u0632 \u0641\u0634\u0631\u062F\u06AF\u06CC \u0646\u0648\u0633\u0627\u0646 #${idx}`;
-      hypothesis = "\u067E\u0633 \u0627\u0632 \u0642\u0631\u0627\u0631\u06AF\u06CC\u0631\u06CC \u0639\u0631\u0636 \u0628\u0627\u0646\u062F \u0628\u0648\u0644\u06CC\u0646\u06AF\u0631 \u062F\u0631 \u0635\u062F\u06A9\u200C\u0647\u0627\u06CC \u067E\u0627\u06CC\u06CC\u0646\u060C \u0646\u062E\u0633\u062A\u06CC\u0646 \u06A9\u0646\u062F\u0644 \u067E\u0631\u0642\u062F\u0631\u062A \u0647\u0645\u200C\u062C\u0647\u062A \u0628\u0627 \u062D\u062C\u0645 \u0628\u0627\u0644\u0627 \u0622\u063A\u0627\u0632 \u0645\u0648\u062C \u0627\u0646\u0628\u0633\u0627\u0637 \u0646\u0648\u0633\u0627\u0646 \u0627\u0633\u062A.";
-      rationale = "\u0645\u06A9\u0627\u0646\u06CC\u0632\u0645 \u0627\u0646\u0628\u0633\u0627\u0637 \u0646\u0648\u0633\u0627\u0646 (Volatility Compression \u2192 Release) \u0645\u0633\u062A\u0642\u0644 \u0627\u0632 R2.";
-      break;
-    }
-    case "momentum_exhaustion_fade": {
-      const erMin = rRange(rng, 0.38, 0.55);
-      const decelThr = rRange(rng, 0.4, 1.1);
-      longEntry = allOf(
-        leaf("roc24Pct", "lt", -rRange(rng, 1, 2.8)),
-        leaf("pathEfficiency24", "gt", erMin),
-        leaf("deceleration12", "gt", decelThr),
-        leaf("clv", "gt", 0.2)
-      );
-      shortEntry = allOf(
-        leaf("roc24Pct", "gt", rRange(rng, 1, 2.8)),
-        leaf("pathEfficiency24", "gt", erMin),
-        leaf("deceleration12", "lt", -decelThr),
-        leaf("clv", "lt", -0.2)
-      );
-      longExit = baseExit(rng, "reversion");
-      shortExit = baseExit(rng, "reversion");
-      name = `\u0641\u0631\u0633\u0648\u062F\u06AF\u06CC \u0645\u0648\u0645\u0646\u062A\u0648\u0645 \u0648 \u06A9\u0646\u062F\u0634\u062F\u0646 #${idx}`;
-      hypothesis = "\u0647\u0646\u06AF\u0627\u0645\u06CC \u06A9\u0647 \u067E\u0633 \u0627\u0632 \u06CC\u06A9 \u062D\u0631\u06A9\u062A \u0645\u0633\u062A\u0642\u06CC\u0645 \u06F2\u06F4 \u06A9\u0646\u062F\u0644\u06CC\u060C \u0634\u062A\u0627\u0628 \u0646\u0632\u0648\u0644\u06CC/\u0635\u0639\u0648\u062F\u06CC \u0645\u0639\u06A9\u0648\u0633 \u0634\u0648\u062F\u060C \u0627\u062D\u062A\u0645\u0627\u0644 \u0627\u0635\u0644\u0627\u062D \u06CC\u0627 \u0628\u0631\u06AF\u0634\u062A \u06A9\u0648\u062A\u0627\u0647\u200C\u0645\u062F\u062A \u0627\u0641\u0632\u0627\u06CC\u0634 \u0645\u06CC\u200C\u06CC\u0627\u0628\u062F.";
-      rationale = "\u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0627\u0632 \u0645\u0634\u062A\u0642 \u062F\u0648\u0645 \u0645\u0648\u0645\u0646\u062A\u0648\u0645 (deceleration12) \u0648 \u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 \u06A9\u0627\u0641\u0645\u0646.";
-      break;
-    }
-    case "orderflow_imbalance": {
-      const zTaker = rRange(rng, 1.25, 2.1);
-      const imbThr = rRange(rng, 0.08, 0.22);
-      longEntry = allOf(
-        leaf("takerImbalanceZ20", "gt", zTaker),
-        leaf("takerImbalanceMa3", "gt", imbThr),
-        leaf("clv", "gt", 0.1),
-        leaf("emaSlowSlopePct", "gt", -0.1)
-      );
-      shortEntry = allOf(
-        leaf("takerImbalanceZ20", "lt", -zTaker),
-        leaf("takerImbalanceMa3", "lt", -imbThr),
-        leaf("clv", "lt", -0.1),
-        leaf("emaSlowSlopePct", "lt", 0.1)
-      );
-      longExit = { ...baseExit(rng, "trend"), conditionalExit: leaf("takerImbalanceMa3", "cross_below", -0.05) };
-      shortExit = { ...baseExit(rng, "trend"), conditionalExit: leaf("takerImbalanceMa3", "cross_above", 0.05) };
-      noTradeFilter = leaf("volumeRatio20", "lt", 0.65);
-      name = `\u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634 \u0628\u0648\u0645\u06CC Taker #${idx}`;
-      hypothesis = "\u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 \u067E\u0627\u06CC\u062F\u0627\u0631 \u062F\u0631 \u062E\u0631\u06CC\u062F/\u0641\u0631\u0648\u0634 \u062A\u0647\u0627\u062C\u0645\u06CC (Taker Buy Quote Volume) \u0647\u0645\u0631\u0627\u0647 \u0628\u0627 \u062A\u0623\u06CC\u06CC\u062F \u06A9\u0644\u0648\u0632\u060C \u0646\u0634\u0627\u0646\u0647 \u0648\u0631\u0648\u062F \u062C\u0631\u06CC\u0627\u0646 \u067E\u0648\u0644 \u0641\u0639\u0627\u0644 \u0627\u0633\u062A.";
-      rationale = "\u0641\u0642\u0637 \u0631\u0648\u06CC \u062F\u0627\u062F\u0647\u200C\u0647\u0627\u06CC orderflow_native \u0645\u062C\u0627\u0632 \u0627\u0633\u062A \u0648 \u062F\u0631 ohlcv_only \u0645\u0633\u062F\u0648\u062F \u0645\u06CC\u200C\u0634\u0648\u062F.";
-      break;
-    }
-    case "wick_rejection_reversal": {
-      const wickThr = rRange(rng, 0.45, 0.65);
-      const rangeLo = rRange(rng, 0.18, 0.35);
-      longEntry = allOf(
-        leaf("lowerWickRatio", "gt", wickThr),
-        leaf("rangePos48", "lt", rangeLo),
-        leaf("volumeRatio20", "gt", rRange(rng, 1, 1.5))
-      );
-      shortEntry = allOf(
-        leaf("upperWickRatio", "gt", wickThr),
-        leaf("rangePos48", "gt", 1 - rangeLo),
-        leaf("volumeRatio20", "gt", rRange(rng, 1, 1.5))
-      );
-      longExit = baseExit(rng, "reversion");
-      shortExit = baseExit(rng, "reversion");
-      name = `\u0631\u06CC\u062C\u06A9\u0634\u0646 \u0634\u062F\u0648 \u062F\u0631 \u0627\u0646\u062A\u0647\u0627\u06CC \u062F\u0627\u0645\u0646\u0647 #${idx}`;
-      hypothesis = "\u0634\u062F\u0648\u06CC \u0628\u0644\u0646\u062F \u0631\u062F \u0642\u06CC\u0645\u062A \u062F\u0631 \u0646\u0632\u062F\u06CC\u06A9\u06CC \u0633\u0642\u0641 \u06CC\u0627 \u06A9\u0641 \u06F4\u06F8 \u06A9\u0646\u062F\u0644\u06CC \u0647\u0645\u0631\u0627\u0647 \u0628\u0627 \u062D\u062C\u0645 \u0641\u0639\u0627\u0644\u060C \u0646\u0634\u0627\u0646\u0647 \u062C\u0630\u0628 \u0633\u0641\u0627\u0631\u0634 \u0648 \u0628\u0631\u06AF\u0634\u062A \u0627\u062D\u062A\u0645\u0627\u0644\u06CC \u0627\u0633\u062A.";
-      rationale = "\u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC \u0645\u0628\u062A\u0646\u06CC \u0628\u0631 \u0633\u0627\u062E\u062A\u0627\u0631 \u0647\u0646\u062F\u0633\u06CC \u06A9\u0646\u062F\u0644 (Price Action) \u0628\u062F\u0648\u0646 \u0648\u0627\u0628\u0633\u062A\u06AF\u06CC \u0628\u0647 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646\u200C\u0647\u0627\u06CC \u0645\u062A\u062D\u0631\u06A9.";
-      break;
-    }
-    case "regime_adaptive_hybrid": {
-      const zThr = rRange(rng, 1.4, 2.1);
-      const erCut = rRange(rng, 0.25, 0.38);
-      longEntry = {
-        type: "group",
-        combinator: "any",
-        conditions: [
-          allOf(leaf("pathEfficiency24", "gt", erCut), leaf("emaFastSlowPct", "gt", 0.12), leaf("clv", "gt", 0.2)),
-          allOf(leaf("pathEfficiency24", "lte", erCut), leaf("zScoreClose20", "lt", -zThr), leaf("lowerWickRatio", "gt", 0.35))
-        ]
+      const trendExit = makeAtrExitRule(rng, "trend", true);
+      const rangeExit = makeAtrExitRule(rng, "reversion", true);
+      longExit = trendExit;
+      shortExit = trendExit;
+      regimeAdaptive = {
+        enabled: true,
+        trendMetric: "pathEfficiency24",
+        trendThreshold: erCut,
+        trendLongExit: trendExit,
+        trendShortExit: trendExit,
+        rangeLongExit: rangeExit,
+        rangeShortExit: rangeExit
       };
-      shortEntry = {
-        type: "group",
-        combinator: "any",
-        conditions: [
-          allOf(leaf("pathEfficiency24", "gt", erCut), leaf("emaFastSlowPct", "lt", -0.12), leaf("clv", "lt", -0.2)),
-          allOf(leaf("pathEfficiency24", "lte", erCut), leaf("zScoreClose20", "gt", zThr), leaf("upperWickRatio", "gt", 0.35))
-        ]
-      };
-      longExit = baseExit(rng, "trend");
-      shortExit = baseExit(rng, "trend");
       noTradeFilter = leaf("atrPercentile", "lt", 0.1);
-      name = `\u0647\u06CC\u0628\u0631\u06CC\u062F \u062A\u0637\u0628\u06CC\u0642\u06CC \u0631\u0698\u06CC\u0645 #${idx}`;
-      hypothesis = "\u062A\u0631\u06A9\u06CC\u0628 \u062F\u0648 \u0645\u0646\u0637\u0642 \u0645\u062A\u0636\u0627\u062F \u0628\u0627 \u0633\u0648\u0626\u06CC\u0686 \u0631\u0698\u06CC\u0645: \u0627\u062F\u0627\u0645\u0647 \u0631\u0648\u0646\u062F \u062F\u0631 \u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 \u0628\u0627\u0644\u0627 \u0648 \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u062F\u0631 \u0628\u0627\u0632\u0627\u0631\u0647\u0627\u06CC \u0631\u0646\u062C.";
-      rationale = "\u0622\u0632\u0645\u0627\u06CC\u0634 \u0645\u0639\u0645\u0627\u0631\u06CC \u062F\u0648\u0645\u062F\u0644\u06CC (Regime-Switching) \u0628\u0627 \u0641\u06CC\u0644\u062A\u0631 \u06A9\u0627\u0641\u0645\u0646.";
+      name = `\u0633\u06CC\u0627\u0633\u062A \u062F\u0648\u06AF\u0627\u0646\u0647 \u0631\u0648\u0646\u062F/\u0631\u0646\u062C \u062A\u0637\u0628\u06CC\u0642\u06CC #${idx}`;
+      hypothesis = "\u0633\u06CC\u0627\u0633\u062A \u062E\u0631\u0648\u062C \u062F\u0631 \u0631\u0698\u06CC\u0645 \u0631\u0648\u0646\u062F\u062F\u0627\u0631 (\u062A\u0627\u0631\u06AF\u062A \u06A9\u0634\u06CC\u062F\u0647\u200C\u062A\u0631 + Trailing) \u0648 \u0631\u0698\u06CC\u0645 \u0631\u0646\u062C (\u062A\u0627\u0631\u06AF\u062A \u0633\u0631\u06CC\u0639\u200C\u062A\u0631 \u062F\u0631 \u062D\u0645\u0627\u06CC\u062A/\u0645\u0642\u0627\u0648\u0645\u062A HTF) \u0628\u0627\u06CC\u062F \u0645\u062A\u0641\u0627\u0648\u062A \u0628\u0627\u0634\u062F.";
+      rationale = "\u0633\u06CC\u0627\u0633\u062A \u062A\u0637\u0628\u06CC\u0642\u06CC \u0628\u0627 \u062A\u0641\u06A9\u06CC\u06A9 \u0642\u0648\u0627\u0646\u06CC\u0646 \u062E\u0631\u0648\u062C \u0628\u0631 \u0645\u0628\u0646\u0627\u06CC \u06A9\u0627\u0641\u0645\u0646 ER24.";
       break;
     }
-    case "session_momentum":
+    case "orderflow_absorption":
     default: {
-      const rocThr = rRange(rng, 0.35, 1.1);
-      const volThr = rRange(rng, 1.05, 1.55);
+      archetype = "orderflow_imbalance";
+      const zTaker = rRange(rng, 1.1, 1.9);
+      longSetup = anyOf(leaf("orderflowAbsorption", "gt", 0.6), leaf("takerImbalanceZ20", "gt", zTaker));
+      shortSetup = anyOf(leaf("orderflowAbsorption", "lt", -0.6), leaf("takerImbalanceZ20", "lt", -zTaker));
+      setupValidBars = rInt(rng, 2, 4);
       longEntry = allOf(
-        leaf("utcHour", "gte", 7),
-        leaf("utcHour", "lte", 19),
-        leaf("roc6Pct", "gt", rocThr),
-        leaf("volumeRatio20", "gt", volThr),
-        leaf("priceVsEmaAtr", "gt", 0.2)
+        leaf("takerImbalanceMa3", "gt", rRange(rng, 0.05, 0.16)),
+        leaf("clv", "gt", 0.12),
+        leaf("htfRoomToLongAtr", "gt", 1)
       );
       shortEntry = allOf(
-        leaf("utcHour", "gte", 7),
-        leaf("utcHour", "lte", 19),
-        leaf("roc6Pct", "lt", -rocThr),
-        leaf("volumeRatio20", "gt", volThr),
-        leaf("priceVsEmaAtr", "lt", -0.2)
+        leaf("takerImbalanceMa3", "lt", -rRange(rng, 0.05, 0.16)),
+        leaf("clv", "lt", -0.12),
+        leaf("htfRoomToShortAtr", "gt", 1)
       );
-      longExit = baseExit(rng, "breakout");
-      shortExit = baseExit(rng, "breakout");
-      name = `\u0645\u0648\u0645\u0646\u062A\u0648\u0645 \u0633\u0634\u0646 \u0646\u0642\u062F\u06CC\u0646\u06AF\u06CC (London/NY) #${idx}`;
-      hypothesis = "\u062D\u0631\u06A9\u0627\u062A \u0634\u062A\u0627\u0628\u200C\u062F\u0627\u0631 \u062F\u0631 \u0633\u0627\u0639\u0627\u062A \u067E\u0631\u0646\u0642\u062F\u06CC\u0646\u06AF\u06CC \u0627\u0631\u0648\u067E\u0627 \u0648 \u0622\u0645\u0631\u06CC\u06A9\u0627 (\u06F0\u06F7 \u062A\u0627 \u06F1\u06F9 UTC) \u067E\u0627\u06CC\u062F\u0627\u0631\u06CC \u0628\u06CC\u0634\u062A\u0631\u06CC \u0646\u0633\u0628\u062A \u0628\u0647 \u0633\u0634\u0646 \u06A9\u0645\u200C\u0631\u0645\u0642 \u0634\u0628\u0627\u0646\u0647 \u062F\u0627\u0631\u0646\u062F.";
-      rationale = "\u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC \u0645\u0628\u062A\u0646\u06CC \u0628\u0631 \u0631\u0641\u062A\u0627\u0631 \u0632\u0645\u0627\u0646\u06CC-\u0633\u0627\u062E\u062A\u0627\u0631\u06CC \u0628\u0627\u0632\u0627\u0631 \u06A9\u0631\u06CC\u067E\u062A\u0648 \u0641\u06CC\u0648\u0686\u0631\u0632.";
+      noTradeFilter = leaf("volumeRatio20", "lt", 0.7);
+      longExit = { ...makeAtrExitRule(rng, "trend", true), conditionalExit: leaf("takerImbalanceMa3", "cross_below", -0.05) };
+      shortExit = { ...makeAtrExitRule(rng, "trend", true), conditionalExit: leaf("takerImbalanceMa3", "cross_above", 0.05) };
+      name = `\u062C\u0630\u0628 \u0633\u0641\u0627\u0631\u0634 \u0648 \u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 Taker #${idx}`;
+      hypothesis = "\u062C\u0630\u0628 \u0633\u0641\u0627\u0631\u0634 \u0628\u0648\u0645\u06CC \u0631\u0648\u06CC \u0633\u0637\u0648\u062D \u0647\u0645\u0631\u0627\u0647 \u0628\u0627 \u0628\u0631\u062A\u0631\u06CC Taker Buy/Sell \u0648 \u0641\u0636\u0627\u06CC \u062D\u0631\u06A9\u062A HTF\u060C \u0648\u0631\u0648\u062F \u062C\u0631\u06CC\u0627\u0646 \u0646\u0642\u062F\u06CC\u0646\u06AF\u06CC \u0648\u0627\u0642\u0639\u06CC \u0631\u0627 \u0622\u0634\u06A9\u0627\u0631 \u0645\u06CC\u200C\u06A9\u0646\u062F.";
+      rationale = "\u0641\u0642\u0637 \u0631\u0648\u06CC \u062F\u0627\u062F\u0647\u200C\u0647\u0627\u06CC orderflow_native \u0645\u062C\u0627\u0632 \u0627\u0633\u062A (\u062A\u0631\u06A9\u06CC\u0628 Orderflow Absorption + HTF Room).";
       break;
     }
   }
   return {
     name,
     archetype,
+    lineageTag,
     hypothesis,
     rationale,
     spec: {
-      schemaVersion: 1,
+      schemaVersion: 2,
       name,
       archetype,
+      lineageTag,
       description: hypothesis,
       directionMode: "both",
       emaFastPeriod: emaFast,
@@ -58931,38 +60571,89 @@ function generateArchetypeCandidate(input) {
       atrPeriod,
       regimeGate,
       noTradeFilter,
+      longSetup,
+      shortSetup,
+      setupValidBars,
       longEntry,
       shortEntry,
       longExit,
       shortExit,
-      sizing: baseSizing,
+      sizing,
+      regimeAdaptive,
       feeBpsPerSide: input.feeBpsPerSide,
       slippageBpsPerSide: input.slippageBpsPerSide
     }
   };
 }
+function generateArchetypeCandidate(input) {
+  const mapToLineage = {
+    trend_continuation: "trend_pullback_stateful",
+    breakout_expansion: "compression_expansion",
+    failed_breakout_reversion: "psychology_crowd_fade",
+    mean_reversion_zscore: "psychology_crowd_fade",
+    volatility_squeeze_release: "compression_expansion",
+    momentum_exhaustion_fade: "psychology_crowd_fade",
+    orderflow_imbalance: input.allowOrderflow ? "orderflow_absorption" : "psychology_crowd_fade",
+    wick_rejection_reversal: "htf_structure_retest",
+    regime_adaptive_hybrid: "regime_adaptive_policy",
+    session_momentum: "htf_structure_retest",
+    custom_composite: "htf_structure_retest"
+  };
+  const draft = assembleCompositionalCandidate({
+    lineageTag: mapToLineage[input.archetype] ?? "htf_structure_retest",
+    seed: input.seed,
+    feeBpsPerSide: input.feeBpsPerSide,
+    slippageBpsPerSide: input.slippageBpsPerSide,
+    allowOrderflow: input.allowOrderflow,
+    seqIndex: input.seqIndex
+  });
+  return {
+    ...draft,
+    archetype: input.archetype === "orderflow_imbalance" && !input.allowOrderflow ? "momentum_exhaustion_fade" : input.archetype,
+    spec: {
+      ...draft.spec,
+      archetype: input.archetype === "orderflow_imbalance" && !input.allowOrderflow ? "momentum_exhaustion_fade" : input.archetype
+    }
+  };
+}
 function generateDiversePopulation(input) {
-  const pool = input.focusArchetypes && input.focusArchetypes.length > 0 ? input.focusArchetypes : ALL_ARCHETYPES.filter((a) => input.allowOrderflow || a !== "orderflow_imbalance");
   const avoid = new Set(input.avoidFingerprints ?? []);
   const drafts = [];
   const rng = createPrng(input.seed);
-  const shuffled = [...pool];
-  for (let i2 = shuffled.length - 1; i2 > 0; i2--) {
+  const activeLineages = ALL_LINEAGE_TAGS.filter(
+    (l) => input.allowOrderflow || l !== "orderflow_absorption"
+  );
+  const shuffledLineages = [...activeLineages];
+  for (let i2 = shuffledLineages.length - 1; i2 > 0; i2--) {
     const j = Math.floor(rng() * (i2 + 1));
-    [shuffled[i2], shuffled[j]] = [shuffled[j], shuffled[i2]];
+    [shuffledLineages[i2], shuffledLineages[j]] = [shuffledLineages[j], shuffledLineages[i2]];
   }
+  const usedArchetypes = /* @__PURE__ */ new Set();
   let attempts = 0;
-  while (drafts.length < input.count && attempts < input.count * 4) {
-    const arch = shuffled[attempts % shuffled.length];
+  while (drafts.length < input.count && attempts < input.count * 6) {
     const draftSeed = input.seed + attempts * 7919 + 131 >>> 0;
-    const draft = generateArchetypeCandidate({
-      archetype: arch,
-      seed: draftSeed,
-      feeBpsPerSide: input.feeBpsPerSide,
-      slippageBpsPerSide: input.slippageBpsPerSide,
-      allowOrderflow: input.allowOrderflow,
-      seqIndex: drafts.length + 1
-    });
+    let draft;
+    if (input.focusArchetypes && input.focusArchetypes.length > 0) {
+      const arch = input.focusArchetypes[attempts % input.focusArchetypes.length];
+      draft = generateArchetypeCandidate({
+        archetype: arch,
+        seed: draftSeed,
+        feeBpsPerSide: input.feeBpsPerSide,
+        slippageBpsPerSide: input.slippageBpsPerSide,
+        allowOrderflow: input.allowOrderflow,
+        seqIndex: drafts.length + 1
+      });
+    } else {
+      const lineage = shuffledLineages[attempts % shuffledLineages.length];
+      draft = assembleCompositionalCandidate({
+        lineageTag: lineage,
+        seed: draftSeed,
+        feeBpsPerSide: input.feeBpsPerSide,
+        slippageBpsPerSide: input.slippageBpsPerSide,
+        allowOrderflow: input.allowOrderflow,
+        seqIndex: drafts.length + 1
+      });
+    }
     const refsNative = getSpecReferencedFeatures(draft.spec).some(
       (f3) => ORDERFLOW_NATIVE_FEATURES.has(f3)
     );
@@ -58970,12 +60661,22 @@ function generateDiversePopulation(input) {
       attempts++;
       continue;
     }
+    if ((!input.focusArchetypes || input.focusArchetypes.length === 0) && usedArchetypes.size < activeLineages.length && usedArchetypes.has(draft.archetype) && attempts < input.count * 3) {
+      attempts++;
+      continue;
+    }
+    const domains = getSpecDistinctDomains(draft.spec);
+    if (domains.length < 2 && attempts < input.count * 3) {
+      attempts++;
+      continue;
+    }
     const fp = computeSpecFingerprint(draft.spec);
-    if (drafts.length < pool.length && avoid.has(fp) && attempts < pool.length * 2) {
+    if (avoid.has(fp) && attempts < input.count * 4) {
       attempts++;
       continue;
     }
     avoid.add(fp);
+    usedArchetypes.add(draft.archetype);
     drafts.push(draft);
     attempts++;
   }
@@ -59319,7 +61020,7 @@ function deletePromotedStrategy(id) {
 }
 
 // server/discoveryRunner.ts
-var import_crypto3 = __toESM(require("crypto"), 1);
+var import_crypto4 = __toESM(require("crypto"), 1);
 
 // src/core/discovery/diagnostics.ts
 function diagnoseCandidate(input) {
@@ -59348,7 +61049,9 @@ function diagnoseCandidate(input) {
   if (discovery.profitFactor >= 1.25 && discovery.netReturnPct > 0) {
     strengths.push(`\u0628\u0627\u0632\u062F\u0647 \u0645\u062B\u0628\u062A \u0648 Profit Factor \u0642\u0627\u0628\u0644\u200C\u0642\u0628\u0648\u0644 (${discovery.profitFactor}) \u062F\u0631 Discovery.`);
   }
-  if (discovery.expectancyR >= 0.1) {
+  if (discovery.expectancyR >= 0.08 && discovery.winRatePct >= 48) {
+    strengths.push(`\u062A\u0631\u06A9\u06CC\u0628 \u0633\u0627\u0644\u0645 \u0648\u06CC\u0646\u200C\u0631\u06CC\u062A (${discovery.winRatePct}%) \u0648 \u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC (+${discovery.expectancyR}R).`);
+  } else if (discovery.expectancyR >= 0.1) {
     strengths.push(`\u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC \u0645\u062B\u0628\u062A \u0642\u0648\u06CC \u0628\u0647 \u0627\u0632\u0627\u06CC \u0647\u0631 \u0648\u0627\u062D\u062F \u0631\u06CC\u0633\u06A9 (+${discovery.expectancyR}R).`);
   }
   if (discovery.blockStabilityPct >= 75) {
@@ -59379,7 +61082,7 @@ function diagnoseCandidate(input) {
       "high",
       "\u06A9\u0645\u0628\u0648\u062F \u062A\u0639\u062F\u0627\u062F \u0645\u0639\u0627\u0645\u0644\u0627\u062A",
       `\u062A\u0646\u0647\u0627 ${discovery.tradeCount} \u0645\u0639\u0627\u0645\u0644\u0647 \u062B\u0628\u062A \u0634\u062F\u0647 \u0627\u0633\u062A (\u062D\u062F\u0627\u0642\u0644 \u0645\u0637\u0644\u0648\u0628 \u06F1\u06F5+).`,
-      "\u0634\u0644\u200C\u06A9\u0631\u062F\u0646 \u0622\u0633\u062A\u0627\u0646\u0647\u200C\u0647\u0627\u06CC \u0648\u0631\u0648\u062F \u06CC\u0627 \u062D\u0630\u0641 \u0641\u06CC\u0644\u062A\u0631\u0647\u0627\u06CC \u0647\u0645\u200C\u0632\u0645\u0627\u0646 \u0627\u0636\u0627\u0641\u06CC."
+      "\u0634\u0644\u200C\u06A9\u0631\u062F\u0646 \u0622\u0633\u062A\u0627\u0646\u0647\u200C\u0647\u0627\u06CC \u0648\u0631\u0648\u062F\u060C \u0627\u0641\u0632\u0627\u06CC\u0634 \u067E\u0646\u062C\u0631\u0647 Setup \u06CC\u0627 \u062D\u0630\u0641 \u0641\u06CC\u0644\u062A\u0631\u0647\u0627\u06CC \u0647\u0645\u200C\u0632\u0645\u0627\u0646 \u0627\u0636\u0627\u0641\u06CC."
     );
   }
   if (discovery.expectancyR < 0 && discovery.tradeCount >= 10) {
@@ -59387,8 +61090,8 @@ function diagnoseCandidate(input) {
       "negative_expectancy",
       "high",
       "\u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC \u0645\u0646\u0641\u06CC \u067E\u0633 \u0627\u0632 \u0647\u0632\u06CC\u0646\u0647",
-      `\u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC \u0628\u0631\u0627\u0628\u0631 ${discovery.expectancyR}R \u0648 \u0628\u0627\u0632\u062F\u0647 \u062E\u0627\u0644\u0635 ${discovery.netReturnPct}%.`,
-      "\u0628\u0627\u0632\u0628\u06CC\u0646\u06CC \u0645\u0646\u0637\u0642 \u0648\u0631\u0648\u062F \u06CC\u0627 \u0627\u0641\u0632\u0648\u062F\u0646 \u0641\u06CC\u0644\u062A\u0631 \u0631\u0698\u06CC\u0645/\u0645\u0648\u0645\u0646\u062A\u0648\u0645 \u062C\u0647\u062A\u200C\u062F\u0627\u0631."
+      `\u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC \u0628\u0631\u0627\u0628\u0631 ${discovery.expectancyR}R\u060C \u0648\u06CC\u0646\u200C\u0631\u06CC\u062A ${discovery.winRatePct}% \u0648 \u0628\u0627\u0632\u062F\u0647 \u062E\u0627\u0644\u0635 ${discovery.netReturnPct}%.`,
+      "\u0627\u0641\u0632\u0648\u062F\u0646 \u0641\u06CC\u0644\u062A\u0631 \u0631\u0648\u0627\u0646\u200C\u0634\u0646\u0627\u0633\u06CC \u0636\u062F\u062A\u0639\u0642\u06CC\u0628 (FOMO)\u060C \u0628\u0631\u0631\u0633\u06CC \u0641\u0636\u0627\u06CC \u0628\u0627\u0632 HTF \u06CC\u0627 \u062A\u063A\u06CC\u06CC\u0631 \u0631\u0648\u0634 TP/SL."
     );
   }
   if (discovery.feeDragPctOfGross > 35 || cost2x && discovery.netReturnPct > 0 && cost2x.netReturnPct < -1.5) {
@@ -59406,7 +61109,7 @@ function diagnoseCandidate(input) {
       "high",
       "\u0627\u0641\u062A \u0633\u0631\u0645\u0627\u06CC\u0647 \u0628\u0627\u0644\u0627",
       `\u062D\u062F\u0627\u06A9\u062B\u0631 Drawdown \u0628\u0647 ${discovery.maxDrawdownPct}% \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A.`,
-      "\u062A\u0628\u062F\u06CC\u0644 \u0633\u0627\u06CC\u0632\u06CC\u0646\u06AF \u0628\u0647 ATR-Risk \u062B\u0627\u0628\u062A \u06CC\u0627 \u0627\u0641\u0632\u0648\u062F\u0646 Trailing Stop / \u0641\u06CC\u0644\u062A\u0631 \u0639\u062F\u0645 \u0645\u0639\u0627\u0645\u0644\u0647."
+      "\u062A\u0628\u062F\u06CC\u0644 \u0633\u0627\u06CC\u0632\u06CC\u0646\u06AF \u0628\u0647 ATR-Risk \u062B\u0627\u0628\u062A \u0648 \u0627\u0641\u0632\u0648\u062F\u0646 Breakeven / Trailing Stop."
     );
   }
   if (discovery.longStats.tradeCount >= 6 && discovery.shortStats.tradeCount >= 6) {
@@ -59416,7 +61119,7 @@ function diagnoseCandidate(input) {
         "medium",
         "\u0639\u0645\u0644\u06A9\u0631\u062F \u0636\u0639\u06CC\u0641 \u0633\u0645\u062A \u062E\u0631\u06CC\u062F (Long)",
         `Long: ${discovery.longStats.netProfitPct}% (PF=${discovery.longStats.profitFactor}) \u062F\u0631 \u0628\u0631\u0627\u0628\u0631 Short: ${discovery.shortStats.netProfitPct}%`,
-        "\u0645\u062D\u062F\u0648\u062F \u06A9\u0631\u062F\u0646 \u0628\u0647 Short-Only \u06CC\u0627 \u0633\u062E\u062A\u200C\u06AF\u06CC\u0631\u0627\u0646\u0647\u200C\u062A\u0631 \u06A9\u0631\u062F\u0646 \u0634\u0631\u0637 \u0648\u0631\u0648\u062F Long."
+        "\u0645\u062D\u062F\u0648\u062F \u06A9\u0631\u062F\u0646 \u0628\u0647 Short-Only \u06CC\u0627 \u0628\u0627\u0632\u0637\u0631\u0627\u062D\u06CC TP/SL \u0633\u0645\u062A Long."
       );
     } else if (discovery.shortStats.netProfitPct < -2 && discovery.longStats.netProfitPct > 1) {
       addWeak(
@@ -59424,7 +61127,7 @@ function diagnoseCandidate(input) {
         "medium",
         "\u0639\u0645\u0644\u06A9\u0631\u062F \u0636\u0639\u06CC\u0641 \u0633\u0645\u062A \u0641\u0631\u0648\u0634 (Short)",
         `Short: ${discovery.shortStats.netProfitPct}% (PF=${discovery.shortStats.profitFactor}) \u062F\u0631 \u0628\u0631\u0627\u0628\u0631 Long: ${discovery.longStats.netProfitPct}%`,
-        "\u0645\u062D\u062F\u0648\u062F \u06A9\u0631\u062F\u0646 \u0628\u0647 Long-Only \u06CC\u0627 \u0633\u062E\u062A\u200C\u06AF\u06CC\u0631\u0627\u0646\u0647\u200C\u062A\u0631 \u06A9\u0631\u062F\u0646 \u0634\u0631\u0637 \u0648\u0631\u0648\u062F Short."
+        "\u0645\u062D\u062F\u0648\u062F \u06A9\u0631\u062F\u0646 \u0628\u0647 Long-Only \u06CC\u0627 \u0628\u0627\u0632\u0637\u0631\u0627\u062D\u06CC TP/SL \u0633\u0645\u062A Short."
       );
     }
   }
@@ -59466,7 +61169,7 @@ function diagnoseCandidate(input) {
       "medium",
       "\u062E\u0631\u0648\u062C \u0633\u0631\u06CC\u0639 \u0628\u0627 \u062D\u062F \u0636\u0631\u0631 (Whipsaw)",
       `${Math.round(slCount / discovery.tradesSample.length * 100)}% \u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0628\u0627 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u0646\u06AF\u0647\u062F\u0627\u0631\u06CC ${discovery.avgHoldingBars} \u06A9\u0646\u062F\u0644 SL \u0634\u062F\u0647\u200C\u0627\u0646\u062F.`,
-      "\u0627\u0641\u0632\u0627\u06CC\u0634 \u0636\u0631\u06CC\u0628 SL \u0628\u0631 \u062D\u0633\u0628 ATR \u06CC\u0627 \u0627\u0641\u0632\u0648\u062F\u0646 \u062A\u0623\u06CC\u06CC\u062F\u06CC\u0647 \u0648\u0631\u0648\u062F."
+      "\u0627\u0641\u0632\u0627\u06CC\u0634 \u0636\u0631\u06CC\u0628 SL\u060C \u0641\u0639\u0627\u0644\u200C\u0633\u0627\u0632\u06CC Breakeven \u0648 \u0686\u06A9 \u0641\u0636\u0627\u06CC \u062D\u0631\u06A9\u062A HTF."
     );
   }
   if (discovery.tradesSample.length >= 10 && timeStopCount / discovery.tradesSample.length > 0.55) {
@@ -59475,7 +61178,7 @@ function diagnoseCandidate(input) {
       "low",
       "\u062A\u0639\u062F\u0627\u062F \u0628\u0627\u0644\u0627\u06CC \u062E\u0631\u0648\u062C \u0632\u0645\u0627\u0646\u06CC (Time Stop)",
       `${Math.round(timeStopCount / discovery.tradesSample.length * 100)}% \u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0628\u0627 Time Stop \u0628\u0633\u062A\u0647 \u0634\u062F\u0647\u200C\u0627\u0646\u062F.`,
-      "\u06A9\u0627\u0647\u0634 \u0636\u0631\u06CC\u0628 TP\u060C \u0641\u0639\u0627\u0644\u200C\u0633\u0627\u0632\u06CC Trailing Stop \u06CC\u0627 \u0627\u0641\u0632\u0627\u06CC\u0634 maxHoldBars."
+      "\u0641\u0639\u0627\u0644\u200C\u0633\u0627\u0632\u06CC Partial TP\u060C \u06A9\u0627\u0647\u0634 \u0636\u0631\u06CC\u0628 TP \u06CC\u0627 \u0627\u0641\u0632\u0627\u06CC\u0634 maxHoldBars."
     );
   }
   if (discovery.blockStabilityPct < 50 && discovery.tradeCount >= 15) {
@@ -59484,7 +61187,7 @@ function diagnoseCandidate(input) {
       "medium",
       "\u0646\u0627\u067E\u0627\u06CC\u062F\u0627\u0631\u06CC \u062F\u0631 \u0637\u0648\u0644 \u0632\u0645\u0627\u0646",
       `\u062A\u0646\u0647\u0627 ${discovery.blockStabilityPct}% \u0628\u0644\u0648\u06A9\u200C\u0647\u0627\u06CC \u0632\u0645\u0627\u0646\u06CC \u0645\u062B\u0628\u062A \u0628\u0648\u062F\u0647\u200C\u0627\u0646\u062F.`,
-      "\u0627\u0641\u0632\u0648\u062F\u0646 \u06AF\u06CC\u062A \u0631\u0698\u06CC\u0645 \u0631\u0648\u0646\u062F/\u0631\u0646\u062C \u06CC\u0627 \u062E\u0631\u0648\u062C \u0634\u0631\u0637\u06CC \u062A\u0637\u0628\u06CC\u0642\u06CC."
+      "\u0641\u0639\u0627\u0644\u200C\u0633\u0627\u0632\u06CC \u0633\u06CC\u0627\u0633\u062A \u062A\u0637\u0628\u06CC\u0642\u06CC \u0631\u0648\u0646\u062F/\u0631\u0646\u062C \u06CC\u0627 \u0641\u06CC\u0644\u062A\u0631 \u0631\u0648\u0627\u0646\u200C\u0634\u0646\u0627\u0633\u06CC \u062C\u0645\u0639\u06CC\u062A."
     );
   }
   if (discovery.paramSensitivity?.fragile) {
@@ -59493,7 +61196,7 @@ function diagnoseCandidate(input) {
       "high",
       "\u0634\u06A9\u0646\u0646\u062F\u06AF\u06CC \u067E\u0627\u0631\u0627\u0645\u062A\u0631\u06CC (\u0627\u062D\u062A\u0645\u0627\u0644 Overfit)",
       `\u062A\u0646\u0647\u0627 ${discovery.paramSensitivity.robustnessPct}% \u0627\u0632 \u0647\u0645\u0633\u0627\u06CC\u06AF\u06CC\u200C\u0647\u0627\u06CC \u067E\u0627\u0631\u0627\u0645\u062A\u0631\u06CC \u0633\u0648\u062F\u0622\u0648\u0631 \u0628\u0627\u0642\u06CC \u0645\u0627\u0646\u062F\u0647\u200C\u0627\u0646\u062F.`,
-      "\u0633\u0627\u062F\u0647\u200C\u0633\u0627\u0632\u06CC \u0634\u0631\u0648\u0637 \u0648\u0631\u0648\u062F \u0648 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0627\u0632 \u0622\u0633\u062A\u0627\u0646\u0647\u200C\u0647\u0627\u06CC \u0645\u0646\u0637\u0642\u06CC\u200C\u062A\u0631."
+      "\u0633\u0627\u062F\u0647\u200C\u0633\u0627\u0632\u06CC \u0634\u0631\u0648\u0637 \u0648\u0631\u0648\u062F \u0648 \u0628\u0631\u0631\u0633\u06CC \u062B\u0628\u0627\u062A \u067E\u0644\u0627\u062A\u0648 \u062F\u0631 TP/SL."
     );
   }
   if (validation && !validation.blockedReason && validation.tradeCount >= 8 && discovery.netReturnPct > 1 && validation.netReturnPct < -1) {
@@ -59512,7 +61215,7 @@ function diagnoseCandidate(input) {
       "medium",
       "\u0639\u062F\u0645 \u062A\u0639\u0645\u06CC\u0645 \u0628\u0647 \u0646\u0645\u0627\u062F\u0647\u0627\u06CC \u062F\u06CC\u06AF\u0631",
       `\u062F\u0631 \u062A\u0645\u0627\u0645\u06CC ${crossEval.length} \u0646\u0645\u0627\u062F \u06A9\u0645\u06A9\u06CC \u0628\u0627\u0632\u062F\u0647 \u0645\u0646\u0641\u06CC \u062B\u0628\u062A \u0634\u062F.`,
-      "\u0622\u0632\u0645\u0627\u06CC\u0634 \u0645\u0646\u0637\u0642 \u0639\u0645\u0648\u0645\u06CC\u200C\u062A\u0631 \u06CC\u0627 \u0641\u06CC\u0644\u062A\u0631 \u0646\u0648\u0633\u0627\u0646 \u0645\u0642\u06CC\u0627\u0633\u200C\u0646\u0627\u067E\u0630\u06CC\u0631 (ATR%)."
+      "\u0622\u0632\u0645\u0627\u06CC\u0634 \u0645\u0646\u0637\u0642 \u0639\u0645\u0648\u0645\u06CC\u200C\u062A\u0631 \u06CC\u0627 \u0633\u0637\u0648\u062D \u0633\u0627\u062E\u062A\u0627\u0631\u06CC HTF."
     );
   }
   const highCount = weaknesses.filter((w) => w.severity === "high").length;
@@ -59529,6 +61232,26 @@ function diagnoseCandidate(input) {
 }
 
 // src/core/discovery/evolver.ts
+function selectNextLineageUcb(input) {
+  const pool = ALL_LINEAGE_TAGS.filter((l) => input.allowOrderflow || l !== "orderflow_absorption");
+  const totalN = Math.max(1, input.totalTrials);
+  const scored = pool.map((lineageTag) => {
+    const st = input.stats.get(lineageTag);
+    const attempts = st?.attempts ?? 0;
+    const validatedCount = st?.validatedCount ?? 0;
+    const bestScore = st?.bestScore ?? 0;
+    const avgScore = attempts > 0 && st ? st.totalScore / attempts : 0;
+    const ucbScore = attempts === 0 ? 100 : Number((avgScore / 40 + validatedCount * 0.65 + Math.sqrt(2 * Math.log(totalN + 1) / attempts)).toFixed(3));
+    return {
+      lineageTag,
+      ucbScore,
+      attempts,
+      validatedCount,
+      bestScore
+    };
+  });
+  return scored.sort((a, b) => b.ucbScore - a.ucbScore);
+}
 function cloneSpec(spec) {
   return JSON.parse(JSON.stringify(spec));
 }
@@ -59540,10 +61263,19 @@ function appendFilterCondition(node, extra) {
   }
   return { type: "group", combinator: "all", conditions: [node, extra] };
 }
+var BINARY_OR_ENUM = /* @__PURE__ */ new Set([
+  "sweepHighRejection",
+  "sweepLowRejection",
+  "utcHour",
+  "htfAtSupport",
+  "htfAtResistance",
+  "htfBreakoutRetestBull",
+  "htfBreakoutRetestBear"
+]);
 function loosenThresholds(node, factor) {
   if (!node) return null;
   if (node.type === "leaf") {
-    if (node.feature === "sweepHighRejection" || node.feature === "sweepLowRejection" || node.feature === "utcHour") {
+    if (BINARY_OR_ENUM.has(node.feature)) {
       return { ...node };
     }
     const nextVal = node.feature === "rsi14" ? node.op === "lt" || node.op === "lte" ? Math.min(48, node.value + 4 * factor) : Math.max(52, node.value - 4 * factor) : node.value * (1 - 0.16 * factor);
@@ -59552,12 +61284,29 @@ function loosenThresholds(node, factor) {
   return { ...node, conditions: node.conditions.map((c) => loosenThresholds(c, factor)) };
 }
 function pruneLastFilter(node) {
-  if (!node || node.type !== "group" || node.conditions.length <= 2) return node;
+  if (!node || node.type !== "group" || node.conditions.length <= 2) return node ?? null;
   return { ...node, conditions: node.conditions.slice(0, -1) };
+}
+function scaleTpSl(spec, tpFactor, slFactor) {
+  for (const exit of [spec.longExit, spec.shortExit]) {
+    const tpM = inferTpMode(exit);
+    const slM = inferSlMode(exit);
+    if (tpM === "atr" && exit.tpAtrMult !== null) {
+      exit.tpAtrMult = Number(Math.max(0.7, Math.min(8, exit.tpAtrMult * tpFactor)).toFixed(2));
+    } else if (tpM === "pct" && exit.tpPct !== null) {
+      exit.tpPct = Number(Math.max(0.2, Math.min(20, exit.tpPct * tpFactor)).toFixed(2));
+    }
+    if (slM === "atr" && exit.slAtrMult !== null) {
+      exit.slAtrMult = Number(Math.max(0.6, Math.min(6, exit.slAtrMult * slFactor)).toFixed(2));
+    } else if (slM === "pct" && exit.slPct !== null) {
+      exit.slPct = Number(Math.max(0.2, Math.min(15, exit.slPct * slFactor)).toFixed(2));
+    }
+  }
 }
 function mutateCandidateSpec(input) {
   const rng = createPrng(input.seed);
   const spec = cloneSpec(input.parentSpec);
+  spec.schemaVersion = 2;
   const changes = [];
   let rationale = "";
   const topWeakness = input.diagnosis.weaknesses[0]?.code;
@@ -59583,71 +61332,82 @@ function mutateCandidateSpec(input) {
     }
     case "high_vol_drag": {
       spec.noTradeFilter = { type: "leaf", feature: "atrPercentile", op: "gt", value: 0.85 };
-      if (spec.longExit.slAtrMult !== null) {
-        const nextSl = Number(Math.min(4, spec.longExit.slAtrMult * 1.2).toFixed(2));
-        spec.longExit.slAtrMult = nextSl;
-        spec.shortExit.slAtrMult = nextSl;
-        changes.push(`slAtrMult \u2192 ${nextSl}`);
-      }
-      changes.push("noTradeFilter: atrPercentile > 0.85");
-      rationale = "\u0627\u0636\u0627\u0641\u0647\u200C\u06A9\u0631\u062F\u0646 \u0641\u06CC\u0644\u062A\u0631 \u0639\u062F\u0645 \u0645\u0639\u0627\u0645\u0644\u0647 \u062F\u0631 \u0646\u0648\u0633\u0627\u0646\u200C\u0647\u0627\u06CC \u0627\u0641\u0631\u0627\u0637\u06CC \u0648 \u0627\u0641\u0632\u0627\u06CC\u0634 \u062D\u0627\u0634\u06CC\u0647 SL.";
+      scaleTpSl(spec, 1, 1.2);
+      changes.push("noTradeFilter: atrPercentile > 0.85", "\u0627\u0641\u0632\u0627\u06CC\u0634 \u06F2\u06F0\u066A \u062D\u0627\u0634\u06CC\u0647 SL");
+      rationale = "\u0627\u0636\u0627\u0641\u0647\u200C\u06A9\u0631\u062F\u0646 \u0641\u06CC\u0644\u062A\u0631 \u0639\u062F\u0645 \u0645\u0639\u0627\u0645\u0644\u0647 \u062F\u0631 \u0646\u0648\u0633\u0627\u0646\u200C\u0647\u0627\u06CC \u0627\u0641\u0631\u0627\u0637\u06CC \u0648 \u06AF\u0634\u0627\u062F\u062A\u0631 \u06A9\u0631\u062F\u0646 SL.";
       break;
     }
     case "fee_wipeout": {
-      const nextTp = Number(Math.min(6, (spec.longExit.tpAtrMult ?? 2.2) * 1.35).toFixed(2));
-      const nextSl = Number(Math.min(4, (spec.longExit.slAtrMult ?? 1.4) * 1.25).toFixed(2));
-      spec.longExit.tpAtrMult = nextTp;
-      spec.longExit.slAtrMult = nextSl;
-      spec.shortExit.tpAtrMult = nextTp;
-      spec.shortExit.slAtrMult = nextSl;
+      scaleTpSl(spec, 1.35, 1.25);
       spec.sizing.cooldownBars = Math.min(20, spec.sizing.cooldownBars + 4);
-      changes.push(`TP=${nextTp}\xD7ATR`, `SL=${nextSl}\xD7ATR`, `cooldown=${spec.sizing.cooldownBars}`);
-      rationale = "\u0627\u0641\u0632\u0627\u06CC\u0634 \u0647\u062F\u0641 \u0633\u0648\u062F/\u0636\u0631\u0631 \u0648 \u06A9\u0648\u0644\u200C\u062F\u0627\u0648\u0646 \u0628\u0631\u0627\u06CC \u06A9\u0627\u0647\u0634 \u0627\u062B\u0631 \u06A9\u0627\u0631\u0645\u0632\u062F \u0648 \u0627\u0633\u0644\u06CC\u067E\u06CC\u062C \u062F\u0631 \u0647\u0631 \u0645\u0639\u0627\u0645\u0644\u0647.";
+      changes.push("\u0627\u0641\u0632\u0627\u06CC\u0634 TP/SL \u0648 \u06A9\u0648\u0644\u200C\u062F\u0627\u0648\u0646 \u0628\u0631\u0627\u06CC \u06A9\u0627\u0647\u0634 \u0627\u062B\u0631 \u06A9\u0627\u0631\u0645\u0632\u062F");
+      rationale = "\u0627\u0641\u0632\u0627\u06CC\u0634 \u0647\u062F\u0641 \u0633\u0648\u062F/\u0636\u0631\u0631 \u0648 \u06A9\u0648\u0644\u200C\u062F\u0627\u0648\u0646 \u0628\u0631\u0627\u06CC \u06A9\u0627\u0647\u0634 \u0633\u0647\u0645 \u0647\u0632\u06CC\u0646\u0647 \u0648 \u0627\u0633\u0644\u06CC\u067E\u06CC\u062C \u062F\u0631 \u0647\u0631 \u0645\u0639\u0627\u0645\u0644\u0647.";
       break;
     }
     case "tight_sl_whipsaw": {
-      const nextSl = Number(Math.min(4.5, (spec.longExit.slAtrMult ?? 1.3) * 1.4).toFixed(2));
-      spec.longExit.slAtrMult = nextSl;
-      spec.shortExit.slAtrMult = nextSl;
-      if (spec.longEntry) spec.longEntry = appendFilterCondition(spec.longEntry, { type: "leaf", feature: "volumeRatio20", op: "gt", value: 1.05 });
-      if (spec.shortEntry) spec.shortEntry = appendFilterCondition(spec.shortEntry, { type: "leaf", feature: "volumeRatio20", op: "gt", value: 1.05 });
-      changes.push(`SL=${nextSl}\xD7ATR`, "\u0627\u0641\u0632\u0648\u062F\u0646 \u062A\u0623\u06CC\u06CC\u062F \u062D\u062C\u0645 (volumeRatio20 > 1.05)");
-      rationale = "\u06AF\u0634\u0627\u062F\u062A\u0631 \u06A9\u0631\u062F\u0646 \u062D\u062F \u0636\u0631\u0631 \u0648 \u0627\u0641\u0632\u0648\u062F\u0646 \u0641\u06CC\u0644\u062A\u0631 \u062D\u062C\u0645 \u062C\u0647\u062A \u062C\u0644\u0648\u06AF\u06CC\u0631\u06CC \u0627\u0632 \u062E\u0631\u0648\u062C \u0633\u0631\u06CC\u0639 \u0628\u0627 \u0646\u0648\u06CC\u0632.";
+      scaleTpSl(spec, 1, 1.35);
+      if (spec.longEntry) {
+        spec.longEntry = appendFilterCondition(spec.longEntry, {
+          type: "leaf",
+          feature: "htfRoomToLongAtr",
+          op: "gt",
+          value: 1.15
+        });
+      }
+      if (spec.shortEntry) {
+        spec.shortEntry = appendFilterCondition(spec.shortEntry, {
+          type: "leaf",
+          feature: "htfRoomToShortAtr",
+          op: "gt",
+          value: 1.15
+        });
+      }
+      spec.longExit.breakevenTriggerAtrMult = spec.longExit.breakevenTriggerAtrMult ?? 1;
+      spec.shortExit.breakevenTriggerAtrMult = spec.shortExit.breakevenTriggerAtrMult ?? 1;
+      changes.push("SL \xD71.35", "\u0641\u06CC\u0644\u062A\u0631 \u0641\u0636\u0627\u06CC HTF (>1.15 ATR)", "\u0641\u0639\u0627\u0644\u200C\u0633\u0627\u0632\u06CC Breakeven");
+      rationale = "\u06AF\u0634\u0627\u062F\u062A\u0631 \u06A9\u0631\u062F\u0646 SL\u060C \u0686\u06A9 \u06A9\u0631\u062F\u0646 \u0641\u0636\u0627\u06CC \u0628\u0627\u0632 HTF \u0648 \u0627\u0646\u062A\u0642\u0627\u0644 \u062D\u062F \u0636\u0631\u0631 \u0628\u0647 \u0633\u0631 \u0628\u0647 \u0633\u0631 \u0628\u0631\u0627\u06CC \u062C\u0644\u0648\u06AF\u06CC\u0631\u06CC \u0627\u0632 Whipsaw.";
       break;
     }
     case "high_drawdown": {
       spec.sizing.mode = "atr_risk_pct";
-      spec.sizing.riskPerTradePct = Number(Math.max(0.4, spec.sizing.riskPerTradePct * 0.7).toFixed(2));
-      const trail = Number((1.8 + rng() * 0.7).toFixed(2));
+      spec.sizing.riskPerTradePct = Number(Math.max(0.4, spec.sizing.riskPerTradePct * 0.72).toFixed(2));
+      const trail = Number((1.7 + rng() * 0.7).toFixed(2));
       spec.longExit.trailingAtrMult = trail;
       spec.shortExit.trailingAtrMult = trail;
-      spec.longExit.trailingActivateAtrMult = 1;
-      spec.shortExit.trailingActivateAtrMult = 1;
-      changes.push(`atr_risk_pct=${spec.sizing.riskPerTradePct}%`, `trailing=${trail}\xD7ATR`);
-      rationale = "\u062A\u063A\u06CC\u06CC\u0631 \u0633\u0627\u06CC\u0632\u06CC\u0646\u06AF \u0628\u0647 \u0631\u06CC\u0633\u06A9 \u062B\u0627\u0628\u062A \u0645\u0628\u062A\u0646\u06CC \u0628\u0631 ATR \u0648 \u0627\u0641\u0632\u0648\u062F\u0646 Trailing Stop \u0628\u0631\u0627\u06CC \u0645\u0647\u0627\u0631 Drawdown.";
+      spec.longExit.trailingActivateAtrMult = 0.9;
+      spec.shortExit.trailingActivateAtrMult = 0.9;
+      spec.longExit.breakevenTriggerAtrMult = 0.9;
+      spec.shortExit.breakevenTriggerAtrMult = 0.9;
+      changes.push(`atr_risk_pct=${spec.sizing.riskPerTradePct}%`, `BE+Trailing=${trail}\xD7ATR`);
+      rationale = "\u062A\u0628\u062F\u06CC\u0644 \u0633\u0627\u06CC\u0632\u06CC\u0646\u06AF \u0628\u0647 \u0631\u06CC\u0633\u06A9 \u062B\u0627\u0628\u062A ATR \u0648 \u0627\u0641\u0632\u0648\u062F\u0646 BE/Trailing \u0628\u0631\u0627\u06CC \u0645\u0647\u0627\u0631 Drawdown.";
       break;
     }
     case "insufficient_trades": {
+      spec.longSetup = loosenThresholds(spec.longSetup, 1);
+      spec.shortSetup = loosenThresholds(spec.shortSetup, 1);
       spec.longEntry = loosenThresholds(spec.longEntry, 1);
       spec.shortEntry = loosenThresholds(spec.shortEntry, 1);
+      if (spec.setupValidBars) spec.setupValidBars = Math.min(10, spec.setupValidBars + 2);
       if (spec.regimeGate !== "any") {
         changes.push(`regimeGate: ${spec.regimeGate} \u2192 any`);
         spec.regimeGate = "any";
       }
       spec.noTradeFilter = null;
-      changes.push("\u062A\u0633\u0647\u06CC\u0644 \u0622\u0633\u062A\u0627\u0646\u0647\u200C\u0647\u0627\u06CC \u0648\u0631\u0648\u062F \u0648 \u062D\u0630\u0641 \u0641\u06CC\u0644\u062A\u0631\u0647\u0627\u06CC \u0645\u062D\u062F\u0648\u062F\u06A9\u0646\u0646\u062F\u0647");
+      changes.push("\u062A\u0633\u0647\u06CC\u0644 \u0622\u0633\u062A\u0627\u0646\u0647\u200C\u0647\u0627\u06CC \u0648\u0631\u0648\u062F \u0648 \u0627\u0641\u0632\u0627\u06CC\u0634 \u067E\u0646\u062C\u0631\u0647 Setup");
       rationale = "\u0627\u0641\u0632\u0627\u06CC\u0634 \u062A\u0639\u062F\u0627\u062F \u0646\u0645\u0648\u0646\u0647\u200C\u0647\u0627\u06CC \u0622\u0645\u0627\u0631\u06CC \u0645\u0639\u0627\u0645\u0644\u0627\u062A \u062C\u0647\u062A \u062F\u0633\u062A\u06CC\u0627\u0628\u06CC \u0628\u0647 \u0627\u0631\u0632\u06CC\u0627\u0628\u06CC \u0645\u0639\u062A\u0628\u0631\u062A\u0631.";
       break;
     }
     case "exit_drag_time_stop": {
-      const nextHold = Math.min(120, Math.round((spec.longExit.maxHoldBars ?? 24) * 1.6));
-      const nextTp = Number(Math.max(1.2, (spec.longExit.tpAtrMult ?? 2.8) * 0.85).toFixed(2));
+      const nextHold = Math.min(140, Math.round((spec.longExit.maxHoldBars ?? 24) * 1.6));
       spec.longExit.maxHoldBars = nextHold;
       spec.shortExit.maxHoldBars = nextHold;
-      spec.longExit.tpAtrMult = nextTp;
-      spec.shortExit.tpAtrMult = nextTp;
-      changes.push(`maxHoldBars=${nextHold}`, `TP=${nextTp}\xD7ATR`);
-      rationale = "\u062A\u0639\u062F\u06CC\u0644 \u0632\u0645\u0627\u0646 \u0646\u06AF\u0647\u062F\u0627\u0631\u06CC \u0648 \u0647\u062F\u0641 \u0633\u0648\u062F \u062C\u0647\u062A \u06A9\u0627\u0647\u0634 \u0628\u0633\u062A\u0647 \u0634\u062F\u0646 \u0632\u0648\u062F\u0647\u0646\u06AF\u0627\u0645 \u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0628\u0627 Time Stop.";
+      scaleTpSl(spec, 0.88, 1);
+      spec.longExit.partialTpAtrMult = 1;
+      spec.longExit.partialTpClosePct = 50;
+      spec.shortExit.partialTpAtrMult = 1;
+      spec.shortExit.partialTpClosePct = 50;
+      changes.push(`maxHoldBars=${nextHold}`, "\u0641\u0639\u0627\u0644\u200C\u0633\u0627\u0632\u06CC Partial TP 50% @ 1.0\xD7ATR");
+      rationale = "\u0627\u0641\u0632\u0627\u06CC\u0634 \u0645\u0647\u0644\u062A \u0646\u06AF\u0647\u062F\u0627\u0631\u06CC \u0648 \u0628\u0631\u062F\u0627\u0634\u062A \u06F5\u06F0\u066A \u0633\u0648\u062F \u0645\u06CC\u0627\u0646\u06CC \u062C\u0647\u062A \u06A9\u0627\u0647\u0634 \u062E\u0631\u0648\u062C\u200C\u0647\u0627\u06CC \u0632\u0645\u0627\u0646\u06CC \u0628\u06CC\u200C\u0646\u062A\u06CC\u062C\u0647.";
       break;
     }
     case "parameter_fragility":
@@ -59659,37 +61419,96 @@ function mutateCandidateSpec(input) {
       rationale = "\u06A9\u0627\u0647\u0634 \u067E\u06CC\u0686\u06CC\u062F\u06AF\u06CC \u0634\u0631\u0648\u0637 \u0648\u0631\u0648\u062F \u062C\u0647\u062A \u06A9\u0627\u0647\u0634 \u0628\u06CC\u0634\u200C\u0628\u0631\u0627\u0632\u0634 \u0648 \u0627\u0641\u0632\u0627\u06CC\u0634 \u062A\u0639\u0645\u06CC\u0645\u200C\u067E\u0630\u06CC\u0631\u06CC \u062E\u0627\u0631\u062C \u0627\u0632 \u0646\u0645\u0648\u0646\u0647.";
       break;
     }
+    case "negative_expectancy":
     case "block_instability":
     default: {
-      const choice = Math.floor(rng() * 4);
+      const choice = Math.floor(rng() * 5);
       if (choice === 0) {
-        spec.regimeGate = spec.regimeGate === "trending" ? "ranging" : "trending";
-        changes.push(`regimeGate \u2192 ${spec.regimeGate}`);
-        rationale = "\u0622\u0632\u0645\u0627\u06CC\u0634 \u062A\u0637\u0628\u06CC\u0642 \u0628\u0627 \u0631\u0698\u06CC\u0645 \u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 (ER24) \u0628\u0631\u0627\u06CC \u0627\u0641\u0632\u0627\u06CC\u0634 \u067E\u0627\u06CC\u062F\u0627\u0631\u06CC \u062F\u0631 \u0628\u0644\u0648\u06A9\u200C\u0647\u0627\u06CC \u0632\u0645\u0627\u0646\u06CC.";
-      } else if (choice === 1 && input.allowOrderflow) {
-        if (spec.longEntry) spec.longEntry = appendFilterCondition(spec.longEntry, { type: "leaf", feature: "takerImbalanceMa3", op: "gt", value: 0.03 });
-        if (spec.shortEntry) spec.shortEntry = appendFilterCondition(spec.shortEntry, { type: "leaf", feature: "takerImbalanceMa3", op: "lt", value: -0.03 });
+        if (spec.longEntry) {
+          spec.longEntry = appendFilterCondition(spec.longEntry, {
+            type: "leaf",
+            feature: "greedChaseZ",
+            op: "lt",
+            value: 1.8
+          });
+        }
+        if (spec.shortEntry) {
+          spec.shortEntry = appendFilterCondition(spec.shortEntry, {
+            type: "leaf",
+            feature: "greedChaseZ",
+            op: "gt",
+            value: -1.8
+          });
+        }
+        changes.push("\u0627\u0641\u0632\u0648\u062F\u0646 \u0641\u06CC\u0644\u062A\u0631 \u0631\u0648\u0627\u0646\u200C\u0634\u0646\u0627\u0633\u06CC \u0636\u062F\u062A\u0639\u0642\u06CC\u0628 FOMO (greedChaseZ)");
+        rationale = "\u062C\u0644\u0648\u06AF\u06CC\u0631\u06CC \u0627\u0632 \u0648\u0631\u0648\u062F \u062F\u06CC\u0631\u0647\u0646\u06AF\u0627\u0645 \u062F\u0631 \u0627\u0648\u062C \u0647\u06CC\u062C\u0627\u0646 \u062C\u0645\u0639\u06CC\u062A.";
+      } else if (choice === 1) {
+        spec.regimeAdaptive = {
+          enabled: true,
+          trendMetric: "pathEfficiency24",
+          trendThreshold: 0.3,
+          trendLongExit: { ...cloneSpec(spec).longExit, tpAtrMult: 3.2, trailingAtrMult: 2, trailingActivateAtrMult: 1 },
+          trendShortExit: { ...cloneSpec(spec).shortExit, tpAtrMult: 3.2, trailingAtrMult: 2, trailingActivateAtrMult: 1 },
+          rangeLongExit: { ...cloneSpec(spec).longExit, tpAtrMult: 1.6, trailingAtrMult: null, breakevenTriggerAtrMult: 0.8 },
+          rangeShortExit: { ...cloneSpec(spec).shortExit, tpAtrMult: 1.6, trailingAtrMult: null, breakevenTriggerAtrMult: 0.8 }
+        };
+        changes.push("\u0641\u0639\u0627\u0644\u200C\u0633\u0627\u0632\u06CC \u0633\u06CC\u0627\u0633\u062A \u062E\u0631\u0648\u062C \u062A\u0637\u0628\u06CC\u0642\u06CC \u0631\u0648\u0646\u062F/\u0631\u0646\u062C (Regime-Adaptive)");
+        rationale = "\u062A\u0641\u06A9\u06CC\u06A9 \u062A\u0627\u0631\u06AF\u062A \u0648 \u0645\u062F\u06CC\u0631\u06CC\u062A \u062E\u0631\u0648\u062C \u0628\u06CC\u0646 \u0631\u0698\u06CC\u0645 \u0631\u0648\u0646\u062F\u062F\u0627\u0631 \u0648 \u0631\u0698\u06CC\u0645 \u0631\u0646\u062C.";
+      } else if (choice === 2 && input.allowOrderflow) {
+        if (spec.longEntry) {
+          spec.longEntry = appendFilterCondition(spec.longEntry, {
+            type: "leaf",
+            feature: "takerImbalanceMa3",
+            op: "gt",
+            value: 0.03
+          });
+        }
+        if (spec.shortEntry) {
+          spec.shortEntry = appendFilterCondition(spec.shortEntry, {
+            type: "leaf",
+            feature: "takerImbalanceMa3",
+            op: "lt",
+            value: -0.03
+          });
+        }
         changes.push("\u0627\u0641\u0632\u0648\u062F\u0646 \u062A\u0623\u06CC\u06CC\u062F\u06CC\u0647 \u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634 \u0628\u0648\u0645\u06CC (takerImbalanceMa3)");
         rationale = "\u062A\u0623\u06CC\u06CC\u062F \u0648\u0631\u0648\u062F \u0628\u0627 \u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634 \u0648\u0627\u0642\u0639\u06CC \u062E\u0631\u06CC\u062F/\u0641\u0631\u0648\u0634 \u062A\u0647\u0627\u062C\u0645\u06CC (Taker).";
-      } else if (choice === 2) {
-        const trail = Number((1.7 + rng() * 1.1).toFixed(2));
+      } else if (choice === 3) {
+        const curTpM = inferTpMode(spec.longExit);
+        if (curTpM === "atr") {
+          const tpPct = Number((0.8 + rng() * 1.4).toFixed(2));
+          const slPct = Number((0.5 + rng() * 0.9).toFixed(2));
+          spec.longExit = { ...spec.longExit, tpMode: "pct", slMode: "pct", tpPct, slPct, tpAtrMult: null, slAtrMult: null };
+          spec.shortExit = { ...spec.shortExit, tpMode: "pct", slMode: "pct", tpPct, slPct, tpAtrMult: null, slAtrMult: null };
+          changes.push(`\u062A\u063A\u06CC\u06CC\u0631 \u0631\u0648\u0634 TP/SL \u0628\u0647 \u062F\u0631\u0635\u062F \u062B\u0627\u0628\u062A (TP=${tpPct}%, SL=${slPct}%)`);
+          rationale = "\u0622\u0632\u0645\u0627\u06CC\u0634 \u062D\u062F \u0633\u0648\u062F \u0648 \u0636\u0631\u0631 \u062F\u0631\u0635\u062F\u06CC \u062B\u0627\u0628\u062A \u0628\u0647 \u062C\u0627\u06CC \u0645\u0636\u0631\u0628 ATR.";
+        } else {
+          scaleTpSl(spec, 1.15, 0.92);
+          changes.push("\u062A\u0646\u0638\u06CC\u0645 \u0645\u062C\u062F\u062F TP/SL \u0628\u0631\u0627\u06CC \u0628\u0647\u0628\u0648\u062F Payoff");
+          rationale = "\u0628\u0647\u0628\u0648\u062F \u0646\u0633\u0628\u062A \u0631\u06CC\u0633\u06A9 \u0628\u0647 \u0631\u06CC\u0648\u0627\u0631\u062F \u062F\u0631 \u062C\u0647\u062A \u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC \u0645\u062B\u0628\u062A.";
+        }
+      } else {
+        const trail = Number((1.7 + rng() * 0.9).toFixed(2));
         spec.longExit.trailingAtrMult = trail;
         spec.shortExit.trailingAtrMult = trail;
         spec.longExit.trailingActivateAtrMult = 1;
         spec.shortExit.trailingActivateAtrMult = 1;
-        changes.push(`\u0627\u0641\u0632\u0648\u062F\u0646 Trailing=${trail}\xD7ATR`);
-        rationale = "\u0622\u0632\u0645\u0627\u06CC\u0634 \u0645\u062F\u06CC\u0631\u06CC\u062A \u062E\u0631\u0648\u062C \u0645\u062A\u062D\u0631\u06A9 \u0628\u0631\u0627\u06CC \u0642\u0641\u0644 \u06A9\u0631\u062F\u0646 \u0633\u0648\u062F \u062F\u0631 \u0627\u0645\u0648\u0627\u062C \u0627\u062F\u0627\u0645\u0647\u200C\u062F\u0627\u0631.";
-      } else {
-        const nextTp = Number(Math.max(1.4, Math.min(5, (spec.longExit.tpAtrMult ?? 2.4) * (0.85 + rng() * 0.45))).toFixed(2));
-        const nextSl = Number(Math.max(1, Math.min(3.5, (spec.longExit.slAtrMult ?? 1.5) * (0.88 + rng() * 0.35))).toFixed(2));
-        spec.longExit.tpAtrMult = nextTp;
-        spec.longExit.slAtrMult = nextSl;
-        spec.shortExit.tpAtrMult = nextTp;
-        spec.shortExit.slAtrMult = nextSl;
-        changes.push(`\u062A\u0646\u0638\u06CC\u0645 TP=${nextTp}\xD7ATR, SL=${nextSl}\xD7ATR`);
-        rationale = "\u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC \u06A9\u0646\u062A\u0631\u0644\u200C\u0634\u062F\u0647 \u0646\u0633\u0628\u062A \u0631\u06CC\u0633\u06A9/\u0631\u06CC\u0648\u0627\u0631\u062F \u0645\u0628\u062A\u0646\u06CC \u0628\u0631 ATR.";
+        spec.longExit.partialTpAtrMult = 1.1;
+        spec.longExit.partialTpClosePct = 40;
+        spec.shortExit.partialTpAtrMult = 1.1;
+        spec.shortExit.partialTpClosePct = 40;
+        changes.push(`Partial TP 40% + Trailing=${trail}\xD7ATR`);
+        rationale = "\u0622\u0632\u0645\u0627\u06CC\u0634 \u0630\u062E\u06CC\u0631\u0647 \u0628\u062E\u0634\u06CC \u0627\u0632 \u0633\u0648\u062F \u062F\u0631 \u06A9\u0646\u0627\u0631 Trailing Stop \u0628\u0631\u0627\u06CC \u0627\u0645\u0648\u0627\u062C \u0627\u062F\u0627\u0645\u0647\u200C\u062F\u0627\u0631.";
       }
       break;
+    }
+  }
+  if (input.avoidFingerprints?.has(computeSpecFingerprint(spec))) {
+    spec.sizing.cooldownBars = Math.min(20, spec.sizing.cooldownBars + 2);
+    if (!spec.longExit.breakevenTriggerAtrMult) {
+      spec.longExit.breakevenTriggerAtrMult = 0.95;
+      spec.shortExit.breakevenTriggerAtrMult = 0.95;
+      changes.push("\u062A\u0636\u0645\u06CC\u0646 \u0646\u0648\u0622\u0648\u0631\u06CC: BE=0.95\xD7ATR");
     }
   }
   const shortBase = input.parentName.replace(/\s*·\s*نسل\s*\d+.*$/, "").slice(0, 34);
@@ -59707,20 +61526,30 @@ function mutateCandidateSpec(input) {
 function crossoverSpecs(input) {
   const rng = createPrng(input.seed);
   const spec = cloneSpec(input.parentA);
+  spec.schemaVersion = 2;
   spec.archetype = "custom_composite";
-  spec.longExit = JSON.parse(JSON.stringify(input.parentB.longExit));
-  spec.shortExit = JSON.parse(JSON.stringify(input.parentB.shortExit));
-  spec.sizing = JSON.parse(JSON.stringify(input.parentB.sizing));
-  if (rng() > 0.45 && input.parentB.noTradeFilter) {
+  const domainsA = new Set(getSpecDistinctDomains(input.parentA));
+  const domainsB = new Set(getSpecDistinctDomains(input.parentB));
+  const overlapCount = [...domainsA].filter((d) => domainsB.has(d)).length;
+  const complementNote = overlapCount < Math.max(domainsA.size, domainsB.size) ? "\u062F\u0627\u0645\u0646\u0647\u200C\u0647\u0627\u06CC \u0627\u0637\u0644\u0627\u0639\u0627\u062A\u06CC \u0645\u06A9\u0645\u0644" : "\u062A\u0631\u06A9\u06CC\u0628 \u0648\u0631\u0648\u062F \u0648 \u062E\u0631\u0648\u062C \u0646\u0627\u0647\u0645\u200C\u062C\u0646\u0633";
+  spec.longExit = cloneSpec(input.parentB).longExit;
+  spec.shortExit = cloneSpec(input.parentB).shortExit;
+  spec.sizing = cloneSpec(input.parentB).sizing;
+  if (input.parentB.regimeAdaptive?.enabled) {
+    spec.regimeAdaptive = cloneSpec(input.parentB).regimeAdaptive;
+  }
+  if (rng() > 0.4 && input.parentB.noTradeFilter) {
     spec.noTradeFilter = JSON.parse(JSON.stringify(input.parentB.noTradeFilter));
   }
-  const name = `\u062A\u0631\u06A9\u06CC\u0628 ${input.parentA.archetype.split("_")[0]}\xD7${input.parentB.archetype.split("_")[0]} \xB7 \u0646\u0633\u0644 ${input.generation}`;
+  const tagA = (input.parentA.lineageTag ?? input.parentA.archetype).split("_")[0];
+  const tagB = (input.parentB.lineageTag ?? input.parentB.archetype).split("_")[0];
+  const name = `\u062A\u0631\u06A9\u06CC\u0628 ${tagA}\xD7${tagB} \xB7 \u0646\u0633\u0644 ${input.generation}`;
   spec.name = name;
   return {
     name,
-    hypothesis: `\u062A\u0631\u06A9\u06CC\u0628 \u0645\u0646\u0637\u0642 \u0648\u0631\u0648\u062F \xAB${input.parentA.name}\xBB \u0628\u0627 \u0645\u062F\u06CC\u0631\u06CC\u062A \u062E\u0631\u0648\u062C/\u0631\u06CC\u0633\u06A9 \xAB${input.parentB.name}\xBB.`,
-    rationale: "\u0622\u0632\u0645\u0627\u06CC\u0634 \u0647\u0645\u200C\u0627\u0641\u0632\u0627\u06CC\u06CC \u062F\u0648 \u0645\u0639\u0645\u0627\u0631\u06CC \u0645\u062A\u0645\u0627\u06CC\u0632 \u0628\u0631\u062A\u0631 \u0627\u0632 \u0646\u0633\u0644 \u0642\u0628\u0644.",
-    diffSummary: `\u0648\u0631\u0648\u062F \u0627\u0632 \u0648\u0627\u0644\u062F A (${input.parentA.archetype}) + \u062E\u0631\u0648\u062C \u0648 \u0631\u06CC\u0633\u06A9 \u0627\u0632 \u0648\u0627\u0644\u062F B (${input.parentB.archetype})`,
+    hypothesis: `\u062A\u0631\u06A9\u06CC\u0628 \u0645\u0646\u0637\u0642 \u0648\u0631\u0648\u062F/Setup \xAB${input.parentA.name}\xBB \u0628\u0627 \u0645\u062F\u06CC\u0631\u06CC\u062A \u062E\u0631\u0648\u062C/\u0631\u06CC\u0633\u06A9 \xAB${input.parentB.name}\xBB (${complementNote}).`,
+    rationale: "\u0622\u0632\u0645\u0627\u06CC\u0634 \u0647\u0645\u200C\u0627\u0641\u0632\u0627\u06CC\u06CC \u062F\u0648 \u0631\u062F\u0647 \u0645\u0633\u062A\u0642\u0644 \u0628\u0631\u062A\u0631 \u0628\u0627 \u0645\u06A9\u0627\u0646\u06CC\u0632\u0645 \u0645\u06A9\u0645\u0644.",
+    diffSummary: `Setup/Entry \u0627\u0632 \u0648\u0627\u0644\u062F A (${input.parentA.lineageTag ?? input.parentA.archetype}) + \u062E\u0631\u0648\u062C/\u0631\u06CC\u0633\u06A9 \u0627\u0632 \u0648\u0627\u0644\u062F B (${input.parentB.lineageTag ?? input.parentB.archetype})`,
     origin: "local_crossover",
     spec
   };
@@ -59813,10 +61642,19 @@ function computeEquityQualityR2(curve) {
   const r2 = Math.max(0, Math.min(1, 1 - ssRes / ssTot));
   return round3(slope >= 0 ? r2 : -r2);
 }
+var BINARY_OR_ENUM_FEATURES = /* @__PURE__ */ new Set([
+  "sweepHighRejection",
+  "sweepLowRejection",
+  "utcHour",
+  "htfAtSupport",
+  "htfAtResistance",
+  "htfBreakoutRetestBull",
+  "htfBreakoutRetestBear"
+]);
 function perturbConditionValues(node, scale) {
   if (!node) return null;
   if (node.type === "leaf") {
-    if (node.feature === "sweepHighRejection" || node.feature === "sweepLowRejection" || node.feature === "utcHour") {
+    if (BINARY_OR_ENUM_FEATURES.has(node.feature)) {
       return { ...node };
     }
     const delta = Math.abs(node.value) < 0.05 ? 0.05 * (scale - 1) : node.value * (scale - 1);
@@ -59825,6 +61663,17 @@ function perturbConditionValues(node, scale) {
   return {
     ...node,
     conditions: node.conditions.map((c) => perturbConditionValues(c, scale))
+  };
+}
+function scaleExitRule(exit, tpScale, slScale) {
+  const tpMode = inferTpMode(exit);
+  const slMode = inferSlMode(exit);
+  return {
+    ...exit,
+    tpAtrMult: tpMode === "atr" && exit.tpAtrMult ? round2(exit.tpAtrMult * tpScale) : exit.tpAtrMult,
+    tpPct: tpMode === "pct" && exit.tpPct ? round2(exit.tpPct * tpScale) : exit.tpPct,
+    slAtrMult: slMode === "atr" && exit.slAtrMult ? round2(exit.slAtrMult * slScale) : exit.slAtrMult,
+    slPct: slMode === "pct" && exit.slPct ? round2(exit.slPct * slScale) : exit.slPct
   };
 }
 function computeCompositeScore(m2) {
@@ -59837,10 +61686,13 @@ function computeCompositeScore(m2) {
   const stabTerm = (m2.blockStabilityPct - 50) / 50 * 12;
   const eqTerm = m2.equityQualityR2 * 10;
   const tradeBonus = Math.min(8, Math.log10(m2.tradeCount + 1) * 4);
+  const healthyWrBonus = m2.expectancyR > 0.02 && m2.payoffRatio >= 0.45 && m2.winRatePct >= 45 ? Math.min(6, (m2.winRatePct - 45) * 0.25) : m2.winRatePct < 30 && m2.tradeCount >= 15 ? -4 : 0;
   const cost2x = m2.costStress.find((c) => c.multiplier === 2);
   const stressBonus = cost2x && cost2x.netReturnPct > 0 ? 6 : cost2x && cost2x.netReturnPct < -5 ? -8 : 0;
   const sensPenalty = m2.paramSensitivity?.fragile ? -10 : m2.paramSensitivity && m2.paramSensitivity.robustnessPct >= 75 ? 5 : 0;
-  return round2(pfTerm + retTerm + expTerm + stabTerm + eqTerm + tradeBonus + stressBonus + sensPenalty - ddPenalty);
+  return round2(
+    pfTerm + retTerm + expTerm + stabTerm + eqTerm + tradeBonus + healthyWrBonus + stressBonus + sensPenalty - ddPenalty
+  );
 }
 function evaluateCandidateMetrics(input) {
   const { candles, spec, datasetId, symbol, timeframe, dataTier, splitSegment } = input;
@@ -59848,6 +61700,7 @@ function evaluateCandidateMetrics(input) {
     candles,
     spec,
     dataTier,
+    timeframe,
     costMultiplier: 1,
     precomputedMatrix: input.precomputedMatrix
   });
@@ -59986,12 +61839,13 @@ function evaluateCandidateMetrics(input) {
     }
   ];
   let paramSensitivity;
-  if (input.includeStressAndSensitivity && trades.length >= 8) {
+  if (input.includeStressAndSensitivity) {
     for (const mult of [2, 3]) {
       const sRun = backtestStrategySpec({
         candles,
         spec,
         dataTier,
+        timeframe,
         costMultiplier: mult,
         precomputedMatrix: input.precomputedMatrix
       });
@@ -60014,39 +61868,27 @@ function evaluateCandidateMetrics(input) {
     const specsToTry = [
       {
         ...spec,
+        longSetup: perturbConditionValues(spec.longSetup, 0.9),
+        shortSetup: perturbConditionValues(spec.shortSetup, 0.9),
         longEntry: perturbConditionValues(spec.longEntry, 0.9),
         shortEntry: perturbConditionValues(spec.shortEntry, 0.9)
       },
       {
         ...spec,
+        longSetup: perturbConditionValues(spec.longSetup, 1.1),
+        shortSetup: perturbConditionValues(spec.shortSetup, 1.1),
         longEntry: perturbConditionValues(spec.longEntry, 1.1),
         shortEntry: perturbConditionValues(spec.shortEntry, 1.1)
       },
       {
         ...spec,
-        longExit: {
-          ...spec.longExit,
-          tpAtrMult: spec.longExit.tpAtrMult ? round2(spec.longExit.tpAtrMult * 0.85) : null,
-          slAtrMult: spec.longExit.slAtrMult ? round2(spec.longExit.slAtrMult * 0.9) : null
-        },
-        shortExit: {
-          ...spec.shortExit,
-          tpAtrMult: spec.shortExit.tpAtrMult ? round2(spec.shortExit.tpAtrMult * 0.85) : null,
-          slAtrMult: spec.shortExit.slAtrMult ? round2(spec.shortExit.slAtrMult * 0.9) : null
-        }
+        longExit: scaleExitRule(spec.longExit, 0.85, 0.9),
+        shortExit: scaleExitRule(spec.shortExit, 0.85, 0.9)
       },
       {
         ...spec,
-        longExit: {
-          ...spec.longExit,
-          tpAtrMult: spec.longExit.tpAtrMult ? round2(spec.longExit.tpAtrMult * 1.15) : null,
-          slAtrMult: spec.longExit.slAtrMult ? round2(spec.longExit.slAtrMult * 1.1) : null
-        },
-        shortExit: {
-          ...spec.shortExit,
-          tpAtrMult: spec.shortExit.tpAtrMult ? round2(spec.shortExit.tpAtrMult * 1.15) : null,
-          slAtrMult: spec.shortExit.slAtrMult ? round2(spec.shortExit.slAtrMult * 1.1) : null
-        }
+        longExit: scaleExitRule(spec.longExit, 1.15, 1.1),
+        shortExit: scaleExitRule(spec.shortExit, 1.15, 1.1)
       }
     ];
     for (const vs of specsToTry) {
@@ -60054,6 +61896,7 @@ function evaluateCandidateMetrics(input) {
         candles,
         spec: vs,
         dataTier,
+        timeframe,
         costMultiplier: 1,
         precomputedMatrix: input.precomputedMatrix
       });
@@ -60179,6 +62022,370 @@ function classifyCandidateStatus(input) {
   if (!crossPass) reasons.push("\u0639\u0645\u0644\u06A9\u0631\u062F \u0646\u0627\u0645\u0646\u0627\u0633\u0628 \u062F\u0631 \u0646\u0645\u0627\u062F/\u062F\u0627\u062F\u0647 \u06A9\u0645\u06A9\u06CC (Cross-Dataset).");
   return { status: "needs_more_testing", reasons };
 }
+
+// src/core/discovery/tpSlOptimizer.ts
+function round22(n) {
+  return Math.round(n * 100) / 100;
+}
+function computeMedianAtrPct(fm) {
+  const vals = [];
+  const arr = fm.values.atrPct;
+  for (let i2 = 0; i2 < arr.length; i2++) {
+    const v = arr[i2];
+    if (v !== null && Number.isFinite(v) && v > 0) vals.push(v);
+  }
+  if (vals.length === 0) return 0.6;
+  vals.sort((a, b) => a - b);
+  return Math.max(0.15, Math.min(4, vals[vals.length >> 1]));
+}
+function makeAtrExit(base, tpAtr, slAtr, beTrigger, trailAtr, partialTp) {
+  return {
+    ...base,
+    tpMode: "atr",
+    slMode: "atr",
+    tpAtrMult: round22(tpAtr),
+    slAtrMult: round22(slAtr),
+    tpPct: null,
+    slPct: null,
+    breakevenTriggerAtrMult: beTrigger,
+    breakevenOffsetAtrMult: beTrigger ? 0.05 : null,
+    partialTpAtrMult: partialTp ? round22(partialTp.mult) : null,
+    partialTpClosePct: partialTp ? partialTp.pct : null,
+    trailingAtrMult: trailAtr,
+    trailingActivateAtrMult: trailAtr ? Math.min(1.2, round22(tpAtr * 0.5)) : null
+  };
+}
+function makePctExit(base, tpPct, slPct, beTrigger, trailAtr, partialTp) {
+  return {
+    ...base,
+    tpMode: "pct",
+    slMode: "pct",
+    tpAtrMult: null,
+    slAtrMult: null,
+    tpPct: round22(tpPct),
+    slPct: round22(slPct),
+    breakevenTriggerAtrMult: beTrigger,
+    breakevenOffsetAtrMult: beTrigger ? 0.05 : null,
+    partialTpAtrMult: partialTp ? round22(partialTp.mult) : null,
+    partialTpClosePct: partialTp ? partialTp.pct : null,
+    trailingAtrMult: trailAtr,
+    trailingActivateAtrMult: trailAtr ? 1 : null
+  };
+}
+function computePlateauStability(spec, discoveryCandles, discoveryMatrix, dataTier, timeframe) {
+  const perturbExit = (rule, tpF, slF) => {
+    const tpM = inferTpMode(rule);
+    const slM = inferSlMode(rule);
+    return {
+      ...rule,
+      tpAtrMult: tpM === "atr" && rule.tpAtrMult ? round22(rule.tpAtrMult * tpF) : rule.tpAtrMult,
+      tpPct: tpM === "pct" && rule.tpPct ? round22(rule.tpPct * tpF) : rule.tpPct,
+      slAtrMult: slM === "atr" && rule.slAtrMult ? round22(rule.slAtrMult * slF) : rule.slAtrMult,
+      slPct: slM === "pct" && rule.slPct ? round22(rule.slPct * slF) : rule.slPct
+    };
+  };
+  const deltas = [
+    [0.85, 1],
+    [1.15, 1],
+    [1, 0.85],
+    [1, 1.15]
+  ];
+  let positiveCount = 0;
+  for (const [tpF, slF] of deltas) {
+    const ns = {
+      ...spec,
+      longExit: perturbExit(spec.longExit, tpF, slF),
+      shortExit: perturbExit(spec.shortExit, tpF, slF)
+    };
+    const r2 = backtestStrategySpec({
+      candles: discoveryCandles,
+      spec: ns,
+      dataTier,
+      timeframe,
+      precomputedMatrix: discoveryMatrix
+    });
+    if (r2.finalEquity > r2.initialCapital && r2.trades.length >= 8) {
+      positiveCount++;
+    }
+  }
+  return round22(positiveCount / deltas.length * 100);
+}
+function optimizeCandidateTpSlPareto(input) {
+  const { spec, discoveryCandles, discoveryMatrix, validationCandles, validationMatrix, datasetId, symbol, timeframe, dataTier } = input;
+  const medAtrPct = computeMedianAtrPct(discoveryMatrix);
+  const trials = [];
+  const seenKeys = /* @__PURE__ */ new Set();
+  const evalTrial = (candSpec) => {
+    const key = JSON.stringify({ le: candSpec.longExit, se: candSpec.shortExit });
+    if (seenKeys.has(key)) return null;
+    seenKeys.add(key);
+    const m2 = evaluateCandidateMetrics({
+      candles: discoveryCandles,
+      spec: candSpec,
+      datasetId,
+      symbol,
+      timeframe,
+      dataTier,
+      splitSegment: "discovery",
+      includeStressAndSensitivity: false,
+      precomputedMatrix: discoveryMatrix
+    });
+    if (m2.blockedReason || m2.tradeCount < 8) return null;
+    return {
+      spec: candSpec,
+      metrics: m2,
+      tpMode: inferTpMode(candSpec.longExit),
+      slMode: inferSlMode(candSpec.longExit),
+      plateauRobustnessPct: 50
+    };
+  };
+  const atrSlGrid = [0.9, 1.3, 1.8, 2.5];
+  const atrTpGrid = [1, 1.5, 2.2, 3.2, 4.4];
+  const atrCoarse = [];
+  for (const slM of atrSlGrid) {
+    for (const tpM of atrTpGrid) {
+      for (const be of [null, Math.min(1, round22(tpM * 0.55))]) {
+        const s2 = {
+          ...spec,
+          schemaVersion: 2,
+          longExit: makeAtrExit(spec.longExit, tpM, slM, be, null, null),
+          shortExit: makeAtrExit(spec.shortExit, tpM, slM, be, null, null)
+        };
+        const tr = evalTrial(s2);
+        if (tr) {
+          trials.push(tr);
+          atrCoarse.push(tr);
+        }
+      }
+    }
+  }
+  const pctSlGrid = [medAtrPct * 0.7, medAtrPct * 1.2, medAtrPct * 1.8, medAtrPct * 2.6].map(round22);
+  const pctTpGrid = [medAtrPct * 0.85, medAtrPct * 1.4, medAtrPct * 2.2, medAtrPct * 3.4].map(round22);
+  const pctCoarse = [];
+  for (const slP of pctSlGrid) {
+    for (const tpP of pctTpGrid) {
+      const s2 = {
+        ...spec,
+        schemaVersion: 2,
+        longExit: makePctExit(spec.longExit, tpP, slP, null, null, null),
+        shortExit: makePctExit(spec.shortExit, tpP, slP, null, null, null)
+      };
+      const tr = evalTrial(s2);
+      if (tr) {
+        trials.push(tr);
+        pctCoarse.push(tr);
+      }
+    }
+  }
+  const rankBalanced = (t2) => t2.metrics.netReturnPct * 1.4 + (t2.metrics.profitFactor - 1) * 18 + t2.metrics.expectancyR * 25 + t2.metrics.blockStabilityPct * 0.12 - Math.max(0, t2.metrics.maxDrawdownPct - 10) * 0.9;
+  const bestAtrAnchor = [...atrCoarse].sort((a, b) => rankBalanced(b) - rankBalanced(a))[0];
+  if (bestAtrAnchor) {
+    const baseL = bestAtrAnchor.spec.longExit;
+    const baseS = bestAtrAnchor.spec.shortExit;
+    const tpL0 = baseL.tpAtrMult ?? 2.2;
+    const slL0 = baseL.slAtrMult ?? 1.4;
+    const tpS0 = baseS.tpAtrMult ?? 2.2;
+    const slS0 = baseS.slAtrMult ?? 1.4;
+    if (spec.directionMode !== "short_only") {
+      for (const fTp of [0.8, 1, 1.25]) {
+        for (const fSl of [0.8, 1, 1.25]) {
+          for (const extra of [
+            { be: null, trail: null, partial: null },
+            { be: round22(Math.max(0.6, tpL0 * fTp * 0.5)), trail: round22(Math.max(1, slL0 * fSl * 1.1)), partial: { mult: round22(Math.max(0.7, tpL0 * fTp * 0.55)), pct: 50 } }
+          ]) {
+            const tr = evalTrial({
+              ...bestAtrAnchor.spec,
+              longExit: makeAtrExit(baseL, Math.max(0.5, tpL0 * fTp), Math.max(0.5, slL0 * fSl), extra.be, extra.trail, extra.partial)
+            });
+            if (tr) trials.push(tr);
+          }
+        }
+      }
+    }
+    const bestLongSoFar = [...trials.filter((t2) => t2.tpMode === "atr")].sort((a, b) => rankBalanced(b) - rankBalanced(a))[0] ?? bestAtrAnchor;
+    if (spec.directionMode !== "long_only") {
+      for (const fTp of [0.8, 1, 1.25]) {
+        for (const fSl of [0.8, 1, 1.25]) {
+          for (const extra of [
+            { be: null, trail: null, partial: null },
+            { be: round22(Math.max(0.6, tpS0 * fTp * 0.5)), trail: round22(Math.max(1, slS0 * fSl * 1.1)), partial: { mult: round22(Math.max(0.7, tpS0 * fTp * 0.55)), pct: 50 } }
+          ]) {
+            const tr = evalTrial({
+              ...bestLongSoFar.spec,
+              shortExit: makeAtrExit(baseS, Math.max(0.5, tpS0 * fTp), Math.max(0.5, slS0 * fSl), extra.be, extra.trail, extra.partial)
+            });
+            if (tr) trials.push(tr);
+          }
+        }
+      }
+    }
+  }
+  const bestPctAnchor = [...pctCoarse].sort((a, b) => rankBalanced(b) - rankBalanced(a))[0];
+  if (bestPctAnchor) {
+    const baseL = bestPctAnchor.spec.longExit;
+    const baseS = bestPctAnchor.spec.shortExit;
+    const tpL0 = baseL.tpPct ?? medAtrPct * 1.6;
+    const slL0 = baseL.slPct ?? medAtrPct * 1.2;
+    const tpS0 = baseS.tpPct ?? medAtrPct * 1.6;
+    const slS0 = baseS.slPct ?? medAtrPct * 1.2;
+    if (spec.directionMode !== "short_only") {
+      for (const fTp of [0.8, 1, 1.25]) {
+        for (const fSl of [0.8, 1.2]) {
+          const tr = evalTrial({
+            ...bestPctAnchor.spec,
+            longExit: makePctExit(baseL, Math.max(0.15, tpL0 * fTp), Math.max(0.15, slL0 * fSl), 0.9, null, null)
+          });
+          if (tr) trials.push(tr);
+        }
+      }
+    }
+    const bestPctLong = [...trials.filter((t2) => t2.tpMode === "pct")].sort((a, b) => rankBalanced(b) - rankBalanced(a))[0] ?? bestPctAnchor;
+    if (spec.directionMode !== "long_only") {
+      for (const fTp of [0.8, 1, 1.25]) {
+        for (const fSl of [0.8, 1.2]) {
+          const tr = evalTrial({
+            ...bestPctLong.spec,
+            shortExit: makePctExit(baseS, Math.max(0.15, tpS0 * fTp), Math.max(0.15, slS0 * fSl), 0.9, null, null)
+          });
+          if (tr) trials.push(tr);
+        }
+      }
+    }
+  }
+  if (trials.length === 0) {
+    const baseMetrics = evaluateCandidateMetrics({
+      candles: discoveryCandles,
+      spec,
+      datasetId,
+      symbol,
+      timeframe,
+      dataTier,
+      splitSegment: "discovery",
+      includeStressAndSensitivity: true,
+      precomputedMatrix: discoveryMatrix
+    });
+    trials.push({
+      spec,
+      metrics: baseMetrics,
+      tpMode: inferTpMode(spec.longExit),
+      slMode: inferSlMode(spec.longExit),
+      plateauRobustnessPct: baseMetrics.paramSensitivity?.robustnessPct ?? 50
+    });
+  }
+  const topContenders = [...trials].sort((a, b) => rankBalanced(b) - rankBalanced(a)).slice(0, 12);
+  const topWrContenders = [...trials].filter((t2) => t2.metrics.expectancyR > 0.01 && t2.metrics.payoffRatio >= 0.42 && t2.metrics.profitFactor >= 1.05).sort((a, b) => b.metrics.winRatePct - a.metrics.winRatePct).slice(0, 6);
+  const uniqueFinalists = /* @__PURE__ */ new Map();
+  for (const c of [...topContenders, ...topWrContenders]) {
+    if (!uniqueFinalists.has(c)) {
+      const plat = computePlateauStability(c.spec, discoveryCandles, discoveryMatrix, dataTier, timeframe);
+      c.plateauRobustnessPct = plat;
+      uniqueFinalists.set(c, plat);
+    }
+  }
+  const atrTrials = trials.filter((t2) => t2.tpMode === "atr");
+  const pctTrials = trials.filter((t2) => t2.tpMode === "pct");
+  const bestAtrTrial = atrTrials.sort((a, b) => rankBalanced(b) - rankBalanced(a))[0] ?? null;
+  const bestPctTrial = pctTrials.sort((a, b) => rankBalanced(b) - rankBalanced(a))[0] ?? null;
+  const nonGamingPool = trials.filter(
+    (t2) => t2.metrics.tradeCount >= 12 && t2.metrics.expectancyR > 0.01 && t2.metrics.profitFactor >= 1.04 && t2.metrics.netReturnPct > 0 && t2.metrics.payoffRatio >= 0.42 && t2.metrics.maxDrawdownPct <= 28
+  );
+  const fallbackPool = trials;
+  const pool = nonGamingPool.length > 0 ? nonGamingPool : fallbackPool;
+  const optWr = [...pool].sort(
+    (a, b) => b.metrics.winRatePct - a.metrics.winRatePct || b.plateauRobustnessPct - a.plateauRobustnessPct || b.metrics.expectancyR - a.metrics.expectancyR
+  )[0] ?? trials[0];
+  const optBalanced = [...pool].sort(
+    (a, b) => rankBalanced(b) + b.plateauRobustnessPct * 0.25 - (rankBalanced(a) + a.plateauRobustnessPct * 0.25)
+  )[0] ?? trials[0];
+  const optRiskAdj = [...pool].sort(
+    (a, b) => b.metrics.netReturnPct / Math.max(1.5, b.metrics.maxDrawdownPct) - a.metrics.netReturnPct / Math.max(1.5, a.metrics.maxDrawdownPct) || b.metrics.profitFactor - a.metrics.profitFactor
+  )[0] ?? trials[0];
+  const paretoDefs = [
+    {
+      optionId: "max_winrate_constrained",
+      labelFa: "\u0628\u06CC\u0634\u062A\u0631\u06CC\u0646 \u0648\u06CC\u0646\u200C\u0631\u06CC\u062A \u0628\u0627 \u06A9\u0646\u062A\u0631\u0644 \u0631\u06CC\u0633\u06A9",
+      descriptionFa: "\u0628\u0627\u0644\u0627\u062A\u0631\u06CC\u0646 \u0646\u0631\u062E \u0628\u0631\u062F \u0628\u0627 \u0634\u0631\u0637 \u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC \u0645\u062B\u0628\u062A\u060C Payoff \u2265 0.42 \u0648 \u06A9\u0646\u062A\u0631\u0644 \u0627\u0641\u062A \u0633\u0631\u0645\u0627\u06CC\u0647 (\u0628\u062F\u0648\u0646 \u062F\u0627\u0645 TP \u062E\u0631\u062F).",
+      trial: optWr
+    },
+    {
+      optionId: "balanced_stability",
+      labelFa: "\u062A\u0639\u0627\u062F\u0644 \u0633\u0648\u062F\u0622\u0648\u0631\u06CC \u0648 \u067E\u0627\u06CC\u062F\u0627\u0631\u06CC",
+      descriptionFa: "\u0628\u0647\u062A\u0631\u06CC\u0646 \u062A\u0631\u06A9\u06CC\u0628 \u0628\u0627\u0632\u062F\u0647 \u062E\u0627\u0644\u0635\u060C Profit Factor\u060C \u067E\u0627\u06CC\u062F\u0627\u0631\u06CC \u0628\u0644\u0648\u06A9\u200C\u0647\u0627\u06CC \u0632\u0645\u0627\u0646\u06CC \u0648 \u062B\u0628\u0627\u062A \u0647\u0645\u0633\u0627\u06CC\u06AF\u06CC (\u067E\u0644\u0627\u062A\u0648).",
+      trial: optBalanced
+    },
+    {
+      optionId: "max_risk_adjusted",
+      labelFa: "\u0628\u06CC\u0634\u062A\u0631\u06CC\u0646 \u0628\u0627\u0632\u062F\u0647 \u062A\u0639\u062F\u06CC\u0644\u200C\u0634\u062F\u0647 \u0628\u0647 \u0631\u06CC\u0633\u06A9",
+      descriptionFa: "\u062D\u062F\u0627\u06A9\u062B\u0631 \u0646\u0633\u0628\u062A \u0628\u0627\u0632\u062F\u0647 \u062E\u0627\u0644\u0635 \u0628\u0647 \u062D\u062F\u0627\u06A9\u062B\u0631 \u0627\u0641\u062A \u0633\u0631\u0645\u0627\u06CC\u0647 (Return / MaxDD).",
+      trial: optRiskAdj
+    }
+  ];
+  const paretoWinners = paretoDefs.map(({ optionId, labelFa, descriptionFa, trial }) => {
+    const valMetrics = validationCandles && validationCandles.length >= 60 ? evaluateCandidateMetrics({
+      candles: validationCandles,
+      spec: trial.spec,
+      datasetId,
+      symbol,
+      timeframe,
+      dataTier,
+      splitSegment: "validation",
+      includeStressAndSensitivity: false,
+      precomputedMatrix: validationMatrix
+    }) : null;
+    return {
+      optionId,
+      labelFa,
+      descriptionFa,
+      candidateId: input.candidateId,
+      candidateName: input.candidateName,
+      lineageTag: trial.spec.lineageTag ?? null,
+      tpMode: trial.tpMode,
+      slMode: trial.slMode,
+      longExitSummary: describeExitFa(trial.spec.longExit),
+      shortExitSummary: describeExitFa(trial.spec.shortExit),
+      discoveryWinRatePct: trial.metrics.winRatePct,
+      discoveryReturnPct: trial.metrics.netReturnPct,
+      discoveryProfitFactor: trial.metrics.profitFactor,
+      discoveryExpectancyR: trial.metrics.expectancyR,
+      discoveryMaxDrawdownPct: trial.metrics.maxDrawdownPct,
+      discoveryTradeCount: trial.metrics.tradeCount,
+      validationWinRatePct: valMetrics?.winRatePct ?? null,
+      validationReturnPct: valMetrics?.netReturnPct ?? null,
+      validationProfitFactor: valMetrics?.profitFactor ?? null,
+      validationExpectancyR: valMetrics?.expectancyR ?? null,
+      validationMaxDrawdownPct: valMetrics?.maxDrawdownPct ?? null,
+      validationTradeCount: valMetrics?.tradeCount ?? null,
+      plateauRobustnessPct: trial.plateauRobustnessPct,
+      spec: trial.spec
+    };
+  });
+  const bestBalancedFullMetrics = evaluateCandidateMetrics({
+    candles: discoveryCandles,
+    spec: optBalanced.spec,
+    datasetId,
+    symbol,
+    timeframe,
+    dataTier,
+    splitSegment: "discovery",
+    includeStressAndSensitivity: true,
+    precomputedMatrix: discoveryMatrix
+  });
+  return {
+    evaluatedConfigsCount: trials.length,
+    atrVsPctComparison: {
+      bestAtrReturnPct: bestAtrTrial ? bestAtrTrial.metrics.netReturnPct : null,
+      bestAtrWinRatePct: bestAtrTrial ? bestAtrTrial.metrics.winRatePct : null,
+      bestPctReturnPct: bestPctTrial ? bestPctTrial.metrics.netReturnPct : null,
+      bestPctWinRatePct: bestPctTrial ? bestPctTrial.metrics.winRatePct : null
+    },
+    paretoWinners,
+    bestBalancedSpec: optBalanced.spec,
+    bestBalancedDiscoveryMetrics: bestBalancedFullMetrics
+  };
+}
+
+// server/geminiResearcher.ts
+var import_crypto3 = __toESM(require("crypto"), 1);
 
 // node_modules/@google/genai/dist/node/index.mjs
 var import_p_retry = __toESM(require_p_retry(), 1);
@@ -85079,6 +87286,8 @@ function getApiKeyFromEnv() {
 
 // server/geminiResearcher.ts
 var GEMINI_MODEL = "gemini-helium";
+var MAX_GEMINI_CALLS_PER_WINDOW = 6;
+var BUDGET_WINDOW_MS = 60 * 60 * 1e3;
 var GeminiResearcherError = class extends Error {
   constructor(message, status = 502, code = "GEMINI_ERROR") {
     super(message);
@@ -85087,31 +87296,106 @@ var GeminiResearcherError = class extends Error {
     this.code = code;
   }
 };
+function readBudgetState() {
+  const now = Date.now();
+  try {
+    const startRaw = Number(getAppMeta("gemini_calls_window_start") ?? 0);
+    const usedRaw = Number(getAppMeta("gemini_calls_used") ?? 0);
+    if (!Number.isFinite(startRaw) || startRaw <= 0 || now - startRaw > BUDGET_WINDOW_MS) {
+      return { used: 0, remaining: MAX_GEMINI_CALLS_PER_WINDOW, windowStart: now };
+    }
+    const used = Math.max(0, Math.round(usedRaw));
+    return {
+      used,
+      remaining: Math.max(0, MAX_GEMINI_CALLS_PER_WINDOW - used),
+      windowStart: startRaw
+    };
+  } catch {
+    return { used: 0, remaining: MAX_GEMINI_CALLS_PER_WINDOW, windowStart: now };
+  }
+}
+function incrementBudgetUsage() {
+  const now = Date.now();
+  const state = readBudgetState();
+  setAppMeta("gemini_calls_window_start", String(state.used === 0 ? now : state.windowStart));
+  setAppMeta("gemini_calls_used", String(state.used + 1));
+}
+function countGeminiCacheEntries() {
+  try {
+    const db = getDb();
+    const row = db.prepare("SELECT COUNT(*) AS cnt FROM gemini_cache").get();
+    return Number(row?.cnt ?? 0);
+  } catch {
+    return 0;
+  }
+}
+function getCachedProposals(cacheKey) {
+  try {
+    const db = getDb();
+    const row = db.prepare("SELECT response_json FROM gemini_cache WHERE cache_key = ?").get(cacheKey);
+    if (!row?.response_json) return null;
+    const parsed = JSON.parse(row.response_json);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+function saveCachedProposals(cacheKey, kind, proposals) {
+  try {
+    runInTransaction((db) => {
+      db.prepare(
+        `INSERT INTO gemini_cache (cache_key, kind, response_json, created_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(cache_key) DO UPDATE SET
+           response_json = excluded.response_json,
+           created_at = excluded.created_at`
+      ).run(cacheKey, kind, JSON.stringify(proposals), Date.now());
+    });
+  } catch {
+  }
+}
+function buildPromptCacheKey(kind, payload) {
+  return import_crypto3.default.createHash("sha256").update(`${kind}::${GEMINI_MODEL}::${JSON.stringify(payload)}`).digest("hex");
+}
 function getGeminiAiStatus() {
   const offlineMode = process.env.CHART_VIEW_OFFLINE === "1";
   const configured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 5);
+  const budget = readBudgetState();
+  const cacheEntries = countGeminiCacheEntries();
   if (offlineMode) {
     return {
       configured,
       model: GEMINI_MODEL,
       offlineMode: true,
-      message: configured ? "\u062D\u0627\u0644\u062A \u0622\u0641\u0644\u0627\u06CC\u0646 \u0641\u0639\u0627\u0644 \u0627\u0633\u062A\u061B \u06A9\u0644\u06CC\u062F \u0633\u0631\u0648\u0631 \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F\u0647 \u0627\u0645\u0627 \u062F\u0631 \u0635\u0648\u0631\u062A \u0642\u0637\u0639 \u0627\u06CC\u0646\u062A\u0631\u0646\u062A \u0627\u0632 \u0645\u0648\u062A\u0648\u0631 \u0627\u0644\u06AF\u0648\u0631\u06CC\u062A\u0645\u06CC \u0645\u062D\u0644\u06CC \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0646\u06CC\u062F." : "\u062D\u0627\u0644\u062A \u0622\u0641\u0644\u0627\u06CC\u0646 \u0641\u0639\u0627\u0644 \u0627\u0633\u062A\u061B \u0645\u0648\u062A\u0648\u0631 \u0627\u0644\u06AF\u0648\u0631\u06CC\u062A\u0645\u06CC \u0645\u062D\u0644\u06CC (local_engine) \u0628\u062F\u0648\u0646 \u0646\u06CC\u0627\u0632 \u0628\u0647 \u0627\u06CC\u0646\u062A\u0631\u0646\u062A \u0648 \u06A9\u0644\u06CC\u062F API \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0627\u0633\u062A."
+      cacheEntries,
+      callsRemainingSessionBudget: budget.remaining,
+      message: configured ? "\u062D\u0627\u0644\u062A \u0622\u0641\u0644\u0627\u06CC\u0646 \u0641\u0639\u0627\u0644 \u0627\u0633\u062A\u061B \u06A9\u0644\u06CC\u062F \u0633\u0631\u0648\u0631 \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F\u0647 \u0627\u0645\u0627 \u0645\u0648\u062A\u0648\u0631 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u0645\u0633\u062A\u0642\u0644 \u0648 \u0645\u062D\u0644\u06CC (local_engine) \u0627\u0633\u062A." : "\u062D\u0627\u0644\u062A \u0622\u0641\u0644\u0627\u06CC\u0646 \u0641\u0639\u0627\u0644 \u0627\u0633\u062A\u061B \u0645\u0648\u062A\u0648\u0631 \u0627\u0644\u06AF\u0648\u0631\u06CC\u062A\u0645\u06CC \u0645\u062D\u0644\u06CC (local_engine) \u0628\u062F\u0648\u0646 \u0646\u06CC\u0627\u0632 \u0628\u0647 \u0627\u06CC\u0646\u062A\u0631\u0646\u062A \u0648 \u06A9\u0644\u06CC\u062F API \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0627\u0633\u062A."
     };
   }
   return {
     configured,
     model: GEMINI_MODEL,
     offlineMode: false,
-    message: configured ? `\u067E\u0698\u0648\u0647\u0634\u06AF\u0631 \u0647\u0648\u0634\u0645\u0646\u062F Gemini (${GEMINI_MODEL}) \u0622\u0645\u0627\u062F\u0647 \u0627\u0633\u062A.` : "\u06A9\u0644\u06CC\u062F GEMINI_API_KEY \u062F\u0631 \u0645\u062A\u063A\u06CC\u0631\u0647\u0627\u06CC \u0633\u0631\u0648\u0631 \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A. \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u062F\u0631 Settings > Secrets \u0622\u0646 \u0631\u0627 \u062A\u0646\u0638\u06CC\u0645 \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u0627\u0632 \u062D\u0627\u0644\u062A \u0627\u0644\u06AF\u0648\u0631\u06CC\u062A\u0645\u06CC \u0645\u062D\u0644\u06CC (local_engine) \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0646\u0645\u0627\u06CC\u06CC\u062F."
+    cacheEntries,
+    callsRemainingSessionBudget: budget.remaining,
+    message: configured ? `\u062F\u0633\u062A\u06CC\u0627\u0631 \u0627\u062E\u062A\u06CC\u0627\u0631\u06CC Gemini (${GEMINI_MODEL}) \u0622\u0645\u0627\u062F\u0647 \u0627\u0633\u062A | \u0628\u0627\u0642\u06CC\u200C\u0645\u0627\u0646\u062F\u0647 \u0633\u0647\u0645\u06CC\u0647 \u0633\u0627\u0639\u062A\u06CC: ${budget.remaining}/${MAX_GEMINI_CALLS_PER_WINDOW} | \u06A9\u0634 \u0645\u062D\u0644\u06CC: ${cacheEntries}` : "\u06A9\u0644\u06CC\u062F GEMINI_API_KEY \u0631\u0648\u06CC \u0633\u0631\u0648\u0631 \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A. \u0645\u0648\u062A\u0648\u0631 \u0627\u0644\u06AF\u0648\u0631\u06CC\u062A\u0645\u06CC \u0645\u062D\u0644\u06CC (local_engine) \u0628\u0647\u200C\u0635\u0648\u0631\u062A \u06A9\u0627\u0645\u0644 \u0648 \u0645\u0633\u062A\u0642\u0644 \u0622\u0645\u0627\u062F\u0647 \u06A9\u0627\u0631 \u0627\u0633\u062A."
   };
 }
 function getClient() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new GeminiResearcherError(
-      "\u06A9\u0644\u06CC\u062F GEMINI_API_KEY \u0631\u0648\u06CC \u0633\u0631\u0648\u0631 \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u06A9\u0644\u06CC\u062F \u0631\u0627 \u062F\u0631 Settings > Secrets \u062A\u0646\u0638\u06CC\u0645 \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u062D\u0627\u0644\u062A \u0645\u0648\u062A\u0648\u0631 \u0631\u0627 \u0628\u0647 \u0627\u0644\u06AF\u0648\u0631\u06CC\u062A\u0645\u06CC \u0645\u062D\u0644\u06CC (local_engine) \u062A\u063A\u06CC\u06CC\u0631 \u062F\u0647\u06CC\u062F.",
+      "\u06A9\u0644\u06CC\u062F GEMINI_API_KEY \u0631\u0648\u06CC \u0633\u0631\u0648\u0631 \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u06A9\u0644\u06CC\u062F \u0631\u0627 \u062F\u0631 Settings > Secrets \u062A\u0646\u0638\u06CC\u0645 \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u0627\u0632 \u0645\u0648\u062A\u0648\u0631 \u0627\u0644\u06AF\u0648\u0631\u06CC\u062A\u0645\u06CC \u0645\u062D\u0644\u06CC (local_engine) \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0646\u0645\u0627\u06CC\u06CC\u062F.",
       503,
       "GEMINI_KEY_MISSING"
+    );
+  }
+  const budget = readBudgetState();
+  if (budget.remaining <= 0) {
+    throw new GeminiResearcherError(
+      `\u0633\u0642\u0641 \u0645\u0635\u0631\u0641 \u0627\u06CC\u0645\u0646 \u062A\u0645\u0627\u0633 \u0628\u0627 Gemini (${MAX_GEMINI_CALLS_PER_WINDOW} \u0641\u0631\u0627\u062E\u0648\u0627\u0646\u06CC \u062F\u0631 \u0633\u0627\u0639\u062A) \u067E\u0631 \u0634\u062F\u0647 \u0627\u0633\u062A. \u0627\u0632 \u0646\u062A\u0627\u06CC\u062C \u06A9\u0634 \u06CC\u0627 \u0645\u0648\u062A\u0648\u0631 \u0645\u062D\u0644\u06CC \u0645\u0633\u062A\u0642\u0644 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0646\u06CC\u062F.`,
+      429,
+      "GEMINI_BUDGET_EXCEEDED"
     );
   }
   return new GoogleGenAI2({
@@ -85137,7 +87421,7 @@ function extractGeminiError(err) {
     );
   }
   return new GeminiResearcherError(
-    `\u062E\u0637\u0627 \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u067E\u0698\u0648\u0647\u0634\u06AF\u0631 \u0647\u0648\u0634\u0645\u0646\u062F Gemini: ${msg}`,
+    `\u062E\u0637\u0627 \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u062F\u0633\u062A\u06CC\u0627\u0631 \u0627\u062E\u062A\u06CC\u0627\u0631\u06CC Gemini: ${msg}`,
     502,
     "GEMINI_UPSTREAM_ERROR"
   );
@@ -85169,10 +87453,16 @@ var CONDITION_SCHEMA = {
 var EXIT_SCHEMA = {
   type: "object",
   properties: {
+    tpMode: { type: "string", enum: ["atr", "pct", "none"] },
+    slMode: { type: "string", enum: ["atr", "pct", "none"] },
     tpAtrMult: { type: ["number", "null"] },
     slAtrMult: { type: ["number", "null"] },
     tpPct: { type: ["number", "null"] },
     slPct: { type: ["number", "null"] },
+    breakevenTriggerAtrMult: { type: ["number", "null"] },
+    breakevenOffsetAtrMult: { type: ["number", "null"] },
+    partialTpAtrMult: { type: ["number", "null"] },
+    partialTpClosePct: { type: ["number", "null"] },
     trailingAtrMult: { type: ["number", "null"] },
     trailingActivateAtrMult: { type: ["number", "null"] },
     maxHoldBars: { type: ["integer", "null"] },
@@ -85210,6 +87500,9 @@ var CANDIDATE_PROPOSAL_SCHEMA = {
                 enum: ["any", "trending", "ranging", "low_vol", "high_vol", "mid_or_high_vol"]
               },
               noTradeFilter: { type: ["object", "null"] },
+              longSetup: { type: ["object", "null"] },
+              shortSetup: { type: ["object", "null"] },
+              setupValidBars: { type: ["integer", "null"] },
               longEntry: CONDITION_SCHEMA,
               shortEntry: CONDITION_SCHEMA,
               longExit: EXIT_SCHEMA,
@@ -85259,13 +87552,13 @@ var CANDIDATE_PROPOSAL_SCHEMA = {
 };
 function normalizeGeminiProposals(rawText, feeBpsPerSide, slippageBpsPerSide, allowOrderflow) {
   if (!rawText || !rawText.trim()) {
-    throw new GeminiResearcherError("\u067E\u0627\u0633\u062E \u062E\u0627\u0644\u06CC \u0627\u0632 \u067E\u0698\u0648\u0647\u0634\u06AF\u0631 \u0647\u0648\u0634\u0645\u0646\u062F Gemini \u062F\u0631\u06CC\u0627\u0641\u062A \u0634\u062F.");
+    throw new GeminiResearcherError("\u067E\u0627\u0633\u062E \u062E\u0627\u0644\u06CC \u0627\u0632 \u062F\u0633\u062A\u06CC\u0627\u0631 Gemini \u062F\u0631\u06CC\u0627\u0641\u062A \u0634\u062F.");
   }
   let parsed;
   try {
     parsed = JSON.parse(rawText.trim());
   } catch {
-    throw new GeminiResearcherError("\u062E\u0631\u0648\u062C\u06CC JSON \u067E\u0698\u0648\u0647\u0634\u06AF\u0631 Gemini \u0642\u0627\u0628\u0644 \u062A\u062C\u0632\u06CC\u0647 \u0646\u0628\u0648\u062F.");
+    throw new GeminiResearcherError("\u062E\u0631\u0648\u062C\u06CC JSON \u062F\u0633\u062A\u06CC\u0627\u0631 Gemini \u0642\u0627\u0628\u0644 \u062A\u062C\u0632\u06CC\u0647 \u0646\u0628\u0648\u062F.");
   }
   const items = Array.isArray(parsed.proposals) ? parsed.proposals : [];
   const accepted = [];
@@ -85273,12 +87566,15 @@ function normalizeGeminiProposals(rawText, feeBpsPerSide, slippageBpsPerSide, al
     const rawSpec = item.spec ?? {};
     const patchedSpec = {
       ...rawSpec,
-      schemaVersion: 1,
+      schemaVersion: 2,
       name: String(item.name ?? rawSpec.name ?? "\u0627\u06CC\u062F\u0647 Gemini"),
       description: String(item.hypothesis ?? rawSpec.description ?? ""),
       feeBpsPerSide,
       slippageBpsPerSide,
       noTradeFilter: rawSpec.noTradeFilter ?? null,
+      longSetup: rawSpec.longSetup ?? null,
+      shortSetup: rawSpec.shortSetup ?? null,
+      setupValidBars: rawSpec.setupValidBars ?? 4,
       longExit: {
         tpPct: null,
         slPct: null,
@@ -85304,8 +87600,10 @@ function normalizeGeminiProposals(rawText, feeBpsPerSide, slippageBpsPerSide, al
     if (!check.valid || !check.spec) {
       continue;
     }
-    const specJson = JSON.stringify(check.spec);
-    if (!allowOrderflow && /takerImbalance/.test(specJson)) {
+    const refsNative = getSpecReferencedFeatures(check.spec).some(
+      (f3) => ORDERFLOW_NATIVE_FEATURES.has(f3)
+    );
+    if (!allowOrderflow && refsNative) {
       continue;
     }
     accepted.push({
@@ -85326,16 +87624,21 @@ function normalizeGeminiProposals(rawText, feeBpsPerSide, slippageBpsPerSide, al
   return accepted;
 }
 async function generateStrategiesWithGemini(input) {
+  const cacheKey = buildPromptCacheKey("ideate", input);
+  const cached = getCachedProposals(cacheKey);
+  if (cached) {
+    return cached;
+  }
   const ai = getClient();
-  const allowedFeatures = input.allowOrderflow ? ALL_FEATURE_IDS : ALL_FEATURE_IDS.filter((f3) => !f3.startsWith("takerImbalance"));
-  const systemInstruction = `You are a quantitative trading researcher generating SAFE declarative JSON StrategySpec blueprints for crypto futures (${input.symbol} ${input.timeframe}).
+  const allowedFeatures = input.allowOrderflow ? ALL_FEATURE_IDS : ALL_FEATURE_IDS.filter((f3) => !ORDERFLOW_NATIVE_FEATURES.has(f3));
+  const systemInstruction = `You are a quantitative trading researcher generating SAFE declarative JSON StrategySpec blueprints (schemaVersion=2) for crypto futures (${input.symbol} ${input.timeframe}).
 Never output executable code. Only use features from the exact allowlist.
+You can combine HTF S/R features (htfRoomToLongAtr, htfAtSupport, htfTrend1h, htfTrend4h), market psychology features (trappedBuyersScore, trappedSellersScore, panicSellIntensity, greedChaseZ, effortVsResult, exhaustionCapitulationScore), and Setup->Trigger rules (longSetup/shortSetup + longEntry/shortEntry).
 Write name, hypothesis, rationale, and diffSummary in clear, natural Persian (Farsi).
-Always propose genuinely diverse trading mechanisms (not minor tweaks of the same idea).
-Keep thresholds realistic so each strategy produces 20 to 150 trades over 2000-5000 candles.`;
+Always propose genuinely diverse trading mechanisms (not minor tweaks of the same idea).`;
   const prompt = `Generate exactly ${Math.max(1, Math.min(4, input.count))} distinct StrategySpec proposals.
 Allowed features: ${allowedFeatures.join(", ")}.
-${input.allowOrderflow ? "Native orderflow features (takerImbalance*) ARE available." : "Do NOT use takerImbalance* features (dataset is ohlcv_only)."}
+${input.allowOrderflow ? "Native orderflow features (takerImbalance*, orderflowAbsorption) ARE available." : "Do NOT use takerImbalance* or orderflowAbsorption features (dataset is ohlcv_only)."}
 Prior experiment memory (avoid repeating failed ideas):
 ${input.memorySummary || "No prior runs yet."}`;
   try {
@@ -85350,26 +87653,41 @@ ${input.memorySummary || "No prior runs yet."}`;
         schema: CANDIDATE_PROPOSAL_SCHEMA
       }
     });
-    return normalizeGeminiProposals(
+    const list = normalizeGeminiProposals(
       interaction.output_text,
       input.feeBpsPerSide,
       input.slippageBpsPerSide,
       input.allowOrderflow
     );
+    incrementBudgetUsage();
+    saveCachedProposals(cacheKey, "ideate", list);
+    return list;
   } catch (err) {
     throw extractGeminiError(err);
   }
 }
 async function mutateStrategyWithGemini(input) {
+  const cacheKey = buildPromptCacheKey("mutate", {
+    parentName: input.parentName,
+    spec: input.parentSpec,
+    generation: input.generation,
+    ret: input.metrics.netReturnPct,
+    pf: input.metrics.profitFactor,
+    weak: input.diagnosis.weaknesses.map((w) => w.code)
+  });
+  const cached = getCachedProposals(cacheKey);
+  if (cached && cached[0]) {
+    return cached[0];
+  }
   const ai = getClient();
-  const allowedFeatures = input.allowOrderflow ? ALL_FEATURE_IDS : ALL_FEATURE_IDS.filter((f3) => !f3.startsWith("takerImbalance"));
+  const allowedFeatures = input.allowOrderflow ? ALL_FEATURE_IDS : ALL_FEATURE_IDS.filter((f3) => !ORDERFLOW_NATIVE_FEATURES.has(f3));
   const systemInstruction = `You are a quantitative trading researcher performing a targeted structural mutation of a candidate StrategySpec (generation ${input.generation}).
 Diagnose the real weaknesses from backtest metrics and propose ONE genuinely improved child StrategySpec JSON.
 Explain name, hypothesis, rationale, and diffSummary in Persian (Farsi).
 Use ONLY features from the allowlist. Never output executable code.`;
   const prompt = `Parent: ${input.parentName}
 Spec: ${JSON.stringify(input.parentSpec)}
-Metrics (Discovery): return=${input.metrics.netReturnPct}%, PF=${input.metrics.profitFactor}, expR=${input.metrics.expectancyR}, DD=${input.metrics.maxDrawdownPct}%, trades=${input.metrics.tradeCount}, blockStability=${input.metrics.blockStabilityPct}%, feeDrag=${input.metrics.feeDragPctOfGross}%
+Metrics (Discovery): return=${input.metrics.netReturnPct}%, winRate=${input.metrics.winRatePct}%, PF=${input.metrics.profitFactor}, expR=${input.metrics.expectancyR}, DD=${input.metrics.maxDrawdownPct}%, trades=${input.metrics.tradeCount}, blockStability=${input.metrics.blockStabilityPct}%
 Long: ${input.metrics.longStats.netProfitPct}% (${input.metrics.longStats.tradeCount} trades), Short: ${input.metrics.shortStats.netProfitPct}% (${input.metrics.shortStats.tradeCount} trades)
 Diagnosis: ${input.diagnosis.summary}
 Weaknesses: ${input.diagnosis.weaknesses.map((w) => `${w.code}: ${w.evidence}`).join("; ")}
@@ -85393,6 +87711,8 @@ Return JSON object with "proposals" array containing exactly 1 evolved StrategyS
       input.slippageBpsPerSide,
       input.allowOrderflow
     );
+    incrementBudgetUsage();
+    saveCachedProposals(cacheKey, "mutate", list);
     return list[0];
   } catch (err) {
     throw extractGeminiError(err);
@@ -85403,7 +87723,7 @@ Return JSON object with "proposals" array containing exactly 1 evolved StrategyS
 var activeControllers = /* @__PURE__ */ new Map();
 function logEvent(sessionId, level, phase, message, candidateId = null) {
   appendDiscoveryEvent({
-    id: `dev_${import_crypto3.default.randomBytes(5).toString("hex")}`,
+    id: `dev_${import_crypto4.default.randomBytes(5).toString("hex")}`,
     sessionId,
     level,
     phase,
@@ -85580,9 +87900,129 @@ function evaluateCandidateFinalHoldoutOnce(input) {
   upsertStrategyCandidate(updated);
   return updated;
 }
-function recomputeSessionStats(session) {
+function optimizeCandidateTpSlParetoNow(candidateId, options) {
+  const cand = getStrategyCandidate(candidateId);
+  if (!cand) throw new StorageError("\u06A9\u0627\u0646\u062F\u06CC\u062F \u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", "NOT_FOUND");
+  const primary = loadPreparedDatasetSplit(cand.datasetId, cand.timeframe);
+  const discMatrix = buildFeatureMatrix(primary.discoveryCandles, {
+    emaFastPeriod: cand.spec.emaFastPeriod,
+    emaSlowPeriod: cand.spec.emaSlowPeriod,
+    donchianPeriod: cand.spec.donchianPeriod,
+    atrPeriod: cand.spec.atrPeriod,
+    dataTier: primary.dataTier,
+    timeframe: primary.timeframe,
+    htfConfig: cand.spec.htfConfig
+  });
+  const valMatrix = buildFeatureMatrix(primary.validationCandles, {
+    emaFastPeriod: cand.spec.emaFastPeriod,
+    emaSlowPeriod: cand.spec.emaSlowPeriod,
+    donchianPeriod: cand.spec.donchianPeriod,
+    atrPeriod: cand.spec.atrPeriod,
+    dataTier: primary.dataTier,
+    timeframe: primary.timeframe,
+    htfConfig: cand.spec.htfConfig
+  });
+  const result = optimizeCandidateTpSlPareto({
+    candidateId: cand.id,
+    candidateName: cand.name,
+    spec: cand.spec,
+    discoveryCandles: primary.discoveryCandles,
+    discoveryMatrix: discMatrix,
+    validationCandles: primary.validationCandles,
+    validationMatrix: valMatrix,
+    datasetId: primary.dataset.id,
+    symbol: primary.dataset.symbol,
+    timeframe: primary.timeframe,
+    dataTier: primary.dataTier
+  });
+  let savedVariant = null;
+  if (options?.saveBalancedVariant) {
+    const session = cand.sessionId ? getDiscoverySession(cand.sessionId) : null;
+    const crossIds = session?.crossDatasetIds ?? [];
+    const balSpec = {
+      ...result.bestBalancedSpec,
+      name: `${cand.name.replace(/\s*·\s*پارتو.*$/, "").slice(0, 38)} \xB7 \u067E\u0627\u0631\u062A\u0648 TP/SL`
+    };
+    const evalRes = evaluateCandidateNow({
+      spec: balSpec,
+      datasetId: cand.datasetId,
+      crossDatasetIds: crossIds,
+      timeframe: primary.timeframe,
+      precomputed: { primaryDiscMatrix: discMatrix, primaryValMatrix: valMatrix }
+    });
+    const now = Date.now();
+    savedVariant = {
+      id: `cand_${import_crypto4.default.randomBytes(5).toString("hex")}`,
+      sessionId: cand.sessionId,
+      parentId: cand.id,
+      secondaryParentId: null,
+      rootArchetype: cand.rootArchetype,
+      generation: cand.generation + 1,
+      name: balSpec.name,
+      hypothesis: cand.hypothesis,
+      rationale: "\u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC \u0645\u0633\u062A\u0642\u0644 \u0648 \u0646\u0627\u0645\u062A\u0642\u0627\u0631\u0646 \u062D\u062F \u0633\u0648\u062F \u0648 \u062D\u062F \u0636\u0631\u0631 (\u0645\u0642\u0627\u06CC\u0633\u0647 ATR \u062F\u0631 \u0628\u0631\u0627\u0628\u0631 \u062F\u0631\u0635\u062F \u062B\u0627\u0628\u062A) \u0628\u0627 \u06A9\u0646\u062A\u0631\u0644 \u067E\u0644\u0627\u062A\u0648.",
+      diffSummary: `\u067E\u0627\u0631\u062A\u0648 TP/SL \u0645\u062A\u0639\u0627\u062F\u0644 (${result.evaluatedConfigsCount} \u062A\u0631\u06A9\u06CC\u0628 \u0628\u0631\u0631\u0633\u06CC \u0634\u062F)`,
+      origin: "local_mutator",
+      spec: balSpec,
+      datasetId: cand.datasetId,
+      timeframe: primary.timeframe,
+      dataTier: primary.dataTier,
+      status: evalRes.status,
+      statusReasons: evalRes.statusReasons,
+      discoveryMetrics: evalRes.discoveryMetrics,
+      validationMetrics: evalRes.validationMetrics,
+      holdoutMetrics: null,
+      crossDatasetResults: evalRes.crossDatasetResults,
+      diagnosis: evalRes.diagnosis,
+      score: evalRes.score,
+      createdAt: now,
+      updatedAt: now
+    };
+    upsertStrategyCandidate(savedVariant);
+    if (session) {
+      recomputeSessionStats(session, { paretoWinners: result.paretoWinners });
+    }
+  }
+  return {
+    candidate: cand,
+    result,
+    savedVariant
+  };
+}
+function buildLineageStatsList(cands, allowOrderflow) {
+  const statsMap = /* @__PURE__ */ new Map();
+  for (const c of cands) {
+    const tag = c.spec.lineageTag || c.rootArchetype;
+    const cur = statsMap.get(tag) ?? {
+      lineageTag: tag,
+      attempts: 0,
+      validatedCount: 0,
+      bestScore: -100,
+      totalScore: 0
+    };
+    cur.attempts += 1;
+    if (c.status === "validated" || c.status === "promoted") cur.validatedCount += 1;
+    if (c.score > cur.bestScore) cur.bestScore = c.score;
+    cur.totalScore += c.score;
+    statsMap.set(tag, cur);
+  }
+  const ranked = selectNextLineageUcb({
+    stats: statsMap,
+    allowOrderflow,
+    totalTrials: Math.max(1, cands.length)
+  });
+  return ranked.map((r2) => ({
+    lineageTag: r2.lineageTag,
+    attempts: r2.attempts,
+    validatedCount: r2.validatedCount,
+    bestScore: r2.bestScore,
+    ucbScore: r2.ucbScore
+  }));
+}
+function recomputeSessionStats(session, extra) {
   const cands = listStrategyCandidates({ sessionId: session.id, limit: 500 });
   const best = [...cands].sort((a, b) => b.score - a.score)[0] ?? null;
+  const allowOrderflow = session.config.allowOrderflowFeatures !== false;
   const next = {
     ...session,
     progress: {
@@ -85593,7 +88033,9 @@ function recomputeSessionStats(session) {
       needsMoreTestingCount: cands.filter((c) => c.status === "needs_more_testing").length,
       rejectedCount: cands.filter((c) => c.status === "rejected").length,
       bestScore: best ? best.score : null,
-      bestCandidateId: best ? best.id : null
+      bestCandidateId: best ? best.id : null,
+      paretoWinners: extra?.paretoWinners ?? session.progress.paretoWinners,
+      lineageStats: extra?.lineageStats ?? buildLineageStatsList(cands, allowOrderflow)
     },
     updatedAt: Date.now()
   };
@@ -85697,7 +88139,7 @@ function startDiscoverySessionLoop(sessionId) {
             crossDatasetIds: session.crossDatasetIds,
             timeframe: primary.timeframe
           });
-          const candId = `cand_${import_crypto3.default.randomBytes(5).toString("hex")}`;
+          const candId = `cand_${import_crypto4.default.randomBytes(5).toString("hex")}`;
           const now = Date.now();
           const cand = {
             id: candId,
@@ -85801,6 +88243,45 @@ function startDiscoverySessionLoop(sessionId) {
               seed: session.config.seed + gen * 997 + i2 * 37 >>> 0
             });
             childDraft = { ...xo, secondaryParentId: pB.id };
+          } else if (i2 === 0 && gen >= 2 && !session.config.focusArchetypes?.length) {
+            const curCands = listStrategyCandidates({ sessionId: session.id, limit: 500 });
+            const ucbList = buildLineageStatsList(curCands, allowOrderflow);
+            const topUcb = ucbList[0];
+            if (topUcb && topUcb.attempts === 0) {
+              const draft = assembleCompositionalCandidate({
+                lineageTag: topUcb.lineageTag,
+                seed: session.config.seed + gen * 3571 + i2 * 19 >>> 0,
+                feeBpsPerSide: session.config.feeBpsPerSide,
+                slippageBpsPerSide: session.config.slippageBpsPerSide,
+                allowOrderflow,
+                seqIndex: curCands.length + 1
+              });
+              childDraft = {
+                name: draft.name,
+                hypothesis: draft.hypothesis,
+                rationale: draft.rationale,
+                diffSummary: `\u06A9\u0634\u0641 \u0631\u062F\u0647 \u062A\u0627\u0632\u0647 \u0628\u0627 UCB1 (${LINEAGE_LABELS_FA[draft.lineageTag]})`,
+                origin: "local_generator",
+                spec: draft.spec,
+                secondaryParentId: null
+              };
+            } else {
+              const mut = mutateCandidateSpec({
+                parentSpec: parent.spec,
+                parentName: parent.name,
+                diagnosis: parent.diagnosis ?? {
+                  strengths: [],
+                  weaknesses: [],
+                  summary: "\u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC \u0627\u06A9\u062A\u0634\u0627\u0641\u06CC",
+                  recommendedAction: "evolve"
+                },
+                generation: gen,
+                seed: session.config.seed + gen * 1301 + i2 * 73 >>> 0,
+                allowOrderflow,
+                avoidFingerprints: existingFps
+              });
+              childDraft = { ...mut, secondaryParentId: null };
+            }
           } else {
             const mut = mutateCandidateSpec({
               parentSpec: parent.spec,
@@ -85813,7 +88294,8 @@ function startDiscoverySessionLoop(sessionId) {
               },
               generation: gen,
               seed: session.config.seed + gen * 1301 + i2 * 73 >>> 0,
-              allowOrderflow
+              allowOrderflow,
+              avoidFingerprints: existingFps
             });
             childDraft = { ...mut, secondaryParentId: null };
           }
@@ -85823,14 +88305,14 @@ function startDiscoverySessionLoop(sessionId) {
             crossDatasetIds: session.crossDatasetIds,
             timeframe: primary.timeframe
           });
-          const candId = `cand_${import_crypto3.default.randomBytes(5).toString("hex")}`;
+          const candId = `cand_${import_crypto4.default.randomBytes(5).toString("hex")}`;
           const now = Date.now();
           const child = {
             id: candId,
             sessionId: session.id,
             parentId: parent.id,
             secondaryParentId: childDraft.secondaryParentId,
-            rootArchetype: parent.rootArchetype,
+            rootArchetype: childDraft.spec.archetype,
             generation: gen,
             name: childDraft.name,
             hypothesis: childDraft.hypothesis,
@@ -85853,6 +88335,7 @@ function startDiscoverySessionLoop(sessionId) {
             updatedAt: now
           };
           upsertStrategyCandidate(child);
+          existingFps.add(computeSpecFingerprint(childDraft.spec));
           session = recomputeSessionStats(session);
           logEvent(
             session.id,
@@ -85861,6 +88344,47 @@ function startDiscoverySessionLoop(sessionId) {
             `\u0646\u0633\u0644 ${gen} | ${child.name} [${child.diffSummary}]: ${child.status} | \u0627\u0645\u062A\u06CC\u0627\u0632=${child.score} | Disc=${child.discoveryMetrics?.netReturnPct}% | Val=${child.validationMetrics?.netReturnPct}%`,
             child.id
           );
+          await yieldTick();
+        }
+      }
+      if (!ctrl.stopped && !ctrl.paused) {
+        const finalPool = listStrategyCandidates({ sessionId: session.id, limit: 500 }).filter((c) => c.discoveryMetrics !== null && !c.discoveryMetrics.blockedReason && (c.discoveryMetrics.tradeCount ?? 0) >= 8).sort((a, b) => (b.discoveryMetrics?.compositeScore ?? b.score) - (a.discoveryMetrics?.compositeScore ?? a.score));
+        if (finalPool.length > 0) {
+          session = {
+            ...session,
+            progress: { ...session.progress, phase: "tp_sl_pareto" },
+            updatedAt: Date.now()
+          };
+          upsertDiscoverySession(session);
+          logEvent(
+            session.id,
+            "info",
+            "validation",
+            `\u0622\u063A\u0627\u0632 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC \u067E\u0627\u0631\u062A\u0648 TP/SL (\u0645\u0642\u0627\u06CC\u0633\u0647 ATR \u062F\u0631 \u0628\u0631\u0627\u0628\u0631 \u062F\u0631\u0635\u062F \u062B\u0627\u0628\u062A + Long/Short \u0646\u0627\u0645\u062A\u0642\u0627\u0631\u0646) \u0628\u0631\u0627\u06CC \xAB${finalPool[0].name}\xBB...`,
+            finalPool[0].id
+          );
+          try {
+            const paretoRun = optimizeCandidateTpSlParetoNow(finalPool[0].id, {
+              saveBalancedVariant: true
+            });
+            session = recomputeSessionStats(session, {
+              paretoWinners: paretoRun.result.paretoWinners
+            });
+            logEvent(
+              session.id,
+              "success",
+              "validation",
+              `\u067E\u0627\u0631\u062A\u0648 TP/SL \u062A\u06A9\u0645\u06CC\u0644 \u0634\u062F (${paretoRun.result.evaluatedConfigsCount} \u062A\u0631\u06A9\u06CC\u0628 \u0628\u0631\u0631\u0633\u06CC \u0634\u062F) | \u06F3 \u06AF\u0632\u06CC\u0646\u0647 \u0646\u0647\u0627\u06CC\u06CC \u0628\u0631\u0627\u06CC \u062A\u0635\u0645\u06CC\u0645\u200C\u06AF\u06CC\u0631\u06CC \u06A9\u0627\u0631\u0628\u0631 \u0622\u0645\u0627\u062F\u0647 \u0634\u062F.`,
+              paretoRun.savedVariant?.id ?? finalPool[0].id
+            );
+          } catch (err) {
+            logEvent(
+              session.id,
+              "warn",
+              "validation",
+              `\u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC \u067E\u0627\u0631\u062A\u0648 TP/SL \u0627\u0646\u062C\u0627\u0645 \u0646\u0634\u062F: ${err instanceof Error ? err.message : String(err)}`
+            );
+          }
           await yieldTick();
         }
       }
@@ -86027,7 +88551,7 @@ function registerDiscoveryRoutes(app) {
       };
       const now = Date.now();
       const session = {
-        id: `disc_${import_crypto4.default.randomBytes(5).toString("hex")}`,
+        id: `disc_${import_crypto5.default.randomBytes(5).toString("hex")}`,
         name: String(body.name ?? "").trim().slice(0, 90) || `\u06A9\u0634\u0641 ${ds.symbol} (${timeframe}) \xB7 ${new Date(now).toISOString().slice(11, 16)}`,
         status: "idle",
         mode,
@@ -86180,6 +88704,21 @@ function registerDiscoveryRoutes(app) {
       mapErr(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0627\u0639\u062A\u0628\u0627\u0631\u0633\u0646\u062C\u06CC \u0645\u062C\u062F\u062F \u06A9\u0627\u0646\u062F\u06CC\u062F");
     }
   });
+  app.post("/api/discovery/candidates/:id/optimize-tp-sl", (req, res) => {
+    try {
+      const saveBalancedVariant = req.body?.saveBalancedVariant !== false;
+      const out = optimizeCandidateTpSlParetoNow(req.params.id, { saveBalancedVariant });
+      res.json({
+        candidate: out.candidate,
+        evaluatedConfigsCount: out.result.evaluatedConfigsCount,
+        atrVsPctComparison: out.result.atrVsPctComparison,
+        paretoWinners: out.result.paretoWinners,
+        savedVariant: out.savedVariant
+      });
+    } catch (err) {
+      mapErr(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC \u0645\u0633\u062A\u0642\u0644 TP/SL \u06A9\u0627\u0646\u062F\u06CC\u062F");
+    }
+  });
   app.post("/api/discovery/candidates/:id/holdout", (req, res) => {
     try {
       const confirmConsume = Boolean(req.body?.confirmConsume);
@@ -86202,12 +88741,23 @@ function registerDiscoveryRoutes(app) {
       const segment = req.body?.segment === "validation" ? "validation" : "discovery";
       const metrics = segment === "validation" ? cand.validationMetrics : cand.discoveryMetrics;
       const primary = loadPreparedDatasetSplit(cand.datasetId, cand.timeframe);
+      const segCandles = segment === "validation" ? primary.validationCandles : primary.discoveryCandles;
+      const fm = buildFeatureMatrix(segCandles, {
+        emaFastPeriod: cand.spec.emaFastPeriod,
+        emaSlowPeriod: cand.spec.emaSlowPeriod,
+        donchianPeriod: cand.spec.donchianPeriod,
+        atrPeriod: cand.spec.atrPeriod,
+        dataTier: primary.dataTier,
+        timeframe: cand.timeframe,
+        htfConfig: cand.spec.htfConfig
+      });
       const overlay = buildCandidateChartOverlay({
         candidateId: cand.id,
         candidateName: cand.name,
         symbol: primary.dataset.symbol,
         timeframe: cand.timeframe,
-        trades: metrics?.tradesSample ?? []
+        trades: metrics?.tradesSample ?? [],
+        htfSegments: fm.htfSegments
       });
       res.json({
         datasetId: cand.datasetId,
@@ -86235,7 +88785,7 @@ function registerDiscoveryRoutes(app) {
       }
       const customName = String(req.body?.name ?? "").trim().slice(0, 80);
       const promo = {
-        id: `promo_${import_crypto4.default.randomBytes(5).toString("hex")}`,
+        id: `promo_${import_crypto5.default.randomBytes(5).toString("hex")}`,
         candidateId: cand.id,
         name: customName || cand.name,
         description: cand.hypothesis,
@@ -86288,13 +88838,23 @@ function registerDiscoveryRoutes(app) {
         crossDatasetIds: [],
         timeframe
       });
-      const ds = getDataset(datasetId);
+      const primary = loadPreparedDatasetSplit(datasetId, evalRes.timeframe);
+      const valFm = buildFeatureMatrix(primary.validationCandles, {
+        emaFastPeriod: promo.spec.emaFastPeriod,
+        emaSlowPeriod: promo.spec.emaSlowPeriod,
+        donchianPeriod: promo.spec.donchianPeriod,
+        atrPeriod: promo.spec.atrPeriod,
+        dataTier: primary.dataTier,
+        timeframe: evalRes.timeframe,
+        htfConfig: promo.spec.htfConfig
+      });
       const overlay = buildCandidateChartOverlay({
         candidateId: promo.id,
         candidateName: promo.name,
-        symbol: ds?.symbol ?? "SYMBOL",
+        symbol: primary.dataset.symbol ?? "SYMBOL",
         timeframe: evalRes.timeframe,
-        trades: evalRes.validationMetrics.tradesSample
+        trades: evalRes.validationMetrics.tradesSample,
+        htfSegments: valFm.htfSegments
       });
       res.json({
         promoted: promo,
@@ -87416,11 +89976,69 @@ async function startServer() {
         strategyConfigs: listStrategyActiveConfigs(),
         presets: listStrategyPresets(),
         pinnedRuns: listPinnedStrategyRuns(),
+        optimizationRuns: listOptimizationRuns(void 0, 30),
         drawingsByDataset: listAllDrawingsByDataset(),
         warnings: getMigrationWarnings()
       });
     } catch (err) {
       handleRouteError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0628\u0627\u0632\u06CC\u0627\u0628\u06CC \u0648\u0636\u0639\u06CC\u062A \u0641\u0636\u0627\u06CC \u06A9\u0627\u0631\u06CC", 500);
+    }
+  });
+  app.get("/api/workspace/optimization-runs", (req, res) => {
+    try {
+      const strategyId = typeof req.query.strategyId === "string" && req.query.strategyId.trim() ? req.query.strategyId.trim() : void 0;
+      res.json({ runs: listOptimizationRuns(strategyId, 50) });
+    } catch (err) {
+      handleRouteError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u062E\u0648\u0627\u0646\u062F\u0646 \u062A\u0627\u0631\u06CC\u062E\u0686\u0647 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC\u200C\u0647\u0627", 500);
+    }
+  });
+  app.post("/api/workspace/optimization-runs", (req, res) => {
+    try {
+      const run = req.body?.run;
+      if (!run || !run.id || !run.strategyId || !run.datasetId) {
+        res.status(400).json({ error: "\u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0646\u062A\u06CC\u062C\u0647 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A" });
+        return;
+      }
+      saveOptimizationRun(run);
+      res.status(201).json({ run });
+    } catch (err) {
+      handleRouteError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0630\u062E\u06CC\u0631\u0647 \u0646\u062A\u06CC\u062C\u0647 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC", 500);
+    }
+  });
+  app.delete("/api/workspace/optimization-runs/:id", (req, res) => {
+    try {
+      deleteOptimizationRun(req.params.id);
+      res.json({ ok: true });
+    } catch (err) {
+      handleRouteError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u062D\u0630\u0641 \u0646\u062A\u06CC\u062C\u0647 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC", 500);
+    }
+  });
+  app.post("/api/workspace/strategy-config/:strategyId/reset-promoted", (req, res) => {
+    try {
+      const strategyId = req.params.strategyId?.trim();
+      if (!strategyId) {
+        res.status(400).json({ error: "\u0634\u0646\u0627\u0633\u0647 \u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A" });
+        return;
+      }
+      const rawPromoId = strategyId.replace(/^promoted_/, "");
+      const promo = getPromotedStrategy(rawPromoId);
+      if (!promo) {
+        res.status(404).json({ error: "\u0646\u0633\u062E\u0647 \u067E\u0627\u06CC\u0647 \u062A\u0623\u06CC\u06CC\u062F\u0634\u062F\u0647 \u0628\u0631\u0627\u06CC \u0627\u06CC\u0646 \u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC \u06CC\u0627\u0641\u062A \u0646\u0634\u062F" });
+        return;
+      }
+      const def = createPromotedStrategyDefinition(promo);
+      const existing = getStrategyActiveConfig(strategyId);
+      const saved = upsertStrategyActiveConfig({
+        strategyId: def.id,
+        params: { ...def.defaultParams },
+        account: existing?.account ?? { ...DEFAULT_ACCOUNT_CONFIG },
+        selectedPresetId: null,
+        optimizerConfig: existing?.optimizerConfig ?? null,
+        updatedAt: Date.now()
+      });
+      res.json({ config: saved });
+    } catch (err) {
+      handleRouteError(res, err, "\u062E\u0637\u0627 \u062F\u0631 \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0646\u0633\u062E\u0647 \u062A\u0623\u06CC\u06CC\u062F\u0634\u062F\u0647 \u067E\u0627\u06CC\u0647", 500);
     }
   });
   app.put("/api/workspace/state", (req, res) => {

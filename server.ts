@@ -12,7 +12,9 @@ import { findCandleIndexAtOrBefore } from './src/core/coordinates';
 import { EXCHANGE_ADAPTERS, probeInternetConnectivity } from './server/exchanges';
 import { registerResearchRoutes } from './server/researchRoutes';
 import { registerDiscoveryRoutes } from './server/discoveryRoutes';
-import { recoverOrphanedDiscoverySessions } from './server/discoveryStore';
+import { getPromotedStrategy, recoverOrphanedDiscoverySessions } from './server/discoveryStore';
+import { createPromotedStrategyDefinition } from './src/core/strategies/promotedAdapter';
+import { DEFAULT_ACCOUNT_CONFIG } from './src/core/strategies/trendStagedStrategy';
 import {
   cancelIngestionJob,
   initializeIngestionStore,
@@ -26,6 +28,7 @@ import {
   appendOrMergeCandlesBatch,
   closeDatabase,
   deleteDataset,
+  deleteOptimizationRun,
   deletePinnedStrategyRun,
   deleteStrategyPreset,
   exportDatasetPackage,
@@ -39,6 +42,7 @@ import {
   getDrawings,
   getJob,
   getMigrationWarnings,
+  getStrategyActiveConfig,
   getWorkspaceState,
   importDatasetPackage,
   importFullBackup,
@@ -46,6 +50,7 @@ import {
   listDatasets,
   listJobs,
   listLocalBackupFiles,
+  listOptimizationRuns,
   listPinnedStrategyRuns,
   listStrategyActiveConfigs,
   listStrategyPresets,
@@ -55,12 +60,14 @@ import {
   restoreSnapshotData,
   saveDrawings,
   saveLocalBackupFile,
+  saveOptimizationRun,
   StorageError,
   upsertPinnedStrategyRun,
   upsertStrategyActiveConfig,
   upsertStrategyPreset,
 } from './server/storage';
 import type {
+  GeneralOptimizationRun,
   PinnedStrategyRun,
   StrategyActiveConfig,
   StrategyPreset,
@@ -572,11 +579,75 @@ async function startServer() {
         strategyConfigs: listStrategyActiveConfigs(),
         presets: listStrategyPresets(),
         pinnedRuns: listPinnedStrategyRuns(),
+        optimizationRuns: listOptimizationRuns(undefined, 30),
         drawingsByDataset: listAllDrawingsByDataset(),
         warnings: getMigrationWarnings(),
       });
     } catch (err) {
       handleRouteError(res, err, 'خطا در بازیابی وضعیت فضای کاری', 500);
+    }
+  });
+
+  app.get('/api/workspace/optimization-runs', (req, res) => {
+    try {
+      const strategyId = typeof req.query.strategyId === 'string' && req.query.strategyId.trim()
+        ? req.query.strategyId.trim()
+        : undefined;
+      res.json({ runs: listOptimizationRuns(strategyId, 50) });
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در خواندن تاریخچه بهینه‌سازی‌ها', 500);
+    }
+  });
+
+  app.post('/api/workspace/optimization-runs', (req, res) => {
+    try {
+      const run = req.body?.run as GeneralOptimizationRun | undefined;
+      if (!run || !run.id || !run.strategyId || !run.datasetId) {
+        res.status(400).json({ error: 'اطلاعات نتیجه بهینه‌سازی معتبر نیست' });
+        return;
+      }
+      saveOptimizationRun(run);
+      res.status(201).json({ run });
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در ذخیره نتیجه بهینه‌سازی', 500);
+    }
+  });
+
+  app.delete('/api/workspace/optimization-runs/:id', (req, res) => {
+    try {
+      deleteOptimizationRun(req.params.id);
+      res.json({ ok: true });
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در حذف نتیجه بهینه‌سازی', 500);
+    }
+  });
+
+  app.post('/api/workspace/strategy-config/:strategyId/reset-promoted', (req, res) => {
+    try {
+      const strategyId = req.params.strategyId?.trim();
+      if (!strategyId) {
+        res.status(400).json({ error: 'شناسه استراتژی الزامی است' });
+        return;
+      }
+      const rawPromoId = strategyId.replace(/^promoted_/, '');
+      const promo = getPromotedStrategy(rawPromoId);
+      if (!promo) {
+        res.status(404).json({ error: 'نسخه پایه تأییدشده برای این استراتژی یافت نشد' });
+        return;
+      }
+      const def = createPromotedStrategyDefinition(promo);
+      const existing = getStrategyActiveConfig(strategyId);
+      const saved = upsertStrategyActiveConfig({
+        strategyId: def.id,
+        params: { ...def.defaultParams },
+        account: existing?.account ?? { ...DEFAULT_ACCOUNT_CONFIG },
+        selectedPresetId: null,
+        optimizerConfig: existing?.optimizerConfig ?? null,
+        updatedAt: Date.now(),
+      });
+      res.json({ config: saved });
+    } catch (err) {
+      handleRouteError(res, err, 'خطا در بازگشت به نسخه تأییدشده پایه', 500);
     }
   });
 

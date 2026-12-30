@@ -149,7 +149,11 @@ export type StrategyParamGroup =
   | 'key_levels'
   | 'breakout'
   | 'filters'
-  | 'aux_breakout';
+  | 'aux_breakout'
+  | 'setup_trigger'
+  | 'htf_levels'
+  | 'psychology'
+  | 'exit_management';
 
 export interface StrategyParamField {
   key: string;
@@ -516,6 +520,9 @@ export interface StrategyDefinition<TParams extends Record<string, unknown> = Re
   shortName: string;
   version: string;
   description: string;
+  isPromoted?: boolean;
+  promotedStrategyId?: string;
+  sourceCandidateId?: string;
   parameterSchema: StrategyParamField[];
   defaultParams: TParams;
   validateParams: (params: TParams) => { valid: boolean; errors: string[] };
@@ -583,6 +590,84 @@ export interface StrategyActiveConfig {
   selectedPresetId?: string | null;
   optimizerConfig?: PersistedOptimizerConfig | null;
   updatedAt: number;
+}
+
+export type GeneralOptimizerObjective =
+  | 'max_winrate_constrained'
+  | 'balanced_stability'
+  | 'max_risk_adjusted'
+  | 'profit_factor';
+
+export interface GeneralOptimizerParamSelection {
+  key: string;
+  enabled: boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  discreteValues?: Array<string | number | boolean>;
+}
+
+export interface GeneralOptimizerCandidateResult {
+  rank: number;
+  params: Record<string, unknown>;
+  changedKeys: string[];
+  stageLabel: string;
+  discoveryScore: number;
+  plateauStabilityPct: number;
+  discoverySummary: {
+    netProfitPercent: number;
+    profitFactor: number;
+    winRate: number;
+    maxDrawdownPercent: number;
+    returnOverMaxDrawdown: number;
+    totalClosedTrades: number;
+    expectancyPerTrade: number;
+  };
+  validationSummary: {
+    netProfitPercent: number;
+    profitFactor: number;
+    winRate: number;
+    maxDrawdownPercent: number;
+    returnOverMaxDrawdown: number;
+    totalClosedTrades: number;
+    expectancyPerTrade: number;
+  } | null;
+}
+
+export interface GeneralOptimizerAttributionEntry {
+  paramKey: string;
+  label: string;
+  bestValue: unknown;
+  baselineValue: unknown;
+  deltaObjective: number;
+  deltaWinRatePct: number;
+  deltaReturnPct: number;
+  effectType: 'single' | 'interaction';
+}
+
+export interface GeneralOptimizationRun {
+  id: string;
+  strategyId: string;
+  strategyName: string;
+  datasetId: string;
+  symbol: string;
+  timeframe: TimeframeId;
+  objective: GeneralOptimizerObjective;
+  selectedGroups: StrategyParamGroup[];
+  evaluationsCount: number;
+  durationMs: number;
+  baselineDiscovery: GeneralOptimizerCandidateResult['discoverySummary'];
+  baselineValidation: GeneralOptimizerCandidateResult['validationSummary'];
+  bestCandidate: GeneralOptimizerCandidateResult | null;
+  topCandidates: GeneralOptimizerCandidateResult[];
+  paretoHighlights: Array<{
+    objective: GeneralOptimizerObjective;
+    label: string;
+    candidate: GeneralOptimizerCandidateResult;
+  }>;
+  attribution: GeneralOptimizerAttributionEntry[];
+  warnings: string[];
+  createdAt: number;
 }
 
 export interface WorkspacePersistedState {

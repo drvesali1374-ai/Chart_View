@@ -15,6 +15,7 @@ import {
   describeStrategySpecFa,
   validateStrategySpec,
 } from '../src/core/discovery/evaluator';
+import { buildFeatureMatrix } from '../src/core/discovery/features';
 import { ALL_ARCHETYPES } from '../src/core/discovery/generator';
 import {
   deleteDiscoverySession,
@@ -35,6 +36,7 @@ import {
   evaluateCandidateFinalHoldoutOnce,
   evaluateCandidateNow,
   loadPreparedDatasetSplit,
+  optimizeCandidateTpSlParetoNow,
   pauseDiscoverySession,
   startDiscoverySessionLoop,
   stopDiscoverySession,
@@ -320,6 +322,22 @@ export function registerDiscoveryRoutes(app: Express): void {
     }
   });
 
+  app.post('/api/discovery/candidates/:id/optimize-tp-sl', (req, res) => {
+    try {
+      const saveBalancedVariant = req.body?.saveBalancedVariant !== false;
+      const out = optimizeCandidateTpSlParetoNow(req.params.id, { saveBalancedVariant });
+      res.json({
+        candidate: out.candidate,
+        evaluatedConfigsCount: out.result.evaluatedConfigsCount,
+        atrVsPctComparison: out.result.atrVsPctComparison,
+        paretoWinners: out.result.paretoWinners,
+        savedVariant: out.savedVariant,
+      });
+    } catch (err) {
+      mapErr(res, err, 'خطا در بهینه‌سازی مستقل TP/SL کاندید');
+    }
+  });
+
   app.post('/api/discovery/candidates/:id/holdout', (req, res) => {
     try {
       const confirmConsume = Boolean(req.body?.confirmConsume);
@@ -343,12 +361,23 @@ export function registerDiscoveryRoutes(app: Express): void {
       const segment = req.body?.segment === 'validation' ? 'validation' : 'discovery';
       const metrics = segment === 'validation' ? cand.validationMetrics : cand.discoveryMetrics;
       const primary = loadPreparedDatasetSplit(cand.datasetId, cand.timeframe);
+      const segCandles = segment === 'validation' ? primary.validationCandles : primary.discoveryCandles;
+      const fm = buildFeatureMatrix(segCandles, {
+        emaFastPeriod: cand.spec.emaFastPeriod,
+        emaSlowPeriod: cand.spec.emaSlowPeriod,
+        donchianPeriod: cand.spec.donchianPeriod,
+        atrPeriod: cand.spec.atrPeriod,
+        dataTier: primary.dataTier,
+        timeframe: cand.timeframe,
+        htfConfig: cand.spec.htfConfig,
+      });
       const overlay = buildCandidateChartOverlay({
         candidateId: cand.id,
         candidateName: cand.name,
         symbol: primary.dataset.symbol,
         timeframe: cand.timeframe,
         trades: metrics?.tradesSample ?? [],
+        htfSegments: fm.htfSegments,
       });
       res.json({
         datasetId: cand.datasetId,
@@ -435,13 +464,23 @@ export function registerDiscoveryRoutes(app: Express): void {
         crossDatasetIds: [],
         timeframe,
       });
-      const ds = getDataset(datasetId);
+      const primary = loadPreparedDatasetSplit(datasetId, evalRes.timeframe);
+      const valFm = buildFeatureMatrix(primary.validationCandles, {
+        emaFastPeriod: promo.spec.emaFastPeriod,
+        emaSlowPeriod: promo.spec.emaSlowPeriod,
+        donchianPeriod: promo.spec.donchianPeriod,
+        atrPeriod: promo.spec.atrPeriod,
+        dataTier: primary.dataTier,
+        timeframe: evalRes.timeframe,
+        htfConfig: promo.spec.htfConfig,
+      });
       const overlay = buildCandidateChartOverlay({
         candidateId: promo.id,
         candidateName: promo.name,
-        symbol: ds?.symbol ?? 'SYMBOL',
+        symbol: primary.dataset.symbol ?? 'SYMBOL',
         timeframe: evalRes.timeframe,
         trades: evalRes.validationMetrics.tradesSample,
+        htfSegments: valFm.htfSegments,
       });
       res.json({
         promoted: promo,

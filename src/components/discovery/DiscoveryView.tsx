@@ -41,6 +41,8 @@ import { PromotedStrategiesTab } from './PromotedStrategiesTab';
 interface DiscoveryViewProps {
   datasets: DatasetWithCompat[];
   selectedDatasetId: string | null;
+  onPromotedChanged?: () => Promise<void> | void;
+  onOpenPromotedInStrategy?: (promoted: PromotedStrategy) => void;
   onOpenOverlayOnChart: (payload: {
     datasetId: string;
     timeframe: TimeframeId;
@@ -71,6 +73,8 @@ const SESSION_BADGE: Record<DiscoverySession['status'], { label: string; cls: st
 export function DiscoveryView({
   datasets,
   selectedDatasetId,
+  onPromotedChanged,
+  onOpenPromotedInStrategy,
   onOpenOverlayOnChart,
 }: DiscoveryViewProps) {
   const [subTab, setSubTab] = useState<DiscoverySubTab>('engine');
@@ -307,7 +311,7 @@ export function DiscoveryView({
 
                 {/* Mode selector */}
                 <div>
-                  <label className="block text-slate-400 mb-1">حالت موتور ایده‌پردازی و جهش</label>
+                  <label className="block text-slate-400 mb-1">حالت موتور ایده‌پردازی و تکامل</label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -318,8 +322,8 @@ export function DiscoveryView({
                           : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      <div className="font-semibold">الگوریتمی محلی</div>
-                      <div className="text-[10px] opacity-80 mt-0.5">کاملاً قطعی و آفلاین</div>
+                      <div className="font-semibold">موتور محلی مستقل (اصلی)</div>
+                      <div className="text-[10px] opacity-80 mt-0.5">UCB1 + HTF + روان‌شناسی + پارتو TP/SL (بدون نیاز به کلید)</div>
                     </button>
                     <button
                       type="button"
@@ -330,19 +334,24 @@ export function DiscoveryView({
                           : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      <div className="font-semibold">Gemini Researcher</div>
-                      <div className="text-[10px] opacity-80 mt-0.5">هوش مصنوعی سرور-ساید</div>
+                      <div className="font-semibold">دستیار اختیاری Gemini</div>
+                      <div className="text-[10px] opacity-80 mt-0.5">کمکی ابری (دارای کش SQLite و سقف سهمیه)</div>
                     </button>
                   </div>
                   {aiStatus && (
                     <div
-                      className={`mt-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                      className={`mt-2 rounded-lg border px-2.5 py-1.5 text-[11px] space-y-0.5 ${
                         mode === 'gemini_researcher' && !aiStatus.configured
                           ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
                           : 'border-slate-800 bg-slate-950/70 text-slate-400'
                       }`}
                     >
-                      {aiStatus.message}
+                      <div>{aiStatus.message}</div>
+                      {(aiStatus.cacheEntries !== undefined || aiStatus.callsRemainingSessionBudget !== undefined) && (
+                        <div dir="ltr" className="text-[10px] font-mono text-slate-500">
+                          Cache: {aiStatus.cacheEntries ?? 0} entries · Budget remaining: {aiStatus.callsRemainingSessionBudget ?? 0}/hr
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -598,6 +607,55 @@ export function DiscoveryView({
                     </div>
                   )}
 
+                  {/* UCB1 Island Lineage Stats */}
+                  {activeSession.progress.lineageStats && activeSession.progress.lineageStats.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold text-slate-300">عملکرد خانواده‌های تکاملی (UCB1 Islands)</div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+                        {activeSession.progress.lineageStats.slice(0, 8).map((ln) => (
+                          <div key={ln.lineageTag} className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1.5">
+                            <div dir="ltr" className="text-slate-200 font-medium font-mono truncate">
+                              {ln.lineageTag}
+                            </div>
+                            <div dir="ltr" className="text-[10px] font-mono text-slate-400 mt-0.5">
+                              N={ln.attempts} · Pass={ln.validatedCount} · Best={ln.bestScore} · UCB={ln.ucbScore}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3 Pareto TP/SL Session Winners */}
+                  {activeSession.progress.paretoWinners && activeSession.progress.paretoWinners.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold text-emerald-300">۳ گزینه برتر پارتو TP/SL (خروجی Discovery + Validation)</div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+                        {activeSession.progress.paretoWinners.map((pw) => (
+                          <button
+                            key={pw.optionId}
+                            type="button"
+                            onClick={() => setInspectCandidateId(pw.candidateId)}
+                            className="text-right rounded-lg border border-emerald-500/30 bg-emerald-500/5 hover:border-emerald-400/60 p-2.5 space-y-1 cursor-pointer transition-colors"
+                          >
+                            <div className="font-semibold text-emerald-200 truncate">{pw.labelFa}</div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {pw.longExitSummary}
+                            </div>
+                            <div dir="ltr" className="font-mono text-slate-200">
+                              Disc: {pw.discoveryReturnPct}% (WR {pw.discoveryWinRatePct}%, PF {pw.discoveryProfitFactor})
+                            </div>
+                            {pw.validationReturnPct !== null && (
+                              <div dir="ltr" className="font-mono text-sky-300">
+                                Val: {pw.validationReturnPct}% (WR {pw.validationWinRatePct ?? 0}%, PF {pw.validationProfitFactor ?? 0})
+                              </div>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <div className="text-xs font-semibold text-slate-300 mb-1.5">گزارش زنده اجرای چرخه</div>
                     <div className="rounded-lg border border-slate-800 bg-slate-950/80 p-2.5 max-h-60 overflow-y-auto space-y-1.5 text-[11px]">
@@ -742,7 +800,11 @@ export function DiscoveryView({
           <PromotedStrategiesTab
             strategies={promoted}
             datasets={datasets}
-            onRefresh={() => void loadAll()}
+            onRefresh={() => {
+              void loadAll();
+              void onPromotedChanged?.();
+            }}
+            onOpenInStrategyWorkspace={onOpenPromotedInStrategy}
             onOpenOverlayOnChart={onOpenOverlayOnChart}
           />
         )}
@@ -755,7 +817,11 @@ export function DiscoveryView({
           onUpdated={(updated) => {
             setCandidates((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
           }}
-          onPromoted={() => void loadAll()}
+          onPromoted={() => {
+            void loadAll();
+            void onPromotedChanged?.();
+          }}
+          onOpenPromotedInStrategy={onOpenPromotedInStrategy}
           onOpenOverlayOnChart={onOpenOverlayOnChart}
         />
       )}

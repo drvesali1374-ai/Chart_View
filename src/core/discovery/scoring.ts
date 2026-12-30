@@ -12,7 +12,7 @@ import type {
   SideBreakdownStats,
   StrategySpec,
 } from '../../types/discovery';
-import { backtestStrategySpec, type BacktestSpecResult } from './evaluator';
+import { backtestStrategySpec, inferSlMode, inferTpMode, type BacktestSpecResult } from './evaluator';
 import type { FeatureMatrix } from './features';
 
 function round2(n: number): number {
@@ -105,14 +105,20 @@ function computeEquityQualityR2(curve: BacktestSpecResult['equityCurve']): numbe
   return round3(slope >= 0 ? r2 : -r2);
 }
 
-function perturbConditionValues(node: ConditionNode | null, scale: number): ConditionNode | null {
+const BINARY_OR_ENUM_FEATURES = new Set([
+  'sweepHighRejection',
+  'sweepLowRejection',
+  'utcHour',
+  'htfAtSupport',
+  'htfAtResistance',
+  'htfBreakoutRetestBull',
+  'htfBreakoutRetestBear',
+]);
+
+function perturbConditionValues(node: ConditionNode | null | undefined, scale: number): ConditionNode | null {
   if (!node) return null;
   if (node.type === 'leaf') {
-    if (
-      node.feature === 'sweepHighRejection' ||
-      node.feature === 'sweepLowRejection' ||
-      node.feature === 'utcHour'
-    ) {
+    if (BINARY_OR_ENUM_FEATURES.has(node.feature)) {
       return { ...node };
     }
     const delta = Math.abs(node.value) < 0.05 ? 0.05 * (scale - 1) : node.value * (scale - 1);
@@ -124,7 +130,19 @@ function perturbConditionValues(node: ConditionNode | null, scale: number): Cond
   };
 }
 
-function computeCompositeScore(m: Omit<CandidateMetrics, 'compositeScore'>): number {
+function scaleExitRule(exit: StrategySpec['longExit'], tpScale: number, slScale: number): StrategySpec['longExit'] {
+  const tpMode = inferTpMode(exit);
+  const slMode = inferSlMode(exit);
+  return {
+    ...exit,
+    tpAtrMult: tpMode === 'atr' && exit.tpAtrMult ? round2(exit.tpAtrMult * tpScale) : exit.tpAtrMult,
+    tpPct: tpMode === 'pct' && exit.tpPct ? round2(exit.tpPct * tpScale) : exit.tpPct,
+    slAtrMult: slMode === 'atr' && exit.slAtrMult ? round2(exit.slAtrMult * slScale) : exit.slAtrMult,
+    slPct: slMode === 'pct' && exit.slPct ? round2(exit.slPct * slScale) : exit.slPct,
+  };
+}
+
+export function computeCompositeScore(m: Omit<CandidateMetrics, 'compositeScore'>): number {
   if (m.blockedReason) return -100;
   if (m.tradeCount < 10) return round2(-35 + m.tradeCount * 1.2);
   const pfTerm = Math.max(-25, Math.min(25, (m.profitFactor - 1.0) * 28));
@@ -134,10 +152,25 @@ function computeCompositeScore(m: Omit<CandidateMetrics, 'compositeScore'>): num
   const stabTerm = ((m.blockStabilityPct - 50) / 50) * 12;
   const eqTerm = m.equityQualityR2 * 10;
   const tradeBonus = Math.min(8, Math.log10(m.tradeCount + 1) * 4);
+
+  // Reward realistic win rate ONLY when expectancy is genuinely positive & payoff isn't pathological
+  const healthyWrBonus =
+    m.expectancyR > 0.02 && m.payoffRatio >= 0.45 && m.winRatePct >= 45
+      ? Math.min(6, (m.winRatePct - 45) * 0.25)
+      : m.winRatePct < 30 && m.tradeCount >= 15
+      ? -4
+      : 0;
+
   const cost2x = m.costStress.find((c) => c.multiplier === 2);
   const stressBonus = cost2x && cost2x.netReturnPct > 0 ? 6 : cost2x && cost2x.netReturnPct < -5 ? -8 : 0;
-  const sensPenalty = m.paramSensitivity?.fragile ? -10 : m.paramSensitivity && m.paramSensitivity.robustnessPct >= 75 ? 5 : 0;
-  return round2(pfTerm + retTerm + expTerm + stabTerm + eqTerm + tradeBonus + stressBonus + sensPenalty - ddPenalty);
+  const sensPenalty = m.paramSensitivity?.fragile
+    ? -10
+    : m.paramSensitivity && m.paramSensitivity.robustnessPct >= 75
+    ? 5
+    : 0;
+  return round2(
+    pfTerm + retTerm + expTerm + stabTerm + eqTerm + tradeBonus + healthyWrBonus + stressBonus + sensPenalty - ddPenalty
+  );
 }
 
 export function evaluateCandidateMetrics(input: {
@@ -156,6 +189,7 @@ export function evaluateCandidateMetrics(input: {
     candles,
     spec,
     dataTier,
+    timeframe,
     costMultiplier: 1,
     precomputedMatrix: input.precomputedMatrix,
   });
@@ -269,7 +303,6 @@ export function evaluateCandidateMetrics(input: {
       ? (activeBlocks.filter((v) => v > 0).length / activeBlocks.length) * 100
       : 0;
 
-  // Long/Short, Regime, Session breakdowns
   const longStats = summarizeSide(trades.filter((t) => t.direction === 'long'));
   const shortStats = summarizeSide(trades.filter((t) => t.direction === 'short'));
 
@@ -297,7 +330,6 @@ export function evaluateCandidateMetrics(input: {
     };
   });
 
-  // Cost stress 1x / 2x / 3x
   const costStress: CostStressEntry[] = [
     {
       multiplier: 1,
@@ -311,12 +343,13 @@ export function evaluateCandidateMetrics(input: {
   ];
 
   let paramSensitivity: ParameterSensitivitySummary | undefined;
-  if (input.includeStressAndSensitivity && trades.length >= 8) {
+  if (input.includeStressAndSensitivity) {
     for (const mult of [2, 3] as const) {
       const sRun = backtestStrategySpec({
         candles,
         spec,
         dataTier,
+        timeframe,
         costMultiplier: mult,
         precomputedMatrix: input.precomputedMatrix,
       });
@@ -336,44 +369,31 @@ export function evaluateCandidateMetrics(input: {
       });
     }
 
-    // Neighborhood perturbation sensitivity (4 perturbed threshold/exit variants)
     const variants: number[] = [];
     const specsToTry: StrategySpec[] = [
       {
         ...spec,
+        longSetup: perturbConditionValues(spec.longSetup, 0.9),
+        shortSetup: perturbConditionValues(spec.shortSetup, 0.9),
         longEntry: perturbConditionValues(spec.longEntry, 0.9),
         shortEntry: perturbConditionValues(spec.shortEntry, 0.9),
       },
       {
         ...spec,
+        longSetup: perturbConditionValues(spec.longSetup, 1.1),
+        shortSetup: perturbConditionValues(spec.shortSetup, 1.1),
         longEntry: perturbConditionValues(spec.longEntry, 1.1),
         shortEntry: perturbConditionValues(spec.shortEntry, 1.1),
       },
       {
         ...spec,
-        longExit: {
-          ...spec.longExit,
-          tpAtrMult: spec.longExit.tpAtrMult ? round2(spec.longExit.tpAtrMult * 0.85) : null,
-          slAtrMult: spec.longExit.slAtrMult ? round2(spec.longExit.slAtrMult * 0.9) : null,
-        },
-        shortExit: {
-          ...spec.shortExit,
-          tpAtrMult: spec.shortExit.tpAtrMult ? round2(spec.shortExit.tpAtrMult * 0.85) : null,
-          slAtrMult: spec.shortExit.slAtrMult ? round2(spec.shortExit.slAtrMult * 0.9) : null,
-        },
+        longExit: scaleExitRule(spec.longExit, 0.85, 0.9),
+        shortExit: scaleExitRule(spec.shortExit, 0.85, 0.9),
       },
       {
         ...spec,
-        longExit: {
-          ...spec.longExit,
-          tpAtrMult: spec.longExit.tpAtrMult ? round2(spec.longExit.tpAtrMult * 1.15) : null,
-          slAtrMult: spec.longExit.slAtrMult ? round2(spec.longExit.slAtrMult * 1.1) : null,
-        },
-        shortExit: {
-          ...spec.shortExit,
-          tpAtrMult: spec.shortExit.tpAtrMult ? round2(spec.shortExit.tpAtrMult * 1.15) : null,
-          slAtrMult: spec.shortExit.slAtrMult ? round2(spec.shortExit.slAtrMult * 1.1) : null,
-        },
+        longExit: scaleExitRule(spec.longExit, 1.15, 1.1),
+        shortExit: scaleExitRule(spec.shortExit, 1.15, 1.1),
       },
     ];
     for (const vs of specsToTry) {
@@ -381,6 +401,7 @@ export function evaluateCandidateMetrics(input: {
         candles,
         spec: vs,
         dataTier,
+        timeframe,
         costMultiplier: 1,
         precomputedMatrix: input.precomputedMatrix,
       });

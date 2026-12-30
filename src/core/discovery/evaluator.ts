@@ -1,10 +1,11 @@
-import type { Candle, DatasetDataTier, StrategyOverlayDataset, TimeframeId } from '../../types/market';
+import type { Candle, DatasetDataTier, StrategyKeyLevelSegment, StrategyOverlayDataset, TimeframeId } from '../../types/market';
 import type {
   CompareOp,
   ConditionLeaf,
   ConditionNode,
   DiscoveryEquityPoint,
   DiscoveryTrade,
+  ExitDistanceMode,
   ExitRuleSpec,
   FeatureId,
   RegimeGateMode,
@@ -37,15 +38,75 @@ export function collectReferencedFeatures(node: ConditionNode | null | undefined
 export function getSpecReferencedFeatures(spec: StrategySpec): FeatureId[] {
   const set = new Set<FeatureId>();
   collectReferencedFeatures(spec.noTradeFilter, set);
+  collectReferencedFeatures(spec.longSetup, set);
+  collectReferencedFeatures(spec.shortSetup, set);
   collectReferencedFeatures(spec.longEntry, set);
   collectReferencedFeatures(spec.shortEntry, set);
   collectReferencedFeatures(spec.longExit?.conditionalExit, set);
   collectReferencedFeatures(spec.shortExit?.conditionalExit, set);
+  if (spec.regimeAdaptive?.enabled) {
+    collectReferencedFeatures(spec.regimeAdaptive.trendLongExit?.conditionalExit, set);
+    collectReferencedFeatures(spec.regimeAdaptive.trendShortExit?.conditionalExit, set);
+    collectReferencedFeatures(spec.regimeAdaptive.rangeLongExit?.conditionalExit, set);
+    collectReferencedFeatures(spec.regimeAdaptive.rangeShortExit?.conditionalExit, set);
+  }
   return Array.from(set);
 }
 
 export function specRequiresNativeOrderflow(spec: StrategySpec): boolean {
   return getSpecReferencedFeatures(spec).some((f) => ORDERFLOW_NATIVE_FEATURES.has(f));
+}
+
+export function inferTpMode(rule: ExitRuleSpec): ExitDistanceMode {
+  if (rule.tpMode === 'atr' || rule.tpMode === 'pct' || rule.tpMode === 'none') {
+    return rule.tpMode;
+  }
+  if (rule.tpAtrMult !== null && rule.tpAtrMult !== undefined) return 'atr';
+  if (rule.tpPct !== null && rule.tpPct !== undefined) return 'pct';
+  return 'none';
+}
+
+export function inferSlMode(rule: ExitRuleSpec): ExitDistanceMode {
+  if (rule.slMode === 'atr' || rule.slMode === 'pct' || rule.slMode === 'none') {
+    return rule.slMode;
+  }
+  if (rule.slAtrMult !== null && rule.slAtrMult !== undefined) return 'atr';
+  if (rule.slPct !== null && rule.slPct !== undefined) return 'pct';
+  return 'none';
+}
+
+/**
+ * Strictly separates ATR-multiple vs Fixed-% TP/SL calculation.
+ * Never mixes both via Math.min.
+ */
+export function resolveExitDistances(
+  rule: ExitRuleSpec,
+  fillPrice: number,
+  entryAtr: number
+): {
+  tpDist: number | null;
+  slDist: number | null;
+  tpMode: ExitDistanceMode;
+  slMode: ExitDistanceMode;
+} {
+  const tpMode = inferTpMode(rule);
+  const slMode = inferSlMode(rule);
+
+  let tpDist: number | null = null;
+  if (tpMode === 'atr' && rule.tpAtrMult !== null && rule.tpAtrMult !== undefined && rule.tpAtrMult > 0) {
+    tpDist = rule.tpAtrMult * entryAtr;
+  } else if (tpMode === 'pct' && rule.tpPct !== null && rule.tpPct !== undefined && rule.tpPct > 0) {
+    tpDist = (fillPrice * rule.tpPct) / 100;
+  }
+
+  let slDist: number | null = null;
+  if (slMode === 'atr' && rule.slAtrMult !== null && rule.slAtrMult !== undefined && rule.slAtrMult > 0) {
+    slDist = rule.slAtrMult * entryAtr;
+  } else if (slMode === 'pct' && rule.slPct !== null && rule.slPct !== undefined && rule.slPct > 0) {
+    slDist = (fillPrice * rule.slPct) / 100;
+  }
+
+  return { tpDist, slDist, tpMode, slMode };
 }
 
 function validateConditionNode(node: unknown, path: string, errors: string[], depth = 0): void {
@@ -103,11 +164,21 @@ function validateExitRule(exit: unknown, path: string, errors: string[]): void {
       errors.push(`${path}.${key}: باید بین ${min} تا ${max} باشد`);
     }
   };
-  checkOptRange('tpAtrMult', 0.3, 25);
-  checkOptRange('slAtrMult', 0.3, 15);
+  if (e.tpMode !== undefined && e.tpMode !== 'atr' && e.tpMode !== 'pct' && e.tpMode !== 'none') {
+    errors.push(`${path}.tpMode نامعتبر است`);
+  }
+  if (e.slMode !== undefined && e.slMode !== 'atr' && e.slMode !== 'pct' && e.slMode !== 'none') {
+    errors.push(`${path}.slMode نامعتبر است`);
+  }
+  checkOptRange('tpAtrMult', 0.25, 25);
+  checkOptRange('slAtrMult', 0.25, 15);
   checkOptRange('tpPct', 0.1, 100);
   checkOptRange('slPct', 0.1, 50);
-  checkOptRange('trailingAtrMult', 0.4, 15);
+  checkOptRange('breakevenTriggerAtrMult', 0.2, 15);
+  checkOptRange('breakevenOffsetAtrMult', -0.5, 3);
+  checkOptRange('partialTpAtrMult', 0.25, 15);
+  checkOptRange('partialTpClosePct', 10, 90);
+  checkOptRange('trailingAtrMult', 0.35, 15);
   checkOptRange('trailingActivateAtrMult', 0, 15);
   checkOptRange('maxHoldBars', 1, 500);
   if (e.conditionalExit !== null && e.conditionalExit !== undefined) {
@@ -136,7 +207,7 @@ export function validateStrategySpec(raw: unknown): {
     return { valid: false, errors: ['StrategySpec باید یک شیء JSON معتبر باشد'] };
   }
   const s = raw as Record<string, unknown>;
-  if (s.schemaVersion !== 1) errors.push('schemaVersion باید 1 باشد');
+  if (s.schemaVersion !== 1 && s.schemaVersion !== 2) errors.push('schemaVersion باید 1 یا 2 باشد');
   if (typeof s.name !== 'string' || s.name.trim().length < 2) errors.push('نام استراتژی الزامی است');
   if (s.directionMode !== 'both' && s.directionMode !== 'long_only' && s.directionMode !== 'short_only') {
     errors.push('directionMode باید both / long_only / short_only باشد');
@@ -156,6 +227,18 @@ export function validateStrategySpec(raw: unknown): {
   if (s.noTradeFilter !== null && s.noTradeFilter !== undefined) {
     validateConditionNode(s.noTradeFilter, 'noTradeFilter', errors);
   }
+  if (s.longSetup !== null && s.longSetup !== undefined) {
+    validateConditionNode(s.longSetup, 'longSetup', errors);
+  }
+  if (s.shortSetup !== null && s.shortSetup !== undefined) {
+    validateConditionNode(s.shortSetup, 'shortSetup', errors);
+  }
+  if (s.setupValidBars !== null && s.setupValidBars !== undefined) {
+    const svb = Number(s.setupValidBars);
+    if (!Number.isFinite(svb) || svb < 1 || svb > 48) {
+      errors.push('setupValidBars باید بین ۱ تا ۴۸ کندل باشد');
+    }
+  }
   if (s.directionMode === 'both' || s.directionMode === 'long_only') {
     if (!s.longEntry) errors.push('شرط ورود Long در این حالت جهت الزامی است');
     else validateConditionNode(s.longEntry, 'longEntry', errors);
@@ -167,6 +250,14 @@ export function validateStrategySpec(raw: unknown): {
 
   validateExitRule(s.longExit, 'longExit', errors);
   validateExitRule(s.shortExit, 'shortExit', errors);
+
+  if (s.regimeAdaptive && typeof s.regimeAdaptive === 'object') {
+    const ra = s.regimeAdaptive as Record<string, unknown>;
+    if (ra.trendLongExit) validateExitRule(ra.trendLongExit, 'regimeAdaptive.trendLongExit', errors);
+    if (ra.trendShortExit) validateExitRule(ra.trendShortExit, 'regimeAdaptive.trendShortExit', errors);
+    if (ra.rangeLongExit) validateExitRule(ra.rangeLongExit, 'regimeAdaptive.rangeLongExit', errors);
+    if (ra.rangeShortExit) validateExitRule(ra.rangeShortExit, 'regimeAdaptive.rangeShortExit', errors);
+  }
 
   const sz = s.sizing as Record<string, unknown> | undefined;
   if (!sz || typeof sz !== 'object') {
@@ -224,7 +315,7 @@ function evalLeaf(leaf: ConditionLeaf, fm: FeatureMatrix, t: number): boolean {
   }
 }
 
-export function evalCondition(node: ConditionNode | null, fm: FeatureMatrix, t: number): boolean {
+export function evalCondition(node: ConditionNode | null | undefined, fm: FeatureMatrix, t: number): boolean {
   if (!node) return false;
   if (node.type === 'leaf') return evalLeaf(node, fm, t);
   if (node.combinator === 'all') {
@@ -256,6 +347,27 @@ function passesRegimeGate(gate: RegimeGateMode, fm: FeatureMatrix, t: number): b
   }
 }
 
+function pickActiveExitRule(
+  spec: StrategySpec,
+  direction: 'long' | 'short',
+  fm: FeatureMatrix,
+  signalBarIdx: number
+): ExitRuleSpec {
+  const fallback = direction === 'long' ? spec.longExit : spec.shortExit;
+  const ra = spec.regimeAdaptive;
+  if (!ra?.enabled) return fallback;
+  const thr = ra.trendThreshold ?? 0.30;
+  const metricVal =
+    ra.trendMetric === 'regimeTrendScore'
+      ? Math.abs(fm.values.regimeTrendScore[signalBarIdx] ?? 0)
+      : (fm.values.pathEfficiency24[signalBarIdx] ?? 0);
+  const isTrending = metricVal >= thr;
+  if (direction === 'long') {
+    return (isTrending ? ra.trendLongExit : ra.rangeLongExit) ?? fallback;
+  }
+  return (isTrending ? ra.trendShortExit : ra.rangeShortExit) ?? fallback;
+}
+
 export interface BacktestSpecResult {
   blockedReason: string | null;
   initialCapital: number;
@@ -265,19 +377,22 @@ export interface BacktestSpecResult {
   equityCurve: DiscoveryEquityPoint[];
   ambiguousBarsCount: number;
   dataTier: DatasetDataTier;
+  htfSegments: StrategyKeyLevelSegment[];
 }
 
 /**
  * Strictly causal deterministic backtest runner for declarative StrategySpec blueprints.
- * - Evaluates signals on CLOSED bar `t`.
+ * - Evaluates setups and triggers on CLOSED bar `t`.
+ * - Resolves TP/SL strictly per explicit tpMode/slMode (`atr` vs `pct` vs `none`).
+ * - Supports partial TP, breakeven stop move, trailing stop, time stop, and regime-adaptive exits.
  * - Executes entries and conditional exits on NEXT bar open `t + 1` (with adverse slippage).
  * - Resolves ambiguous same-bar TP/SL touches conservatively as SL.
- * - Never executes arbitrary code / eval.
  */
 export function backtestStrategySpec(input: {
   candles: Candle[];
   spec: StrategySpec;
   dataTier: DatasetDataTier;
+  timeframe?: TimeframeId;
   initialCapital?: number;
   costMultiplier?: number;
   precomputedMatrix?: FeatureMatrix;
@@ -291,7 +406,7 @@ export function backtestStrategySpec(input: {
   if (needsOrderflow && dataTier !== 'orderflow_native') {
     return {
       blockedReason:
-        'این کاندید از ویژگی‌های جریان سفارش بومی (Taker Imbalance) استفاده می‌کند و روی داده ohlcv_only مسدود است (جایگزینی با CLV مجاز نیست).',
+        'این کاندید از ویژگی‌های جریان سفارش بومی (Taker Imbalance / Orderflow Absorption) استفاده می‌کند و روی داده ohlcv_only مسدود است (جایگزینی با CLV مجاز نیست).',
       initialCapital,
       finalEquity: initialCapital,
       totalCostsPaid: 0,
@@ -299,6 +414,7 @@ export function backtestStrategySpec(input: {
       equityCurve: [],
       ambiguousBarsCount: 0,
       dataTier,
+      htfSegments: [],
     };
   }
 
@@ -315,6 +431,7 @@ export function backtestStrategySpec(input: {
       equityCurve: [],
       ambiguousBarsCount: 0,
       dataTier,
+      htfSegments: [],
     };
   }
 
@@ -327,6 +444,8 @@ export function backtestStrategySpec(input: {
           donchianPeriod: spec.donchianPeriod,
           atrPeriod: spec.atrPeriod,
           dataTier,
+          timeframe: input.timeframe ?? '5m',
+          htfConfig: spec.htfConfig ?? null,
         });
 
   if (needsOrderflow && !fm.hasNativeOrderflow) {
@@ -340,6 +459,7 @@ export function backtestStrategySpec(input: {
       equityCurve: [],
       ambiguousBarsCount: 0,
       dataTier,
+      htfSegments: fm.htfSegments,
     };
   }
 
@@ -362,12 +482,20 @@ export function backtestStrategySpec(input: {
     signalTimeMs: number;
     entryTimeMs: number;
     entryPrice: number;
-    qty: number;
+    initialQty: number;
+    remainingQty: number;
     notionalValue: number;
     entryFee: number;
+    realizedPartialGross: number;
+    realizedPartialExitFee: number;
+    partialTaken: boolean;
+    partialPrice: number | null;
+    partialCloseFraction: number;
+    breakevenMoved: boolean;
     entryAtr: number;
     slPrice: number | null;
     tpPrice: number | null;
+    activeRule: ExitRuleSpec;
     initialRiskPerUnit: number | null;
     bestPrice: number;
     trailingActive: boolean;
@@ -378,6 +506,8 @@ export function backtestStrategySpec(input: {
   let pos: OpenPos | null = null;
   let pendingEntry: { direction: 'long' | 'short'; signalBarIdx: number } | null = null;
   let pendingExitReason: DiscoveryTrade['exitReason'] | null = null;
+  let longSetupArmedUntil = -1;
+  let shortSetupArmedUntil = -1;
 
   const closePosition = (
     exitBarIdx: number,
@@ -390,25 +520,26 @@ export function backtestStrategySpec(input: {
       pos.direction === 'long'
         ? rawExitPrice * (1 - slipRate)
         : rawExitPrice * (1 + slipRate);
-    const exitNotional = fillPrice * pos.qty;
-    const exitFee = exitNotional * feeRate;
-    const grossPnl =
+    const exitNotional = fillPrice * pos.remainingQty;
+    const remainingExitFee = exitNotional * feeRate;
+    const remainingGross =
       pos.direction === 'long'
-        ? (fillPrice - pos.entryPrice) * pos.qty
-        : (pos.entryPrice - fillPrice) * pos.qty;
-    const costPaid = pos.entryFee + exitFee;
+        ? (fillPrice - pos.entryPrice) * pos.remainingQty
+        : (pos.entryPrice - fillPrice) * pos.remainingQty;
+
+    const grossPnl = pos.realizedPartialGross + remainingGross;
+    const costPaid = pos.entryFee + pos.realizedPartialExitFee + remainingExitFee;
     const netPnl = grossPnl - costPaid;
     const equityBefore = equity;
     equity += netPnl;
     totalCostsPaid += costPaid;
     if (ambiguousBar) ambiguousBarsCount++;
 
-    const rMult =
+    const denomRisk =
       pos.initialRiskPerUnit && pos.initialRiskPerUnit > 0
-        ? (pos.direction === 'long' ? fillPrice - pos.entryPrice : pos.entryPrice - fillPrice) /
-            pos.initialRiskPerUnit -
-          costPaid / (pos.initialRiskPerUnit * pos.qty)
+        ? pos.initialRiskPerUnit * pos.initialQty
         : null;
+    const rMult = denomRisk !== null ? netPnl / denomRisk : null;
 
     trades.push({
       id: `dt_${trades.length + 1}_${pos.entryBarIdx}`,
@@ -421,7 +552,7 @@ export function backtestStrategySpec(input: {
       exitTimeMs: candles[exitBarIdx].closeTime,
       entryPrice: pos.entryPrice,
       exitPrice: fillPrice,
-      qty: pos.qty,
+      qty: pos.initialQty,
       notionalValue: pos.notionalValue,
       slPrice: pos.slPrice,
       tpPrice: pos.tpPrice,
@@ -453,22 +584,8 @@ export function backtestStrategySpec(input: {
       direction === 'long' ? c.open * (1 + slipRate) : c.open * (1 - slipRate);
     if (!Number.isFinite(fillPrice) || fillPrice <= 0) return null;
 
-    const exitRule: ExitRuleSpec = direction === 'long' ? spec.longExit : spec.shortExit;
-
-    // Resolve SL & TP distances
-    let slDist: number | null = null;
-    if (exitRule.slAtrMult !== null) slDist = exitRule.slAtrMult * entryAtr;
-    if (exitRule.slPct !== null) {
-      const dPct = (fillPrice * exitRule.slPct) / 100;
-      slDist = slDist === null ? dPct : Math.min(slDist, dPct);
-    }
-
-    let tpDist: number | null = null;
-    if (exitRule.tpAtrMult !== null) tpDist = exitRule.tpAtrMult * entryAtr;
-    if (exitRule.tpPct !== null) {
-      const dPct = (fillPrice * exitRule.tpPct) / 100;
-      tpDist = tpDist === null ? dPct : Math.min(tpDist, dPct);
-    }
+    const activeRule = pickActiveExitRule(spec, direction, fm, signalBarIdx);
+    const { slDist, tpDist } = resolveExitDistances(activeRule, fillPrice, entryAtr);
 
     // Sizing
     const maxNotional = (equity * spec.sizing.maxNotionalPct) / 100;
@@ -497,6 +614,21 @@ export function backtestStrategySpec(input: {
           : fillPrice - tpDist
         : null;
 
+    let partialPrice: number | null = null;
+    let partialCloseFraction = 0;
+    if (
+      activeRule.partialTpAtrMult &&
+      activeRule.partialTpAtrMult > 0 &&
+      activeRule.partialTpClosePct &&
+      activeRule.partialTpClosePct > 0
+    ) {
+      const pDist = activeRule.partialTpAtrMult * entryAtr;
+      if (tpDist === null || pDist < tpDist * 0.92) {
+        partialPrice = direction === 'long' ? fillPrice + pDist : fillPrice - pDist;
+        partialCloseFraction = Math.min(0.85, Math.max(0.1, activeRule.partialTpClosePct / 100));
+      }
+    }
+
     const dayKey = Math.floor(c.openTime / 86_400_000);
     tradesByUtcDay.set(dayKey, (tradesByUtcDay.get(dayKey) ?? 0) + 1);
 
@@ -511,12 +643,20 @@ export function backtestStrategySpec(input: {
       signalTimeMs: candles[signalBarIdx].closeTime,
       entryTimeMs: c.openTime,
       entryPrice: fillPrice,
-      qty,
+      initialQty: qty,
+      remainingQty: qty,
       notionalValue: notional,
       entryFee,
+      realizedPartialGross: 0,
+      realizedPartialExitFee: 0,
+      partialTaken: false,
+      partialPrice,
+      partialCloseFraction,
+      breakevenMoved: false,
       entryAtr,
       slPrice,
       tpPrice,
+      activeRule,
       initialRiskPerUnit: slDist !== null && slDist > 0 ? slDist : entryAtr,
       bestPrice: fillPrice,
       trailingActive: false,
@@ -545,12 +685,12 @@ export function backtestStrategySpec(input: {
       pendingEntry = null;
     }
 
-    // 3. Intra-bar SL/TP/Trailing evaluation on existing position
+    // 3. Intra-bar SL/Partial/TP/Breakeven/Trailing evaluation on existing position
     if (pos) {
-      const rule = pos.direction === 'long' ? spec.longExit : spec.shortExit;
+      const rule = pos.activeRule;
       let hitSl = false;
       let hitTp = false;
-      let slExitPrice = pos.slPrice;
+      const slExitPrice = pos.slPrice;
 
       if (pos.direction === 'long') {
         if (pos.slPrice !== null && c.low <= pos.slPrice) hitSl = true;
@@ -565,28 +705,79 @@ export function backtestStrategySpec(input: {
         closePosition(t, slExitPrice, pos.trailingActive ? 'trailing_sl' : 'sl', true);
       } else if (hitSl && slExitPrice !== null) {
         closePosition(t, slExitPrice, pos.trailingActive ? 'trailing_sl' : 'sl', false);
-      } else if (hitTp && pos.tpPrice !== null) {
-        closePosition(t, pos.tpPrice, 'tp', false);
       } else {
-        // Update trailing stop strictly AFTER checking current bar's prior SL
-        if (rule.trailingAtrMult !== null) {
-          const activateDist = (rule.trailingActivateAtrMult ?? 0) * pos.entryAtr;
+        // Check Partial TP cleanly if SL wasn't hit
+        if (!pos.partialTaken && pos.partialPrice !== null && pos.partialCloseFraction > 0) {
+          const hitPartial =
+            pos.direction === 'long' ? c.high >= pos.partialPrice : c.low <= pos.partialPrice;
+          if (hitPartial) {
+            const fillPartial =
+              pos.direction === 'long'
+                ? pos.partialPrice * (1 - slipRate)
+                : pos.partialPrice * (1 + slipRate);
+            const closeQty = pos.remainingQty * pos.partialCloseFraction;
+            pos.realizedPartialGross +=
+              pos.direction === 'long'
+                ? (fillPartial - pos.entryPrice) * closeQty
+                : (pos.entryPrice - fillPartial) * closeQty;
+            pos.realizedPartialExitFee += fillPartial * closeQty * feeRate;
+            pos.remainingQty -= closeQty;
+            pos.partialTaken = true;
+          }
+        }
+
+        if (hitTp && pos.tpPrice !== null) {
+          closePosition(t, pos.tpPrice, 'tp', false);
+        } else {
+          // Track favorable extreme strictly for next-bar Breakeven / Trailing SL
           if (pos.direction === 'long') {
             if (c.high > pos.bestPrice) pos.bestPrice = c.high;
-            if (pos.bestPrice - pos.entryPrice >= activateDist) {
-              const candSl = pos.bestPrice - rule.trailingAtrMult * pos.entryAtr;
-              if (pos.slPrice === null || candSl > pos.slPrice) {
-                pos.slPrice = candSl;
-                pos.trailingActive = true;
-              }
-            }
           } else {
             if (c.low < pos.bestPrice) pos.bestPrice = c.low;
-            if (pos.entryPrice - pos.bestPrice >= activateDist) {
-              const candSl = pos.bestPrice + rule.trailingAtrMult * pos.entryAtr;
-              if (pos.slPrice === null || candSl < pos.slPrice) {
-                pos.slPrice = candSl;
-                pos.trailingActive = true;
+          }
+
+          // Breakeven transfer
+          if (
+            !pos.breakevenMoved &&
+            rule.breakevenTriggerAtrMult !== null &&
+            rule.breakevenTriggerAtrMult !== undefined &&
+            rule.breakevenTriggerAtrMult > 0
+          ) {
+            const trigDist = rule.breakevenTriggerAtrMult * pos.entryAtr;
+            const offsetDist = (rule.breakevenOffsetAtrMult ?? 0.05) * pos.entryAtr;
+            if (pos.direction === 'long' && pos.bestPrice - pos.entryPrice >= trigDist) {
+              const beSl = pos.entryPrice + offsetDist;
+              if (pos.slPrice === null || beSl > pos.slPrice) {
+                pos.slPrice = beSl;
+              }
+              pos.breakevenMoved = true;
+            } else if (pos.direction === 'short' && pos.entryPrice - pos.bestPrice >= trigDist) {
+              const beSl = pos.entryPrice - offsetDist;
+              if (pos.slPrice === null || beSl < pos.slPrice) {
+                pos.slPrice = beSl;
+              }
+              pos.breakevenMoved = true;
+            }
+          }
+
+          // Trailing stop update strictly AFTER checking current bar's prior SL
+          if (rule.trailingAtrMult !== null && rule.trailingAtrMult !== undefined) {
+            const activateDist = (rule.trailingActivateAtrMult ?? 0) * pos.entryAtr;
+            if (pos.direction === 'long') {
+              if (pos.bestPrice - pos.entryPrice >= activateDist) {
+                const candSl = pos.bestPrice - rule.trailingAtrMult * pos.entryAtr;
+                if (pos.slPrice === null || candSl > pos.slPrice) {
+                  pos.slPrice = candSl;
+                  pos.trailingActive = true;
+                }
+              }
+            } else {
+              if (pos.entryPrice - pos.bestPrice >= activateDist) {
+                const candSl = pos.bestPrice + rule.trailingAtrMult * pos.entryAtr;
+                if (pos.slPrice === null || candSl < pos.slPrice) {
+                  pos.slPrice = candSl;
+                  pos.trailingActive = true;
+                }
               }
             }
           }
@@ -599,13 +790,12 @@ export function backtestStrategySpec(input: {
     if (pos) {
       const unreal =
         pos.direction === 'long'
-          ? (c.close - pos.entryPrice) * pos.qty
-          : (pos.entryPrice - c.close) * pos.qty;
-      mtmEquity = equity + unreal - pos.entryFee;
+          ? (c.close - pos.entryPrice) * pos.remainingQty
+          : (pos.entryPrice - c.close) * pos.remainingQty;
+      mtmEquity = equity + pos.realizedPartialGross + unreal - pos.entryFee - pos.realizedPartialExitFee;
     }
     if (mtmEquity > peakEquity) peakEquity = mtmEquity;
     const ddPct = peakEquity > 0 ? ((peakEquity - mtmEquity) / peakEquity) * 100 : 0;
-    // Downsample curve points gently for massive series (max ~240 points)
     if (t % Math.max(1, Math.floor(n / 220)) === 0 || t === n - 1) {
       equityCurve.push({
         timeMs: c.closeTime,
@@ -615,20 +805,30 @@ export function backtestStrategySpec(input: {
       });
     }
 
-    // 5. Evaluate CLOSED bar `t` signals for execution at `t + 1` open
+    // 5. Evaluate CLOSED bar `t` setups & triggers for execution at `t + 1` open
     if (t >= n - 1) continue;
 
+    if (spec.longSetup) {
+      if (evalCondition(spec.longSetup, fm, t)) {
+        longSetupArmedUntil = t + Math.max(1, spec.setupValidBars ?? 4);
+      }
+    }
+    if (spec.shortSetup) {
+      if (evalCondition(spec.shortSetup, fm, t)) {
+        shortSetupArmedUntil = t + Math.max(1, spec.setupValidBars ?? 4);
+      }
+    }
+
     if (pos) {
-      const rule = pos.direction === 'long' ? spec.longExit : spec.shortExit;
+      const rule = pos.activeRule;
       const barsHeld = t - pos.entryBarIdx + 1;
-      if (rule.maxHoldBars !== null && barsHeld >= rule.maxHoldBars) {
+      if (rule.maxHoldBars !== null && rule.maxHoldBars !== undefined && barsHeld >= rule.maxHoldBars) {
         pendingExitReason = 'time_stop';
       } else if (rule.conditionalExit && evalCondition(rule.conditionalExit, fm, t)) {
         pendingExitReason = 'conditional_exit';
       }
     }
 
-    // Evaluate entry conditions
     const blockedByNoTrade = spec.noTradeFilter ? evalCondition(spec.noTradeFilter, fm, t) : false;
     const regimeOk = passesRegimeGate(spec.regimeGate, fm, t);
     const cooldownOk = t - lastExitBarIdx >= spec.sizing.cooldownBars;
@@ -638,19 +838,26 @@ export function backtestStrategySpec(input: {
       (tradesByUtcDay.get(dayKey) ?? 0) < spec.sizing.maxDailyTrades;
 
     if (!blockedByNoTrade && regimeOk && cooldownOk && dailyOk && (!pos || spec.sizing.allowReverse)) {
+      const longSetupOk = !spec.longSetup || t <= longSetupArmedUntil;
+      const shortSetupOk = !spec.shortSetup || t <= shortSetupArmedUntil;
+
       const longSig =
+        longSetupOk &&
         (spec.directionMode === 'both' || spec.directionMode === 'long_only') &&
         spec.longEntry !== null &&
         evalCondition(spec.longEntry, fm, t);
       const shortSig =
+        shortSetupOk &&
         (spec.directionMode === 'both' || spec.directionMode === 'short_only') &&
         spec.shortEntry !== null &&
         evalCondition(spec.shortEntry, fm, t);
 
       if (longSig && !shortSig) {
         pendingEntry = { direction: 'long', signalBarIdx: t };
+        longSetupArmedUntil = -1;
       } else if (shortSig && !longSig) {
         pendingEntry = { direction: 'short', signalBarIdx: t };
+        shortSetupArmedUntil = -1;
       }
     }
   }
@@ -672,6 +879,7 @@ export function backtestStrategySpec(input: {
     equityCurve,
     ambiguousBarsCount,
     dataTier,
+    htfSegments: fm.htfSegments,
   };
 }
 
@@ -688,7 +896,7 @@ const OP_LABELS_FA: Record<CompareOp, string> = {
   cross_below: 'عبور رو به پایین از',
 };
 
-export function describeConditionFa(node: ConditionNode | null): string {
+export function describeConditionFa(node: ConditionNode | null | undefined): string {
   if (!node) return '—';
   if (node.type === 'leaf') {
     const label = FEATURE_CATALOG[node.feature]?.labelFa ?? node.feature;
@@ -702,14 +910,24 @@ export function describeConditionFa(node: ConditionNode | null): string {
 
 export function describeExitFa(exit: ExitRuleSpec): string {
   const parts: string[] = [];
-  if (exit.tpAtrMult !== null) parts.push(`TP = ${exit.tpAtrMult.toFixed(2)}×ATR`);
-  if (exit.tpPct !== null) parts.push(`TP = ${exit.tpPct.toFixed(2)}%`);
-  if (exit.slAtrMult !== null) parts.push(`SL = ${exit.slAtrMult.toFixed(2)}×ATR`);
-  if (exit.slPct !== null) parts.push(`SL = ${exit.slPct.toFixed(2)}%`);
-  if (exit.trailingAtrMult !== null) {
+  const tpMode = inferTpMode(exit);
+  const slMode = inferSlMode(exit);
+  if (tpMode === 'atr' && exit.tpAtrMult !== null) parts.push(`TP = ${exit.tpAtrMult.toFixed(2)}×ATR`);
+  else if (tpMode === 'pct' && exit.tpPct !== null) parts.push(`TP = ${exit.tpPct.toFixed(2)}%`);
+  if (slMode === 'atr' && exit.slAtrMult !== null) parts.push(`SL = ${exit.slAtrMult.toFixed(2)}×ATR`);
+  else if (slMode === 'pct' && exit.slPct !== null) parts.push(`SL = ${exit.slPct.toFixed(2)}%`);
+  if (exit.partialTpAtrMult && exit.partialTpClosePct) {
+    parts.push(`Partial TP = ${exit.partialTpClosePct}% @ ${exit.partialTpAtrMult.toFixed(2)}×ATR`);
+  }
+  if (exit.breakevenTriggerAtrMult) {
+    parts.push(`BE @ ${exit.breakevenTriggerAtrMult.toFixed(2)}×ATR`);
+  }
+  if (exit.trailingAtrMult !== null && exit.trailingAtrMult !== undefined) {
     parts.push(`Trailing = ${exit.trailingAtrMult.toFixed(2)}×ATR`);
   }
-  if (exit.maxHoldBars !== null) parts.push(`Time Stop = ${exit.maxHoldBars} کندل`);
+  if (exit.maxHoldBars !== null && exit.maxHoldBars !== undefined) {
+    parts.push(`Time Stop = ${exit.maxHoldBars} کندل`);
+  }
   if (exit.conditionalExit) parts.push(`خروج شرطی: ${describeConditionFa(exit.conditionalExit)}`);
   return parts.length > 0 ? parts.join(' | ') : '—';
 }
@@ -726,6 +944,8 @@ export const REGIME_GATE_LABELS_FA: Record<RegimeGateMode, string> = {
 export function describeStrategySpecFa(spec: StrategySpec): {
   regimeLabel: string;
   noTradeText: string;
+  longSetupText: string;
+  shortSetupText: string;
   longEntryText: string;
   shortEntryText: string;
   longExitText: string;
@@ -735,6 +955,8 @@ export function describeStrategySpecFa(spec: StrategySpec): {
   return {
     regimeLabel: REGIME_GATE_LABELS_FA[spec.regimeGate] ?? spec.regimeGate,
     noTradeText: spec.noTradeFilter ? describeConditionFa(spec.noTradeFilter) : 'بدون فیلتر عدم معامله',
+    longSetupText: spec.longSetup ? `${describeConditionFa(spec.longSetup)} (معتبر تا ${spec.setupValidBars ?? 4} کندل)` : 'مستقیم (بدون فاز Setup جدا)',
+    shortSetupText: spec.shortSetup ? `${describeConditionFa(spec.shortSetup)} (معتبر تا ${spec.setupValidBars ?? 4} کندل)` : 'مستقیم (بدون فاز Setup جدا)',
     longEntryText:
       spec.directionMode === 'short_only' ? 'غیرفعال (فقط Short)' : describeConditionFa(spec.longEntry),
     shortEntryText:
@@ -749,7 +971,7 @@ export function describeStrategySpecFa(spec: StrategySpec): {
 }
 
 /**
- * Converts a candidate's trades into a StrategyOverlayDataset compatible with ChartWorkspace.
+ * Converts a candidate's trades and optional causal HTF key levels into a StrategyOverlayDataset compatible with ChartWorkspace.
  */
 export function buildCandidateChartOverlay(input: {
   candidateId: string;
@@ -757,6 +979,7 @@ export function buildCandidateChartOverlay(input: {
   symbol: string;
   timeframe: TimeframeId;
   trades: DiscoveryTrade[];
+  htfSegments?: StrategyKeyLevelSegment[];
 }): StrategyOverlayDataset {
   return {
     strategyId: `discovery_${input.candidateId}`,
@@ -768,7 +991,9 @@ export function buildCandidateChartOverlay(input: {
       showDecisionCandles: false,
       showPositions: true,
       showTpSl: true,
+      showKeyLevels: Boolean(input.htfSegments && input.htfSegments.length > 0),
     },
+    keyLevels: input.htfSegments,
     signals: input.trades.map((tr) => ({
       id: `sig_${tr.id}`,
       strategyId: `discovery_${input.candidateId}`,

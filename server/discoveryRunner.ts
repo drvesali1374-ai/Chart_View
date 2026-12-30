@@ -4,6 +4,7 @@ import type {
   CrossDatasetCandidateEntry,
   DiscoveryEvent,
   DiscoverySession,
+  ParetoCandidateSummary,
   StrategyCandidate,
   StrategySpec,
 } from '../src/types/discovery';
@@ -17,15 +18,26 @@ import {
 } from '../src/core/timeframes';
 import { buildFeatureMatrix, type FeatureMatrix } from '../src/core/discovery/features';
 import { diagnoseCandidate } from '../src/core/discovery/diagnostics';
-import { crossoverSpecs, mutateCandidateSpec } from '../src/core/discovery/evolver';
 import {
+  crossoverSpecs,
+  type LineageStatsEntry,
+  mutateCandidateSpec,
+  selectNextLineageUcb,
+} from '../src/core/discovery/evolver';
+import {
+  assembleCompositionalCandidate,
   computeSpecFingerprint,
   generateDiversePopulation,
+  LINEAGE_LABELS_FA,
 } from '../src/core/discovery/generator';
 import {
   classifyCandidateStatus,
   evaluateCandidateMetrics,
 } from '../src/core/discovery/scoring';
+import {
+  optimizeCandidateTpSlPareto,
+  type TpSlOptimizationOutput,
+} from '../src/core/discovery/tpSlOptimizer';
 import {
   createOrResetResearchSplit,
   getResearchSplit,
@@ -299,9 +311,156 @@ export function evaluateCandidateFinalHoldoutOnce(input: {
   return updated;
 }
 
-function recomputeSessionStats(session: DiscoverySession): DiscoverySession {
+/**
+ * Runs on-demand coarse-to-fine asymmetric Long/Short & ATR-vs-Pct TP/SL Pareto optimization
+ * strictly on Discovery + 1-time Validation snapshot for the selected candidate.
+ * NEVER touches Frozen Holdout!
+ */
+export function optimizeCandidateTpSlParetoNow(
+  candidateId: string,
+  options?: { saveBalancedVariant?: boolean }
+): {
+  candidate: StrategyCandidate;
+  result: TpSlOptimizationOutput;
+  savedVariant: StrategyCandidate | null;
+} {
+  const cand = getStrategyCandidate(candidateId);
+  if (!cand) throw new StorageError('کاندید استراتژی یافت نشد', 'NOT_FOUND');
+
+  const primary = loadPreparedDatasetSplit(cand.datasetId, cand.timeframe);
+  const discMatrix = buildFeatureMatrix(primary.discoveryCandles, {
+    emaFastPeriod: cand.spec.emaFastPeriod,
+    emaSlowPeriod: cand.spec.emaSlowPeriod,
+    donchianPeriod: cand.spec.donchianPeriod,
+    atrPeriod: cand.spec.atrPeriod,
+    dataTier: primary.dataTier,
+    timeframe: primary.timeframe,
+    htfConfig: cand.spec.htfConfig,
+  });
+  const valMatrix = buildFeatureMatrix(primary.validationCandles, {
+    emaFastPeriod: cand.spec.emaFastPeriod,
+    emaSlowPeriod: cand.spec.emaSlowPeriod,
+    donchianPeriod: cand.spec.donchianPeriod,
+    atrPeriod: cand.spec.atrPeriod,
+    dataTier: primary.dataTier,
+    timeframe: primary.timeframe,
+    htfConfig: cand.spec.htfConfig,
+  });
+
+  const result = optimizeCandidateTpSlPareto({
+    candidateId: cand.id,
+    candidateName: cand.name,
+    spec: cand.spec,
+    discoveryCandles: primary.discoveryCandles,
+    discoveryMatrix: discMatrix,
+    validationCandles: primary.validationCandles,
+    validationMatrix: valMatrix,
+    datasetId: primary.dataset.id,
+    symbol: primary.dataset.symbol,
+    timeframe: primary.timeframe,
+    dataTier: primary.dataTier,
+  });
+
+  let savedVariant: StrategyCandidate | null = null;
+  if (options?.saveBalancedVariant) {
+    const session = cand.sessionId ? getDiscoverySession(cand.sessionId) : null;
+    const crossIds = session?.crossDatasetIds ?? [];
+    const balSpec: StrategySpec = {
+      ...result.bestBalancedSpec,
+      name: `${cand.name.replace(/\s*·\s*پارتو.*$/, '').slice(0, 38)} · پارتو TP/SL`,
+    };
+    const evalRes = evaluateCandidateNow({
+      spec: balSpec,
+      datasetId: cand.datasetId,
+      crossDatasetIds: crossIds,
+      timeframe: primary.timeframe,
+      precomputed: { primaryDiscMatrix: discMatrix, primaryValMatrix: valMatrix },
+    });
+    const now = Date.now();
+    savedVariant = {
+      id: `cand_${crypto.randomBytes(5).toString('hex')}`,
+      sessionId: cand.sessionId,
+      parentId: cand.id,
+      secondaryParentId: null,
+      rootArchetype: cand.rootArchetype,
+      generation: cand.generation + 1,
+      name: balSpec.name,
+      hypothesis: cand.hypothesis,
+      rationale: 'بهینه‌سازی مستقل و نامتقارن حد سود و حد ضرر (مقایسه ATR در برابر درصد ثابت) با کنترل پلاتو.',
+      diffSummary: `پارتو TP/SL متعادل (${result.evaluatedConfigsCount} ترکیب بررسی شد)`,
+      origin: 'local_mutator',
+      spec: balSpec,
+      datasetId: cand.datasetId,
+      timeframe: primary.timeframe,
+      dataTier: primary.dataTier,
+      status: evalRes.status,
+      statusReasons: evalRes.statusReasons,
+      discoveryMetrics: evalRes.discoveryMetrics,
+      validationMetrics: evalRes.validationMetrics,
+      holdoutMetrics: null,
+      crossDatasetResults: evalRes.crossDatasetResults,
+      diagnosis: evalRes.diagnosis,
+      score: evalRes.score,
+      createdAt: now,
+      updatedAt: now,
+    };
+    upsertStrategyCandidate(savedVariant);
+    if (session) {
+      recomputeSessionStats(session, { paretoWinners: result.paretoWinners });
+    }
+  }
+
+  return {
+    candidate: cand,
+    result,
+    savedVariant,
+  };
+}
+
+function buildLineageStatsList(
+  cands: StrategyCandidate[],
+  allowOrderflow: boolean
+): NonNullable<DiscoverySession['progress']['lineageStats']> {
+  const statsMap = new Map<string, LineageStatsEntry>();
+  for (const c of cands) {
+    const tag = (c.spec.lineageTag || c.rootArchetype) as LineageStatsEntry['lineageTag'];
+    const cur = statsMap.get(tag) ?? {
+      lineageTag: tag,
+      attempts: 0,
+      validatedCount: 0,
+      bestScore: -100,
+      totalScore: 0,
+    };
+    cur.attempts += 1;
+    if (c.status === 'validated' || c.status === 'promoted') cur.validatedCount += 1;
+    if (c.score > cur.bestScore) cur.bestScore = c.score;
+    cur.totalScore += c.score;
+    statsMap.set(tag, cur);
+  }
+  const ranked = selectNextLineageUcb({
+    stats: statsMap,
+    allowOrderflow,
+    totalTrials: Math.max(1, cands.length),
+  });
+  return ranked.map((r) => ({
+    lineageTag: r.lineageTag,
+    attempts: r.attempts,
+    validatedCount: r.validatedCount,
+    bestScore: r.bestScore,
+    ucbScore: r.ucbScore,
+  }));
+}
+
+function recomputeSessionStats(
+  session: DiscoverySession,
+  extra?: {
+    paretoWinners?: ParetoCandidateSummary[];
+    lineageStats?: DiscoverySession['progress']['lineageStats'];
+  }
+): DiscoverySession {
   const cands = listStrategyCandidates({ sessionId: session.id, limit: 500 });
   const best = [...cands].sort((a, b) => b.score - a.score)[0] ?? null;
+  const allowOrderflow = session.config.allowOrderflowFeatures !== false;
   const next: DiscoverySession = {
     ...session,
     progress: {
@@ -313,6 +472,8 @@ function recomputeSessionStats(session: DiscoverySession): DiscoverySession {
       rejectedCount: cands.filter((c) => c.status === 'rejected').length,
       bestScore: best ? best.score : null,
       bestCandidateId: best ? best.id : null,
+      paretoWinners: extra?.paretoWinners ?? session.progress.paretoWinners,
+      lineageStats: extra?.lineageStats ?? buildLineageStatsList(cands, allowOrderflow),
     },
     updatedAt: Date.now(),
   };
@@ -540,107 +701,196 @@ export function startDiscoverySessionLoop(sessionId: string): DiscoverySession {
           };
           upsertDiscoverySession(session);
 
-          let childDraft: {
-            name: string;
-            hypothesis: string;
-            rationale: string;
-            diffSummary: string;
-            origin: StrategyCandidate['origin'];
-            spec: StrategySpec;
-            secondaryParentId: string | null;
+            let childDraft: {
+              name: string;
+              hypothesis: string;
+              rationale: string;
+              diffSummary: string;
+              origin: StrategyCandidate['origin'];
+              spec: StrategySpec;
+              secondaryParentId: string | null;
+            };
+
+            if (session.mode === 'gemini_researcher' && parent.discoveryMetrics && parent.diagnosis) {
+              logEvent(session.id, 'info', 'mutation', `نسل ${gen} | درخواست جهش هدفمند از Gemini برای «${parent.name}»...`, parent.id);
+              const prop = await mutateStrategyWithGemini({
+                parentName: parent.name,
+                parentSpec: parent.spec,
+                metrics: parent.discoveryMetrics,
+                diagnosis: parent.diagnosis,
+                allowOrderflow,
+                feeBpsPerSide: session.config.feeBpsPerSide,
+                slippageBpsPerSide: session.config.slippageBpsPerSide,
+                generation: gen,
+              });
+              childDraft = { ...prop, origin: 'gemini_mutator', secondaryParentId: null };
+            } else if (i === parents.length - 1 && parents.length >= 2 && gen >= 2) {
+              // Complementarity-checked crossover of two distinct top architectures
+              const pA = parents[0];
+              const pB = parents[1];
+              const xo = crossoverSpecs({
+                parentA: pA.spec,
+                parentB: pB.spec,
+                generation: gen,
+                seed: (session.config.seed + gen * 997 + i * 37) >>> 0,
+              });
+              childDraft = { ...xo, secondaryParentId: pB.id };
+            } else if (i === 0 && gen >= 2 && !session.config.focusArchetypes?.length) {
+              // Allocate top slot when an under-sampled lineage has highest UCB1 exploration/exploitation score
+              const curCands = listStrategyCandidates({ sessionId: session.id, limit: 500 });
+              const ucbList = buildLineageStatsList(curCands, allowOrderflow);
+              const topUcb = ucbList[0];
+              if (topUcb && topUcb.attempts === 0) {
+                const draft = assembleCompositionalCandidate({
+                  lineageTag: topUcb.lineageTag as LineageStatsEntry['lineageTag'],
+                  seed: (session.config.seed + gen * 3571 + i * 19) >>> 0,
+                  feeBpsPerSide: session.config.feeBpsPerSide,
+                  slippageBpsPerSide: session.config.slippageBpsPerSide,
+                  allowOrderflow,
+                  seqIndex: curCands.length + 1,
+                });
+                childDraft = {
+                  name: draft.name,
+                  hypothesis: draft.hypothesis,
+                  rationale: draft.rationale,
+                  diffSummary: `کشف رده تازه با UCB1 (${LINEAGE_LABELS_FA[draft.lineageTag]})`,
+                  origin: 'local_generator',
+                  spec: draft.spec,
+                  secondaryParentId: null,
+                };
+              } else {
+                const mut = mutateCandidateSpec({
+                  parentSpec: parent.spec,
+                  parentName: parent.name,
+                  diagnosis:
+                    parent.diagnosis ?? {
+                      strengths: [],
+                      weaknesses: [],
+                      summary: 'بهینه‌سازی اکتشافی',
+                      recommendedAction: 'evolve',
+                    },
+                  generation: gen,
+                  seed: (session.config.seed + gen * 1301 + i * 73) >>> 0,
+                  allowOrderflow,
+                  avoidFingerprints: existingFps,
+                });
+                childDraft = { ...mut, secondaryParentId: null };
+              }
+            } else {
+              const mut = mutateCandidateSpec({
+                parentSpec: parent.spec,
+                parentName: parent.name,
+                diagnosis:
+                  parent.diagnosis ?? {
+                    strengths: [],
+                    weaknesses: [],
+                    summary: 'بهینه‌سازی اکتشافی',
+                    recommendedAction: 'evolve',
+                  },
+                generation: gen,
+                seed: (session.config.seed + gen * 1301 + i * 73) >>> 0,
+                allowOrderflow,
+                avoidFingerprints: existingFps,
+              });
+              childDraft = { ...mut, secondaryParentId: null };
+            }
+
+            const evalRes = evaluateCandidateNow({
+              spec: childDraft.spec,
+              datasetId: session.datasetId,
+              crossDatasetIds: session.crossDatasetIds,
+              timeframe: primary.timeframe,
+            });
+            const candId = `cand_${crypto.randomBytes(5).toString('hex')}`;
+            const now = Date.now();
+            const child: StrategyCandidate = {
+              id: candId,
+              sessionId: session.id,
+              parentId: parent.id,
+              secondaryParentId: childDraft.secondaryParentId,
+              rootArchetype: childDraft.spec.archetype,
+              generation: gen,
+              name: childDraft.name,
+              hypothesis: childDraft.hypothesis,
+              rationale: childDraft.rationale,
+              diffSummary: childDraft.diffSummary,
+              origin: childDraft.origin,
+              spec: childDraft.spec,
+              datasetId: session.datasetId,
+              timeframe: evalRes.timeframe,
+              dataTier: evalRes.dataTier,
+              status: evalRes.status,
+              statusReasons: evalRes.statusReasons,
+              discoveryMetrics: evalRes.discoveryMetrics,
+              validationMetrics: evalRes.validationMetrics,
+              holdoutMetrics: null,
+              crossDatasetResults: evalRes.crossDatasetResults,
+              diagnosis: evalRes.diagnosis,
+              score: evalRes.score,
+              createdAt: now,
+              updatedAt: now,
+            };
+            upsertStrategyCandidate(child);
+            existingFps.add(computeSpecFingerprint(childDraft.spec));
+            session = recomputeSessionStats(session);
+
+            logEvent(
+              session.id,
+              child.status === 'validated'
+                ? 'success'
+                : child.status === 'rejected'
+                ? 'warn'
+                : 'info',
+              'validation',
+              `نسل ${gen} | ${child.name} [${child.diffSummary}]: ${child.status} | امتیاز=${child.score} | Disc=${child.discoveryMetrics?.netReturnPct}% | Val=${child.validationMetrics?.netReturnPct}%`,
+              child.id
+            );
+            await yieldTick();
+        }
+      }
+
+      // Final Stage: Independent Long/Short ATR-vs-Pct TP/SL Pareto Optimization strictly on Discovery
+      if (!ctrl.stopped && !ctrl.paused) {
+        const finalPool = listStrategyCandidates({ sessionId: session.id, limit: 500 })
+          .filter((c) => c.discoveryMetrics !== null && !c.discoveryMetrics.blockedReason && (c.discoveryMetrics.tradeCount ?? 0) >= 8)
+          .sort((a, b) => (b.discoveryMetrics?.compositeScore ?? b.score) - (a.discoveryMetrics?.compositeScore ?? a.score));
+
+        if (finalPool.length > 0) {
+          session = {
+            ...session,
+            progress: { ...session.progress, phase: 'tp_sl_pareto' },
+            updatedAt: Date.now(),
           };
-
-          if (session.mode === 'gemini_researcher' && parent.discoveryMetrics && parent.diagnosis) {
-            logEvent(session.id, 'info', 'mutation', `نسل ${gen} | درخواست جهش هدفمند از Gemini برای «${parent.name}»...`, parent.id);
-            const prop = await mutateStrategyWithGemini({
-              parentName: parent.name,
-              parentSpec: parent.spec,
-              metrics: parent.discoveryMetrics,
-              diagnosis: parent.diagnosis,
-              allowOrderflow,
-              feeBpsPerSide: session.config.feeBpsPerSide,
-              slippageBpsPerSide: session.config.slippageBpsPerSide,
-              generation: gen,
-            });
-            childDraft = { ...prop, origin: 'gemini_mutator', secondaryParentId: null };
-          } else if (i === parents.length - 1 && parents.length >= 2 && gen >= 2) {
-            // Crossover of top two distinct architectures
-            const pA = parents[0];
-            const pB = parents[1];
-            const xo = crossoverSpecs({
-              parentA: pA.spec,
-              parentB: pB.spec,
-              generation: gen,
-              seed: (session.config.seed + gen * 997 + i * 37) >>> 0,
-            });
-            childDraft = { ...xo, secondaryParentId: pB.id };
-          } else {
-            const mut = mutateCandidateSpec({
-              parentSpec: parent.spec,
-              parentName: parent.name,
-              diagnosis:
-                parent.diagnosis ?? {
-                  strengths: [],
-                  weaknesses: [],
-                  summary: 'بهینه‌سازی اکتشافی',
-                  recommendedAction: 'evolve',
-                },
-              generation: gen,
-              seed: (session.config.seed + gen * 1301 + i * 73) >>> 0,
-              allowOrderflow,
-            });
-            childDraft = { ...mut, secondaryParentId: null };
-          }
-
-          const evalRes = evaluateCandidateNow({
-            spec: childDraft.spec,
-            datasetId: session.datasetId,
-            crossDatasetIds: session.crossDatasetIds,
-            timeframe: primary.timeframe,
-          });
-          const candId = `cand_${crypto.randomBytes(5).toString('hex')}`;
-          const now = Date.now();
-          const child: StrategyCandidate = {
-            id: candId,
-            sessionId: session.id,
-            parentId: parent.id,
-            secondaryParentId: childDraft.secondaryParentId,
-            rootArchetype: parent.rootArchetype,
-            generation: gen,
-            name: childDraft.name,
-            hypothesis: childDraft.hypothesis,
-            rationale: childDraft.rationale,
-            diffSummary: childDraft.diffSummary,
-            origin: childDraft.origin,
-            spec: childDraft.spec,
-            datasetId: session.datasetId,
-            timeframe: evalRes.timeframe,
-            dataTier: evalRes.dataTier,
-            status: evalRes.status,
-            statusReasons: evalRes.statusReasons,
-            discoveryMetrics: evalRes.discoveryMetrics,
-            validationMetrics: evalRes.validationMetrics,
-            holdoutMetrics: null,
-            crossDatasetResults: evalRes.crossDatasetResults,
-            diagnosis: evalRes.diagnosis,
-            score: evalRes.score,
-            createdAt: now,
-            updatedAt: now,
-          };
-          upsertStrategyCandidate(child);
-          session = recomputeSessionStats(session);
-
+          upsertDiscoverySession(session);
           logEvent(
             session.id,
-            child.status === 'validated'
-              ? 'success'
-              : child.status === 'rejected'
-              ? 'warn'
-              : 'info',
+            'info',
             'validation',
-            `نسل ${gen} | ${child.name} [${child.diffSummary}]: ${child.status} | امتیاز=${child.score} | Disc=${child.discoveryMetrics?.netReturnPct}% | Val=${child.validationMetrics?.netReturnPct}%`,
-            child.id
+            `آغاز بهینه‌سازی پارتو TP/SL (مقایسه ATR در برابر درصد ثابت + Long/Short نامتقارن) برای «${finalPool[0].name}»...`,
+            finalPool[0].id
           );
+          try {
+            const paretoRun = optimizeCandidateTpSlParetoNow(finalPool[0].id, {
+              saveBalancedVariant: true,
+            });
+            session = recomputeSessionStats(session, {
+              paretoWinners: paretoRun.result.paretoWinners,
+            });
+            logEvent(
+              session.id,
+              'success',
+              'validation',
+              `پارتو TP/SL تکمیل شد (${paretoRun.result.evaluatedConfigsCount} ترکیب بررسی شد) | ۳ گزینه نهایی برای تصمیم‌گیری کاربر آماده شد.`,
+              paretoRun.savedVariant?.id ?? finalPool[0].id
+            );
+          } catch (err) {
+            logEvent(
+              session.id,
+              'warn',
+              'validation',
+              `بهینه‌سازی پارتو TP/SL انجام نشد: ${err instanceof Error ? err.message : String(err)}`
+            );
+          }
           await yieldTick();
         }
       }

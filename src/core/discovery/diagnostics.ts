@@ -45,7 +45,9 @@ export function diagnoseCandidate(input: {
   if (discovery.profitFactor >= 1.25 && discovery.netReturnPct > 0) {
     strengths.push(`بازده مثبت و Profit Factor قابل‌قبول (${discovery.profitFactor}) در Discovery.`);
   }
-  if (discovery.expectancyR >= 0.1) {
+  if (discovery.expectancyR >= 0.08 && discovery.winRatePct >= 48) {
+    strengths.push(`ترکیب سالم وین‌ریت (${discovery.winRatePct}%) و امیدریاضی (+${discovery.expectancyR}R).`);
+  } else if (discovery.expectancyR >= 0.1) {
     strengths.push(`امیدریاضی مثبت قوی به ازای هر واحد ریسک (+${discovery.expectancyR}R).`);
   }
   if (discovery.blockStabilityPct >= 75) {
@@ -79,7 +81,7 @@ export function diagnoseCandidate(input: {
       'high',
       'کمبود تعداد معاملات',
       `تنها ${discovery.tradeCount} معامله ثبت شده است (حداقل مطلوب ۱۵+).`,
-      'شل‌کردن آستانه‌های ورود یا حذف فیلترهای هم‌زمان اضافی.'
+      'شل‌کردن آستانه‌های ورود، افزایش پنجره Setup یا حذف فیلترهای هم‌زمان اضافی.'
     );
   }
 
@@ -88,8 +90,8 @@ export function diagnoseCandidate(input: {
       'negative_expectancy',
       'high',
       'امیدریاضی منفی پس از هزینه',
-      `امیدریاضی برابر ${discovery.expectancyR}R و بازده خالص ${discovery.netReturnPct}%.`,
-      'بازبینی منطق ورود یا افزودن فیلتر رژیم/مومنتوم جهت‌دار.'
+      `امیدریاضی برابر ${discovery.expectancyR}R، وین‌ریت ${discovery.winRatePct}% و بازده خالص ${discovery.netReturnPct}%.`,
+      'افزودن فیلتر روان‌شناسی ضدتعقیب (FOMO)، بررسی فضای باز HTF یا تغییر روش TP/SL.'
     );
   }
 
@@ -109,22 +111,19 @@ export function diagnoseCandidate(input: {
       'high',
       'افت سرمایه بالا',
       `حداکثر Drawdown به ${discovery.maxDrawdownPct}% رسیده است.`,
-      'تبدیل سایزینگ به ATR-Risk ثابت یا افزودن Trailing Stop / فیلتر عدم معامله.'
+      'تبدیل سایزینگ به ATR-Risk ثابت و افزودن Breakeven / Trailing Stop.'
     );
   }
 
   // Long vs Short asymmetry
-  if (
-    discovery.longStats.tradeCount >= 6 &&
-    discovery.shortStats.tradeCount >= 6
-  ) {
+  if (discovery.longStats.tradeCount >= 6 && discovery.shortStats.tradeCount >= 6) {
     if (discovery.longStats.netProfitPct < -2 && discovery.shortStats.netProfitPct > 1) {
       addWeak(
         'long_underperforming',
         'medium',
         'عملکرد ضعیف سمت خرید (Long)',
         `Long: ${discovery.longStats.netProfitPct}% (PF=${discovery.longStats.profitFactor}) در برابر Short: ${discovery.shortStats.netProfitPct}%`,
-        'محدود کردن به Short-Only یا سخت‌گیرانه‌تر کردن شرط ورود Long.'
+        'محدود کردن به Short-Only یا بازطراحی TP/SL سمت Long.'
       );
     } else if (discovery.shortStats.netProfitPct < -2 && discovery.longStats.netProfitPct > 1) {
       addWeak(
@@ -132,7 +131,7 @@ export function diagnoseCandidate(input: {
         'medium',
         'عملکرد ضعیف سمت فروش (Short)',
         `Short: ${discovery.shortStats.netProfitPct}% (PF=${discovery.shortStats.profitFactor}) در برابر Long: ${discovery.longStats.netProfitPct}%`,
-        'محدود کردن به Long-Only یا سخت‌گیرانه‌تر کردن شرط ورود Short.'
+        'محدود کردن به Long-Only یا بازطراحی TP/SL سمت Short.'
       );
     }
   }
@@ -182,7 +181,7 @@ export function diagnoseCandidate(input: {
       'medium',
       'خروج سریع با حد ضرر (Whipsaw)',
       `${Math.round((slCount / discovery.tradesSample.length) * 100)}% معاملات با میانگین نگهداری ${discovery.avgHoldingBars} کندل SL شده‌اند.`,
-      'افزایش ضریب SL بر حسب ATR یا افزودن تأییدیه ورود.'
+      'افزایش ضریب SL، فعال‌سازی Breakeven و چک فضای حرکت HTF.'
     );
   }
   if (discovery.tradesSample.length >= 10 && timeStopCount / discovery.tradesSample.length > 0.55) {
@@ -191,7 +190,7 @@ export function diagnoseCandidate(input: {
       'low',
       'تعداد بالای خروج زمانی (Time Stop)',
       `${Math.round((timeStopCount / discovery.tradesSample.length) * 100)}% معاملات با Time Stop بسته شده‌اند.`,
-      'کاهش ضریب TP، فعال‌سازی Trailing Stop یا افزایش maxHoldBars.'
+      'فعال‌سازی Partial TP، کاهش ضریب TP یا افزایش maxHoldBars.'
     );
   }
 
@@ -201,7 +200,7 @@ export function diagnoseCandidate(input: {
       'medium',
       'ناپایداری در طول زمان',
       `تنها ${discovery.blockStabilityPct}% بلوک‌های زمانی مثبت بوده‌اند.`,
-      'افزودن گیت رژیم روند/رنج یا خروج شرطی تطبیقی.'
+      'فعال‌سازی سیاست تطبیقی روند/رنج یا فیلتر روان‌شناسی جمعیت.'
     );
   }
 
@@ -211,7 +210,7 @@ export function diagnoseCandidate(input: {
       'high',
       'شکنندگی پارامتری (احتمال Overfit)',
       `تنها ${discovery.paramSensitivity.robustnessPct}% از همسایگی‌های پارامتری سودآور باقی مانده‌اند.`,
-      'ساده‌سازی شروط ورود و استفاده از آستانه‌های منطقی‌تر.'
+      'ساده‌سازی شروط ورود و بررسی ثبات پلاتو در TP/SL.'
     );
   }
 
@@ -238,11 +237,10 @@ export function diagnoseCandidate(input: {
       'medium',
       'عدم تعمیم به نمادهای دیگر',
       `در تمامی ${crossEval.length} نماد کمکی بازده منفی ثبت شد.`,
-      'آزمایش منطق عمومی‌تر یا فیلتر نوسان مقیاس‌ناپذیر (ATR%).'
+      'آزمایش منطق عمومی‌تر یا سطوح ساختاری HTF.'
     );
   }
 
-  // Recommend action
   const highCount = weaknesses.filter((w) => w.severity === 'high').length;
   let recommendedAction: CandidateDiagnosis['recommendedAction'] = 'evolve';
   if (

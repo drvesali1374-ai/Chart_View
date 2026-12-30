@@ -27,7 +27,7 @@ export class StorageError extends Error {
   }
 }
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 let overrideDataDir: string | null = null;
 let overrideBackupsDir: string | null = null;
@@ -485,6 +485,33 @@ function applySchemaMigrations(db: DatabaseSync): void {
         );
 
         CREATE INDEX IF NOT EXISTS idx_promoted_strategies_promoted ON promoted_strategies(promoted_at DESC);
+      `);
+
+      setMetaRaw(db, 'schema_version', '3');
+      db.exec('PRAGMA user_version = 3');
+    }
+
+    if (currentVersion < 4) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS optimization_runs (
+          id TEXT PRIMARY KEY,
+          strategy_id TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          objective TEXT NOT NULL,
+          summary_json TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_optimization_runs_strategy ON optimization_runs(strategy_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS gemini_cache (
+          cache_key TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          response_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
       `);
 
       setMetaRaw(db, 'schema_version', String(CURRENT_SCHEMA_VERSION));

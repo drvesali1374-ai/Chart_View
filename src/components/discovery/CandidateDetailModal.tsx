@@ -7,15 +7,23 @@ import {
   RefreshCw,
   ShieldCheck,
   ShieldOff,
+  Sliders,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type { StrategyOverlayDataset, TimeframeId } from '../../types/market';
-import type { CandidateMetrics, StrategyCandidate } from '../../types/discovery';
+import type {
+  CandidateMetrics,
+  ParetoCandidateSummary,
+  PromotedStrategy,
+  StrategyCandidate,
+} from '../../types/discovery';
 import {
   evaluateCandidateHoldoutRemote,
   evaluateDiscoveryCandidateRemote,
   fetchCandidateOverlayRemote,
   fetchDiscoveryCandidateDetail,
+  optimizeCandidateTpSlRemote,
   promoteCandidateRemote,
 } from '../../services/api';
 import { ARCHETYPE_LABELS_FA } from '../../core/discovery/generator';
@@ -25,7 +33,8 @@ interface Props {
   candidateId: string;
   onClose: () => void;
   onUpdated: (cand: StrategyCandidate) => void;
-  onPromoted: () => void;
+  onPromoted: (promoted?: PromotedStrategy) => void;
+  onOpenPromotedInStrategy?: (promoted: PromotedStrategy) => void;
   onOpenOverlayOnChart: (payload: {
     datasetId: string;
     timeframe: TimeframeId;
@@ -61,12 +70,15 @@ export function CandidateDetailModal({
   onClose,
   onUpdated,
   onPromoted,
+  onOpenPromotedInStrategy,
   onOpenOverlayOnChart,
 }: Props) {
   const [candidate, setCandidate] = useState<StrategyCandidate | null>(null);
   const [explanation, setExplanation] = useState<{
     regimeLabel: string;
     noTradeText: string;
+    longSetupText?: string;
+    shortSetupText?: string;
     longEntryText: string;
     shortEntryText: string;
     longExitText: string;
@@ -81,6 +93,8 @@ export function CandidateDetailModal({
   const [activeSplit, setActiveSplit] = useState<'discovery' | 'validation' | 'holdout'>('discovery');
   const [confirmPromoteOverride, setConfirmPromoteOverride] = useState(false);
   const [confirmHoldout, setConfirmHoldout] = useState(false);
+  const [paretoWinners, setParetoWinners] = useState<ParetoCandidateSummary[] | null>(null);
+  const [lastPromoted, setLastPromoted] = useState<PromotedStrategy | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -150,18 +164,40 @@ export function CandidateDetailModal({
     setError(null);
     setMessage(null);
     try {
-      await promoteCandidateRemote(candidate.id, {
+      const prom = await promoteCandidateRemote(candidate.id, {
         name: candidate.name,
         allowOverride: !isVal,
       });
       const refreshed = { ...candidate, status: 'promoted' as const };
       setCandidate(refreshed);
+      setLastPromoted(prom);
       onUpdated(refreshed);
-      onPromoted();
+      onPromoted(prom);
       setConfirmPromoteOverride(false);
-      setMessage('این استراتژی با موفقیت به فهرست استراتژی‌های مستقل شما اضافه شد (بدون تغییر در Trend Staged و Fake Breakout).');
+      setMessage('این استراتژی با موفقیت به فهرست استراتژی‌های مستقل و بخش Strategy & Backtest اضافه شد (بدون تغییر در Trend Staged و Fake Breakout).');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در تأیید استراتژی');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleOptimizeTpSl = async () => {
+    if (!candidate) return;
+    setBusy('pareto');
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await optimizeCandidateTpSlRemote(candidate.id, true);
+      setParetoWinners(res.paretoWinners);
+      if (res.newCandidate) {
+        onUpdated(res.newCandidate);
+        setMessage('بهینه‌سازی مستقل TP/SL (ATR و درصدی ثابت) روی Discovery انجام شد و کاندید بهینه‌شده متعادل نیز ذخیره گردید.');
+      } else {
+        setMessage('بهینه‌سازی مستقل TP/SL (ATR و درصدی ثابت) روی Discovery تکمیل شد.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطا در بهینه‌سازی TP/SL');
     } finally {
       setBusy(null);
     }
@@ -283,6 +319,15 @@ export function CandidateDetailModal({
                 <button
                   type="button"
                   disabled={busy !== null}
+                  onClick={() => void handleOptimizeTpSl()}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Sparkles className={`w-3.5 h-3.5 ${busy === 'pareto' ? 'animate-pulse' : ''}`} />
+                  {busy === 'pareto' ? 'در حال جستجوی پارتو TP/SL...' : 'بهینه‌سازی مستقل TP/SL (پارتو)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy !== null}
                   onClick={() => void handlePromote()}
                   className="px-3 py-1.5 text-xs font-medium rounded-lg bg-violet-500 hover:bg-violet-400 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
@@ -293,6 +338,19 @@ export function CandidateDetailModal({
                       ? 'ثبت مجدد به‌عنوان استراتژی مستقل'
                       : 'تأیید و افزودن به استراتژی‌های مستقل'}
                 </button>
+                {lastPromoted && onOpenPromotedInStrategy && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenPromotedInStrategy(lastPromoted);
+                      onClose();
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                    باز کردن در Strategy & Backtest
+                  </button>
+                )}
                 {candidate.status === 'validated' && !candidate.holdoutMetrics && (
                   <button
                     type="button"
@@ -313,6 +371,55 @@ export function CandidateDetailModal({
                   {showRawJson ? 'نمایش خوانای فارسی' : 'مشاهده Blueprint JSON'}
                 </button>
               </div>
+
+              {/* Independent TP/SL Pareto Options (Discovery + 1x Validation) */}
+              {paretoWinners && paretoWinners.length > 0 && (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 space-y-2.5">
+                  <div className="text-xs font-bold text-emerald-200 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4" />
+                    ۳ گزینه پارتوی بهینه‌سازی مستقل TP/SL (مقایسه ATR و درصدی ثابت روی Discovery + راستی‌آزمایی Validation)
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {paretoWinners.map((pw) => (
+                      <div key={pw.optionId} className="rounded-lg border border-slate-800 bg-slate-950/75 p-2.5 space-y-1.5 text-[11px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-100">{pw.labelFa}</span>
+                          <span dir="ltr" className="font-mono text-slate-400">Plateau {pw.plateauRobustnessPct}%</span>
+                        </div>
+                        <div className="text-[10.5px] text-emerald-300/90 leading-snug">
+                          L: {pw.longExitSummary} | S: {pw.shortExitSummary}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 pt-1">
+                          <div className="rounded bg-slate-900/80 p-1.5">
+                            <div className="text-slate-400 text-[10px]">Discovery</div>
+                            <div dir="ltr" className={`font-mono font-semibold ${pw.discoveryReturnPct >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                              {pw.discoveryReturnPct >= 0 ? '+' : ''}{pw.discoveryReturnPct}% · WR {pw.discoveryWinRatePct}%
+                            </div>
+                            <div dir="ltr" className="font-mono text-[10px] text-slate-400">
+                              PF {pw.discoveryProfitFactor} · DD -{pw.discoveryMaxDrawdownPct}%
+                            </div>
+                          </div>
+                          <div className="rounded bg-slate-900/80 p-1.5">
+                            <div className="text-slate-400 text-[10px]">Validation</div>
+                            {pw.validationReturnPct !== null ? (
+                              <>
+                                <div dir="ltr" className={`font-mono font-semibold ${pw.validationReturnPct >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                                  {pw.validationReturnPct >= 0 ? '+' : ''}{pw.validationReturnPct}% · WR {pw.validationWinRatePct ?? 0}%
+                                </div>
+                                <div dir="ltr" className="font-mono text-[10px] text-slate-400">
+                                  PF {pw.validationProfitFactor ?? 0} · DD -{pw.validationMaxDrawdownPct ?? 0}%
+                                </div>
+                              </>
+                            ) : (
+                              <div className="text-slate-500">—</div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Status rationale & lineage */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -470,20 +577,32 @@ export function CandidateDetailModal({
                   </pre>
                 ) : explanation ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                    {explanation.longSetupText && (
+                      <div className="rounded bg-slate-900/70 p-2.5 border border-slate-800/80">
+                        <span className="text-emerald-300 font-semibold block mb-1">ستاپ زمینه‌ساز Long:</span>
+                        <span className="text-slate-300 leading-relaxed">{explanation.longSetupText}</span>
+                      </div>
+                    )}
+                    {explanation.shortSetupText && (
+                      <div className="rounded bg-slate-900/70 p-2.5 border border-slate-800/80">
+                        <span className="text-rose-300 font-semibold block mb-1">ستاپ زمینه‌ساز Short:</span>
+                        <span className="text-slate-300 leading-relaxed">{explanation.shortSetupText}</span>
+                      </div>
+                    )}
                     <div className="rounded bg-slate-900/70 p-2.5 border border-slate-800/80">
-                      <span className="text-emerald-400 font-semibold block mb-1">ورود خرید (Long):</span>
+                      <span className="text-emerald-400 font-semibold block mb-1">ماشه ورود خرید (Long Trigger):</span>
                       <span className="text-slate-300 leading-relaxed">{explanation.longEntryText}</span>
                     </div>
                     <div className="rounded bg-slate-900/70 p-2.5 border border-slate-800/80">
-                      <span className="text-rose-400 font-semibold block mb-1">ورود فروش (Short):</span>
+                      <span className="text-rose-400 font-semibold block mb-1">ماشه ورود فروش (Short Trigger):</span>
                       <span className="text-slate-300 leading-relaxed">{explanation.shortEntryText}</span>
                     </div>
                     <div className="rounded bg-slate-900/70 p-2.5 border border-slate-800/80">
-                      <span className="text-sky-400 font-semibold block mb-1">خروج Long:</span>
+                      <span className="text-sky-400 font-semibold block mb-1">مدیریت خروج Long:</span>
                       <span className="text-slate-300">{explanation.longExitText}</span>
                     </div>
                     <div className="rounded bg-slate-900/70 p-2.5 border border-slate-800/80">
-                      <span className="text-sky-400 font-semibold block mb-1">خروج Short:</span>
+                      <span className="text-sky-400 font-semibold block mb-1">مدیریت خروج Short:</span>
                       <span className="text-slate-300">{explanation.shortExitText}</span>
                     </div>
                     <div className="rounded bg-slate-900/70 p-2.5 border border-slate-800/80">
