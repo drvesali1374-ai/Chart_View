@@ -27,6 +27,11 @@ import type {
   PromotedStrategy,
   StrategyCandidate,
 } from '../src/types/discovery';
+import type { AdaptiveOptimizationResult, AdaptiveRunResult } from '../src/types/adaptive';
+import {
+  listAdaptiveOptimizations,
+  listAdaptiveRuns,
+} from './adaptiveStore';
 import {
   computeQualitySummary,
   detectDataGaps,
@@ -992,6 +997,7 @@ const WORKSPACE_STATE_KEYS = [
   'strategyWorkspace',
   'chartWorkspace',
   'dataManager',
+  'adaptiveWorkspace',
 ] as const;
 
 export function getWorkspaceState(): WorkspacePersistedState {
@@ -1037,7 +1043,10 @@ export function patchWorkspaceState(patch: WorkspacePersistedState): WorkspacePe
 
       let valueToStore = val;
       if (
-        (key === 'strategyWorkspace' || key === 'chartWorkspace' || key === 'dataManager') &&
+        (key === 'strategyWorkspace' ||
+          key === 'chartWorkspace' ||
+          key === 'dataManager' ||
+          key === 'adaptiveWorkspace') &&
         val &&
         typeof val === 'object'
       ) {
@@ -1278,6 +1287,8 @@ export interface FullBackupPackage {
   discoveryEvents?: DiscoveryEvent[];
   promotedStrategies?: PromotedStrategy[];
   optimizationRuns?: GeneralOptimizationRun[];
+  adaptiveRuns?: AdaptiveRunResult[];
+  adaptiveOptimizations?: AdaptiveOptimizationResult[];
 }
 
 export interface LocalBackupFileEntry {
@@ -1665,7 +1676,7 @@ export function exportFullBackup(): FullBackupPackage {
 
   return {
     format: 'chart-view-backup-v1',
-    schemaVersion: 4,
+    schemaVersion: 5,
     exportedAt: Date.now(),
     dbEpoch: getDbEpoch(),
     datasets,
@@ -1684,6 +1695,8 @@ export function exportFullBackup(): FullBackupPackage {
     discoveryEvents,
     promotedStrategies,
     optimizationRuns: listOptimizationRuns(undefined, 150),
+    adaptiveRuns: listAdaptiveRuns(100),
+    adaptiveOptimizations: listAdaptiveOptimizations(100),
   };
 }
 
@@ -1801,6 +1814,8 @@ export function importFullBackup(
       db.prepare('DELETE FROM discovery_sessions').run();
       db.prepare('DELETE FROM promoted_strategies').run();
       db.prepare('DELETE FROM optimization_runs').run();
+      db.prepare('DELETE FROM adaptive_runs').run();
+      db.prepare('DELETE FROM adaptive_optimizations').run();
       // Preserve holdout_access_logs monotonically — NEVER erase audit logs on restore!
     });
     candlesCache.clear();
@@ -2152,6 +2167,51 @@ export function importFullBackup(
           }),
           JSON.stringify(r),
           r.createdAt ?? Date.now()
+        );
+      }
+    }
+
+    if (Array.isArray(bkp.adaptiveRuns)) {
+      const stmt = db.prepare(
+        `INSERT OR REPLACE INTO adaptive_runs (
+          id, run_name, dataset_id, symbol, timeframe, split_segment,
+          algorithm_version, summary_json, payload_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const r of bkp.adaptiveRuns) {
+        if (!r || !r.id || !r.summary) continue;
+        stmt.run(
+          r.id,
+          r.runName ?? r.id,
+          r.summary.datasetId,
+          r.summary.symbol,
+          r.summary.timeframe,
+          r.summary.splitSegment ?? 'discovery_plus_validation',
+          r.algorithmVersion ?? 'adaptive-intelligence-v13',
+          JSON.stringify(r.summary),
+          JSON.stringify(r),
+          r.createdAt ?? Date.now()
+        );
+      }
+    }
+
+    if (Array.isArray(bkp.adaptiveOptimizations)) {
+      const stmt = db.prepare(
+        `INSERT OR REPLACE INTO adaptive_optimizations (
+          id, scope, dataset_id, symbol, timeframe, algorithm_version, payload_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const opt of bkp.adaptiveOptimizations) {
+        if (!opt || !opt.id || !opt.scope) continue;
+        stmt.run(
+          opt.id,
+          opt.scope,
+          opt.datasetId,
+          opt.symbol,
+          opt.timeframe,
+          opt.algorithmVersion ?? 'adaptive-intelligence-v13',
+          JSON.stringify(opt),
+          opt.createdAt ?? Date.now()
         );
       }
     }

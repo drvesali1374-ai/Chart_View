@@ -1,6 +1,6 @@
-import { Activity, CandlestickChart, Database, FlaskConical, Sparkles } from 'lucide-react';
+import { Activity, CandlestickChart, Cpu, Database, FlaskConical, Sparkles } from 'lucide-react';
 
-export type ActiveSection = 'data' | 'chart' | 'strategy' | 'research' | 'discovery';
+export type ActiveSection = 'data' | 'chart' | 'strategy' | 'research' | 'discovery' | 'adaptive';
 
 interface TopNavProps {
   activeSection: ActiveSection;
@@ -18,7 +18,9 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
           ? 'کشف استراتژی'
           : activeSection === 'research'
             ? 'کشف استراتژی'
-            : 'داده جدید';
+            : activeSection === 'discovery'
+              ? 'سیستم تطبیقی'
+              : 'نمودار';
 
   return (
     <header className="min-h-14 shrink-0 border-b border-slate-800/90 bg-[#0e1420] px-3 sm:px-6 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-1 sm:gap-6 py-2 sm:py-0">
@@ -32,18 +34,18 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
       {/* Zone 2: Concise single-line navigation links */}
       <nav
         aria-label="بخش‌های اصلی"
-        className="order-3 sm:order-2 w-full sm:w-auto flex items-center gap-3 sm:gap-5 min-w-0 overflow-x-auto pb-1 sm:pb-0"
+        className="order-3 sm:order-2 w-full sm:w-auto flex items-center justify-between sm:justify-start gap-2 sm:gap-5 min-w-0 overflow-x-auto pb-1 sm:pb-0"
       >
         <button
           type="button"
           onClick={() => onSelectSection('data')}
-          className={`relative flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+          className={`relative flex items-center gap-1 sm:gap-1.5 py-1.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
             activeSection === 'data'
               ? 'text-sky-400'
               : 'text-slate-400 hover:text-slate-100'
           }`}
         >
-          <Database className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <Database className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
           <span className="sm:hidden">داده‌ها</span>
           <span className="hidden sm:inline">دریافت و مدیریت داده‌ها</span>
           {activeSection === 'data' && (
@@ -54,13 +56,13 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
         <button
           type="button"
           onClick={() => onSelectSection('chart')}
-          className={`relative flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+          className={`relative flex items-center gap-1 sm:gap-1.5 py-1.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
             activeSection === 'chart'
               ? 'text-sky-400'
               : 'text-slate-400 hover:text-slate-100'
           }`}
         >
-          <CandlestickChart className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <CandlestickChart className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
           <span className="sm:hidden">نمودار</span>
           <span className="hidden sm:inline">نمودار قیمت</span>
           {activeSection === 'chart' && (
@@ -71,13 +73,13 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
         <button
           type="button"
           onClick={() => onSelectSection('strategy')}
-          className={`relative flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+          className={`relative flex items-center gap-1 sm:gap-1.5 py-1.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
             activeSection === 'strategy'
               ? 'text-sky-400'
               : 'text-slate-400 hover:text-slate-100'
           }`}
         >
-          <Activity className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
           <span className="sm:hidden">استراتژی</span>
           <span className="hidden sm:inline">استراتژی و بک‌تست</span>
           {activeSection === 'strategy' && (
@@ -88,13 +90,13 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
         <button
           type="button"
           onClick={() => onSelectSection('research')}
-          className={`relative flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+          className={`relative flex items-center gap-1 sm:gap-1.5 py-1.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
             activeSection === 'research'
               ? 'text-sky-400'
               : 'text-slate-400 hover:text-slate-100'
           }`}
         >
-          <FlaskConical className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <FlaskConical className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
           <span className="sm:hidden">پژوهش</span>
           <span className="hidden sm:inline">آزمایشگاه پژوهش</span>
           {activeSection === 'research' && (
@@ -105,17 +107,34 @@ export function TopNav({ activeSection, onSelectSection, onPrimaryAction }: TopN
         <button
           type="button"
           onClick={() => onSelectSection('discovery')}
-          className={`relative flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+          className={`relative flex items-center gap-1 sm:gap-1.5 py-1.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
             activeSection === 'discovery'
               ? 'text-violet-400'
               : 'text-slate-400 hover:text-slate-100'
           }`}
         >
-          <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
           <span className="sm:hidden">کشف</span>
           <span className="hidden sm:inline">کشف استراتژی</span>
           {activeSection === 'discovery' && (
             <span className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-violet-400" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectSection('adaptive')}
+          className={`relative flex items-center gap-1 sm:gap-1.5 py-1.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            activeSection === 'adaptive'
+              ? 'text-emerald-400'
+              : 'text-slate-400 hover:text-slate-100'
+          }`}
+        >
+          <Cpu className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
+          <span className="sm:hidden">تطبیقی</span>
+          <span className="hidden sm:inline">سیستم تطبیقی</span>
+          {activeSection === 'adaptive' && (
+            <span className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-emerald-400" />
           )}
         </button>
       </nav>

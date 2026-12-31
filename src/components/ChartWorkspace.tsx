@@ -25,6 +25,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type {
+  AdaptiveChartOverlayData,
+  AdaptiveOverlayVisibility,
   Candle,
   ChartDisplayMode,
   DisplayTimezone,
@@ -74,9 +76,15 @@ interface ChartWorkspaceProps {
     timeframe: TimeframeId;
     overlay: StrategyOverlayDataset;
   } | null;
+  adaptiveOverlay?: {
+    datasetId: string;
+    timeframe: TimeframeId;
+    overlay: AdaptiveChartOverlayData;
+  } | null;
   focusRequest?: ChartFocusRequest | null;
   onHighlightCycle?: (cycleId: string | null) => void;
   onGoToStrategy?: () => void;
+  onGoToAdaptive?: () => void;
   initialChartState?: WorkspacePersistedState['chartWorkspace'];
   onChartStateChange?: (patch: NonNullable<WorkspacePersistedState['chartWorkspace']>) => void;
   onDrawingsSynced?: (datasetId: string, drawings: DrawingObject[]) => void;
@@ -103,8 +111,10 @@ export function ChartWorkspace({
   onSelectDataset,
   onGoToDataManager,
   strategyOverlay = null,
+  adaptiveOverlay = null,
   focusRequest = null,
   onGoToStrategy,
+  onGoToAdaptive,
   initialChartState,
   onChartStateChange,
   onDrawingsSynced,
@@ -131,6 +141,13 @@ export function ChartWorkspace({
     showAuxSignals: true,
     showAuxExits: true,
     ...(initialChartState?.strategyVisibility ?? {}),
+  }));
+  const [adaptiveLayerEnabled, setAdaptiveLayerEnabled] = useState(true);
+  const [adaptiveVisibility, setAdaptiveVisibility] = useState<AdaptiveOverlayVisibility>(() => ({
+    showTransitionAlerts: initialChartState?.adaptiveVisibility?.showTransitionAlerts ?? true,
+    showRegimeShifts: initialChartState?.adaptiveVisibility?.showRegimeShifts ?? true,
+    showHealthEvents: initialChartState?.adaptiveVisibility?.showHealthEvents ?? true,
+    showRegimeSpans: initialChartState?.adaptiveVisibility?.showRegimeSpans ?? false,
   }));
 
   const [timeframe, setTimeframe] = useState<TimeframeId>(() => {
@@ -194,6 +211,7 @@ export function ChartWorkspace({
       snapEnabled,
       strategyLayerEnabled,
       strategyVisibility: { ...strategyVisibility } as unknown as Record<string, boolean>,
+      adaptiveVisibility: { ...adaptiveVisibility } as unknown as Record<string, boolean>,
       inspectorOpen,
     });
   }, [
@@ -203,6 +221,7 @@ export function ChartWorkspace({
     snapEnabled,
     strategyLayerEnabled,
     strategyVisibility,
+    adaptiveVisibility,
     inspectorOpen,
     onChartStateChange,
   ]);
@@ -391,23 +410,56 @@ export function ChartWorkspace({
   }, [focusRequest, selectedDataset, timeframe, candles, candlesLoading, hasMoreBefore]);
 
   const activeOverlays = useMemo(() => {
+    const out: StrategyOverlayDataset[] = [];
     if (
-      !strategyOverlay ||
-      !selectedDataset ||
-      strategyOverlay.datasetId !== selectedDataset.id ||
-      !strategyLayerEnabled
+      strategyOverlay &&
+      selectedDataset &&
+      strategyOverlay.datasetId === selectedDataset.id &&
+      strategyLayerEnabled
     ) {
-      return [];
-    }
-    return [
-      {
+      out.push({
         ...strategyOverlay.overlay,
         visible: true,
         visibility: strategyVisibility,
         highlightedCycleId: focusRequest?.cycleId ?? strategyOverlay.overlay.highlightedCycleId ?? null,
-      },
-    ];
-  }, [strategyOverlay, selectedDataset, strategyLayerEnabled, strategyVisibility, focusRequest?.cycleId]);
+      });
+    }
+    if (
+      adaptiveOverlay &&
+      selectedDataset &&
+      adaptiveOverlay.datasetId === selectedDataset.id &&
+      adaptiveLayerEnabled
+    ) {
+      out.push({
+        strategyId: 'adaptive_overlay_v1',
+        strategyName: adaptiveOverlay.overlay.runName,
+        color: '#38bdf8',
+        visible: true,
+        visibility: {
+          showTrends: false,
+          showDecisionCandles: false,
+          showPositions: false,
+          showTpSl: false,
+        },
+        trends: [],
+        decisionCandles: [],
+        signals: [],
+        trades: [],
+        adaptiveOverlay: adaptiveOverlay.overlay,
+        adaptiveVisibility,
+      });
+    }
+    return out;
+  }, [
+    strategyOverlay,
+    adaptiveOverlay,
+    selectedDataset,
+    strategyLayerEnabled,
+    adaptiveLayerEnabled,
+    strategyVisibility,
+    adaptiveVisibility,
+    focusRequest?.cycleId,
+  ]);
 
   // Load saved drawings for dataset
   useEffect(() => {
@@ -932,6 +984,99 @@ export function ChartWorkspace({
                     className="px-2 py-1 rounded-md text-[11px] text-sky-300 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
                   >
                     گزارش استراتژی
+                  </button>
+                )}
+              </div>
+            )}
+
+            {adaptiveOverlay && selectedDataset && adaptiveOverlay.datasetId === selectedDataset.id && (
+              <div className="flex items-center gap-1 sm:border-r sm:border-slate-800 sm:pr-2 sm:mr-1">
+                <button
+                  type="button"
+                  onClick={() => setAdaptiveLayerEnabled((v) => !v)}
+                  className={`px-2 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
+                    adaptiveLayerEnabled
+                      ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                      : 'text-slate-400 hover:bg-slate-800 border border-slate-800'
+                  }`}
+                >
+                  لایه تطبیقی
+                </button>
+                {adaptiveLayerEnabled && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAdaptiveVisibility((v) => ({
+                          ...v,
+                          showTransitionAlerts: !v.showTransitionAlerts,
+                        }))
+                      }
+                      className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                        adaptiveVisibility.showTransitionAlerts
+                          ? 'bg-slate-800 text-amber-300'
+                          : 'text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      گذار (T)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAdaptiveVisibility((v) => ({
+                          ...v,
+                          showRegimeShifts: !v.showRegimeShifts,
+                        }))
+                      }
+                      className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                        adaptiveVisibility.showRegimeShifts
+                          ? 'bg-slate-800 text-sky-300'
+                          : 'text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      رژیم (R)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAdaptiveVisibility((v) => ({
+                          ...v,
+                          showHealthEvents: !v.showHealthEvents,
+                        }))
+                      }
+                      className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                        adaptiveVisibility.showHealthEvents
+                          ? 'bg-slate-800 text-purple-300'
+                          : 'text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      سلامت (H)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAdaptiveVisibility((v) => ({
+                          ...v,
+                          showRegimeSpans: !v.showRegimeSpans,
+                        }))
+                      }
+                      className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                        adaptiveVisibility.showRegimeSpans
+                          ? 'bg-slate-800 text-slate-100'
+                          : 'text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      پس‌زمینه رژیم
+                    </button>
+                  </>
+                )}
+                {onGoToAdaptive && (
+                  <button
+                    type="button"
+                    onClick={onGoToAdaptive}
+                    className="px-2 py-1 rounded-md text-[11px] text-sky-300 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                  >
+                    داشبورد تطبیقی
                   </button>
                 )}
               </div>

@@ -12,6 +12,8 @@ import { findCandleIndexAtOrBefore } from './src/core/coordinates';
 import { EXCHANGE_ADAPTERS, probeInternetConnectivity } from './server/exchanges';
 import { registerResearchRoutes } from './server/researchRoutes';
 import { registerDiscoveryRoutes } from './server/discoveryRoutes';
+import { registerAdaptiveRoutes } from './server/adaptiveRoutes';
+import { listAdaptiveOptimizations, listAdaptiveRuns } from './server/adaptiveStore';
 import { getPromotedStrategy, recoverOrphanedDiscoverySessions } from './server/discoveryStore';
 import { createPromotedStrategyDefinition } from './src/core/strategies/promotedAdapter';
 import { DEFAULT_ACCOUNT_CONFIG } from './src/core/strategies/trendStagedStrategy';
@@ -580,6 +582,8 @@ async function startServer() {
         presets: listStrategyPresets(),
         pinnedRuns: listPinnedStrategyRuns(),
         optimizationRuns: listOptimizationRuns(undefined, 30),
+        adaptiveRuns: listAdaptiveRuns(30),
+        adaptiveOptimizations: listAdaptiveOptimizations(20),
         drawingsByDataset: listAllDrawingsByDataset(),
         warnings: getMigrationWarnings(),
       });
@@ -888,6 +892,7 @@ async function startServer() {
 
   registerResearchRoutes(app);
   registerDiscoveryRoutes(app);
+  registerAdaptiveRoutes(app);
 
   app.use('/api', (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     handleRouteError(res, err, 'خطای داخلی سرور', 500);

@@ -8,6 +8,16 @@ import type {
   TimeframeId,
 } from '../types/market';
 import type {
+  AdaptiveOptimizationResult,
+  AdaptiveOptimizerScope,
+  AdaptiveRunResult,
+  AdaptiveSystemConfig,
+  DecisionReplaySnapshot,
+  HealthMonitorConfig,
+  MultiSymbolValidationEntry,
+  StrategyHealthEvent,
+} from '../types/adaptive';
+import type {
   GeneralOptimizationRun,
   PinnedStrategyRun,
   StrategyActiveConfig,
@@ -46,7 +56,7 @@ import type {
   PromotedStrategy,
   StrategyCandidate,
 } from '../types/discovery';
-import type { StrategyOverlayDataset } from '../types/market';
+import type { AdaptiveChartOverlayData, StrategyOverlayDataset } from '../types/market';
 
 export interface ExchangeInfo {
   id: ExchangeId;
@@ -877,6 +887,122 @@ export async function resetPromotedStrategyConfigRemote(
   );
   const data = await handleJson<{ config: StrategyActiveConfig }>(res);
   return data.config;
+}
+
+// ============================================================
+// Adaptive Trading Intelligence System (v13) API Client
+// ============================================================
+
+export async function fetchAdaptiveRunsRemote(): Promise<AdaptiveRunResult[]> {
+  const res = await fetch('/api/adaptive/runs');
+  const data = await handleJson<{ runs: AdaptiveRunResult[] }>(res);
+  return data.runs;
+}
+
+export async function fetchAdaptiveRunDetailRemote(id: string): Promise<{
+  run: AdaptiveRunResult;
+  chartOverlay: AdaptiveChartOverlayData;
+}> {
+  const res = await fetch(`/api/adaptive/runs/${encodeURIComponent(id)}`);
+  return handleJson(res);
+}
+
+export async function executeAdaptiveRunRemote(payload: {
+  config: AdaptiveSystemConfig;
+  runName?: string;
+  confirmHoldoutEvaluation?: boolean;
+}): Promise<{
+  run: AdaptiveRunResult;
+  chartOverlay: AdaptiveChartOverlayData;
+}> {
+  const res = await fetch('/api/adaptive/runs/execute', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function deleteAdaptiveRunRemote(id: string): Promise<void> {
+  const res = await fetch(`/api/adaptive/runs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await handleJson(res);
+}
+
+export async function fetchDecisionReplaySnapshotRemote(
+  runId: string,
+  barIndex: number
+): Promise<DecisionReplaySnapshot> {
+  const res = await fetch(`/api/adaptive/runs/${encodeURIComponent(runId)}/replay`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ barIndex }),
+  });
+  const data = await handleJson<{ snapshot: DecisionReplaySnapshot }>(res);
+  return data.snapshot;
+}
+
+export async function runAdaptiveOptimizerRemote(payload: {
+  config: AdaptiveSystemConfig;
+  scope: AdaptiveOptimizerScope;
+  trialsCount?: number;
+  seed?: number;
+}): Promise<AdaptiveOptimizationResult> {
+  const res = await fetch('/api/adaptive/optimize', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await handleJson<{ optimization: AdaptiveOptimizationResult }>(res);
+  return data.optimization;
+}
+
+export async function fetchAdaptiveOptimizationsRemote(): Promise<AdaptiveOptimizationResult[]> {
+  const res = await fetch('/api/adaptive/optimizations');
+  const data = await handleJson<{ optimizations: AdaptiveOptimizationResult[] }>(res);
+  return data.optimizations;
+}
+
+export async function deleteAdaptiveOptimizationRemote(id: string): Promise<void> {
+  const res = await fetch(`/api/adaptive/optimizations/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  await handleJson(res);
+}
+
+export async function runAdaptiveMultiSymbolRemote(payload: {
+  datasetIds: string[];
+  config: AdaptiveSystemConfig;
+}): Promise<MultiSymbolValidationEntry[]> {
+  const res = await fetch('/api/adaptive/multi-symbol', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await handleJson<{ entries: MultiSymbolValidationEntry[] }>(res);
+  return data.entries;
+}
+
+export interface SyntheticHealthTestReport {
+  testMode: 'synthetic_controlled';
+  disclaimerFa: string;
+  normalStreakFalsePauses: number;
+  degradationDetected: boolean;
+  tradesToPauseAfterDecayStart: number | null;
+  recoveredAfterPositivePhase: boolean;
+  tradesToRecover: number | null;
+  events: StrategyHealthEvent[];
+}
+
+export async function runSyntheticControlledHealthTestRemote(
+  healthMonitor?: HealthMonitorConfig
+): Promise<SyntheticHealthTestReport> {
+  const res = await fetch('/api/adaptive/synthetic-health-test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ healthMonitor }),
+  });
+  const data = await handleJson<{ report: SyntheticHealthTestReport }>(res);
+  return data.report;
 }
 
 

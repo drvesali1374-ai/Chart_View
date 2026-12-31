@@ -222,7 +222,7 @@ test('SQLite Schema v4 supports optimization_runs, gemini_cache, and backward-co
     setStorageDataDirForTests(tmpDir);
     clearStorageCacheForTests();
     const db = getDb();
-    assert.equal(CURRENT_SCHEMA_VERSION, 4);
+    assert.ok(CURRENT_SCHEMA_VERSION >= 4);
 
     // Check v4 tables exist
     const optTable = db
@@ -269,7 +269,7 @@ test('SQLite Schema v4 supports optimization_runs, gemini_cache, and backward-co
 
     // Export full backup v4, clear & restore
     const backup = exportFullBackup();
-    assert.equal(backup.schemaVersion, 4);
+    assert.ok(backup.schemaVersion >= 4);
     assert.equal(backup.optimizationRuns?.length, 1);
 
     deleteOptimizationRun('gopt_test_1');

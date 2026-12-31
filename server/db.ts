@@ -27,7 +27,7 @@ export class StorageError extends Error {
   }
 }
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 let overrideDataDir: string | null = null;
 let overrideBackupsDir: string | null = null;
@@ -512,6 +512,42 @@ function applySchemaMigrations(db: DatabaseSync): void {
           response_json TEXT NOT NULL,
           created_at INTEGER NOT NULL
         );
+      `);
+
+      setMetaRaw(db, 'schema_version', '4');
+      db.exec('PRAGMA user_version = 4');
+    }
+
+    if (currentVersion < 5) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS adaptive_runs (
+          id TEXT PRIMARY KEY,
+          run_name TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          split_segment TEXT NOT NULL,
+          algorithm_version TEXT NOT NULL,
+          summary_json TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_adaptive_runs_created ON adaptive_runs(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_adaptive_runs_dataset ON adaptive_runs(dataset_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS adaptive_optimizations (
+          id TEXT PRIMARY KEY,
+          scope TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          algorithm_version TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_adaptive_opts_created ON adaptive_optimizations(created_at DESC);
       `);
 
       setMetaRaw(db, 'schema_version', String(CURRENT_SCHEMA_VERSION));

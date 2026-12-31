@@ -699,6 +699,102 @@ export function renderStrategyOverlays(
         ctx.textBaseline = 'alphabetic';
       }
     }
+
+    // 4. Adaptive Intelligence Layer: Subtle Regime Background Spans + Uncluttered T/R/H Markers
+    if (overlay.adaptiveOverlay) {
+      const ad = overlay.adaptiveOverlay;
+      const adVis = overlay.adaptiveVisibility ?? {
+        showTransitionAlerts: true,
+        showRegimeShifts: true,
+        showHealthEvents: true,
+        showRegimeSpans: false,
+      };
+
+      if (adVis.showRegimeSpans && ad.regimeSpans.length > 0) {
+        const spanTint = (regime: string) => {
+          switch (regime) {
+            case 'quiet_trend':
+              return 'rgba(16, 185, 129, 0.045)';
+            case 'strong_volatile_trend':
+              return 'rgba(56, 189, 248, 0.055)';
+            case 'choppy_high_vol':
+              return 'rgba(245, 158, 11, 0.055)';
+            case 'transition_uncertainty':
+              return 'rgba(244, 63, 94, 0.065)';
+            default:
+              return 'rgba(148, 163, 184, 0.025)';
+          }
+        };
+        for (const sp of ad.regimeSpans) {
+          const x1 = timeToX(sp.startTimeMs, candles, timeframe, vp);
+          const x2 = timeToX(sp.endTimeMs, candles, timeframe, vp);
+          if (Math.max(x1, x2) < -20 || Math.min(x1, x2) > plotWidth + 20) continue;
+          ctx.fillStyle = spanTint(sp.regime);
+          ctx.fillRect(x1, 0, Math.max(2, x2 - x1), plotHeight);
+        }
+      }
+
+      if (ad.markers.length > 0) {
+        let lastLabelX = -100;
+        for (const mk of ad.markers) {
+          if (mk.kind === 'transition_alert' && !adVis.showTransitionAlerts) continue;
+          if (mk.kind === 'regime_shift' && !adVis.showRegimeShifts) continue;
+          if (mk.kind === 'health_transition' && !adVis.showHealthEvents) continue;
+
+          const x = timeToX(mk.timeMs, candles, timeframe, vp);
+          if (x < -16 || x > plotWidth + 16) continue;
+
+          // Prevent crowded marker overlap when zoomed out (always keep critical health/transition spikes)
+          const minSpacing = mk.severity === 'critical' ? 12 : 20;
+          if (Math.abs(x - lastLabelX) < minSpacing && mk.severity !== 'critical') continue;
+          lastLabelX = x;
+
+          // Anchor neatly below top OHLC HUD bar or near bottom rail so candle bodies & HUD stay unobstructed
+          const yRail =
+            mk.kind === 'transition_alert'
+              ? 48
+              : mk.kind === 'regime_shift'
+                ? 68
+                : plotHeight - 26;
+
+          const bg =
+            mk.kind === 'transition_alert'
+              ? mk.severity === 'critical'
+                ? '#f43f5e'
+                : '#f59e0b'
+              : mk.kind === 'regime_shift'
+                ? '#38bdf8'
+                : mk.severity === 'critical'
+                  ? '#fb7185'
+                  : '#a855f7';
+
+          ctx.save();
+          ctx.strokeStyle = `${bg}44`;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x, yRail);
+          ctx.lineTo(x, mk.kind === 'health_transition' ? yRail - 18 : yRail + 18);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = '#0b0f17';
+          ctx.strokeStyle = bg;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(x - 7, yRail - 7, 14, 14, 3);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = bg;
+          ctx.font = '700 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(mk.code, x, yRail + 0.5);
+          ctx.restore();
+        }
+      }
+    }
   }
 
   ctx.restore();

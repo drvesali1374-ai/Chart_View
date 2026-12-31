@@ -671,7 +671,7 @@ export interface GeneralOptimizationRun {
 }
 
 export interface WorkspacePersistedState {
-  activeSection?: 'data' | 'chart' | 'strategy' | 'research' | 'discovery';
+  activeSection?: 'data' | 'chart' | 'strategy' | 'research' | 'discovery' | 'adaptive';
   selectedDatasetId?: string | null;
   selectedStrategyId?: string;
   strategyWorkspace?: {
@@ -688,7 +688,15 @@ export interface WorkspacePersistedState {
     snapEnabled?: boolean;
     strategyLayerEnabled?: boolean;
     strategyVisibility?: Record<string, boolean>;
+    adaptiveVisibility?: Record<string, boolean>;
     inspectorOpen?: boolean;
+  };
+  adaptiveWorkspace?: {
+    activeTab?: 'overview' | 'early_warning' | 'router' | 'health' | 'replay' | 'optimizer';
+    statusPanelCollapsed?: boolean;
+    selectedDatasetId?: string;
+    selectedTimeframe?: TimeframeId;
+    selectedRunId?: string | null;
   };
   dataManager?: {
     exchange?: string;

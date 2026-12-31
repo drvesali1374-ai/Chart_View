@@ -398,6 +398,38 @@ export interface StrategyOverlayVisibility {
   showAuxExits?: boolean;
 }
 
+export interface AdaptiveChartMarker {
+  id: string;
+  kind: 'transition_alert' | 'regime_shift' | 'health_transition';
+  timeMs: number;
+  barIndex: number;
+  code: 'T' | 'R' | 'H';
+  severity: 'info' | 'warning' | 'critical';
+  titleFa: string;
+  detailFa: string;
+}
+
+export interface AdaptiveOverlayVisibility {
+  showTransitionAlerts: boolean; // 'T'
+  showRegimeShifts: boolean; // 'R'
+  showHealthEvents: boolean; // 'H'
+  showRegimeSpans: boolean;
+}
+
+export interface AdaptiveChartOverlayData {
+  runId: string;
+  runName: string;
+  symbol: string;
+  timeframe: TimeframeId;
+  markers: AdaptiveChartMarker[];
+  regimeSpans: Array<{
+    startTimeMs: number;
+    endTimeMs: number;
+    regime: string;
+    labelFa: string;
+  }>;
+}
+
 export interface StrategyOverlayDataset {
   strategyId: string;
   strategyName: string;
@@ -411,7 +443,10 @@ export interface StrategyOverlayDataset {
   keyLevels?: StrategyKeyLevelSegment[];
   breakEvents?: StrategyBreakEventOverlay[];
   auxSignals?: StrategyAuxSignalOverlay[];
+  adaptiveOverlay?: AdaptiveChartOverlayData | null;
+  adaptiveVisibility?: AdaptiveOverlayVisibility;
   signals: StrategySignal[];
   trades: TradePositionEvent[];
 }
+
 

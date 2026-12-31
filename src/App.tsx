@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import type {
+  AdaptiveChartOverlayData,
   DrawingObject,
   IngestionJob,
   StrategyOverlayDataset,
@@ -54,6 +55,7 @@ import { ChartWorkspace, type ChartFocusRequest } from './components/ChartWorksp
 import { StrategyWorkspace } from './components/StrategyWorkspace';
 import { ResearchLabView } from './components/research/ResearchLabView';
 import { DiscoveryView } from './components/discovery/DiscoveryView';
+import { AdaptiveSystemView } from './components/adaptive/AdaptiveSystemView';
 
 const RESTORE_CANDLE_CHUNK_SIZE = 2000;
 
@@ -87,6 +89,11 @@ export default function App() {
     datasetId: string;
     timeframe: TimeframeId;
     overlay: StrategyOverlayDataset;
+  } | null>(null);
+  const [activeAdaptiveOverlay, setActiveAdaptiveOverlay] = useState<{
+    datasetId: string;
+    timeframe: TimeframeId;
+    overlay: AdaptiveChartOverlayData;
   } | null>(null);
   const [chartFocusRequest, setChartFocusRequest] = useState<ChartFocusRequest | null>(null);
 
@@ -209,7 +216,8 @@ export default function App() {
           ws.activeSection === 'chart' ||
           ws.activeSection === 'strategy' ||
           ws.activeSection === 'research' ||
-          ws.activeSection === 'discovery'
+          ws.activeSection === 'discovery' ||
+          ws.activeSection === 'adaptive'
         ) {
           setActiveSection(ws.activeSection);
         }
@@ -295,6 +303,14 @@ export default function App() {
             },
           }
         : {}),
+      ...(patch.adaptiveWorkspace
+        ? {
+            adaptiveWorkspace: {
+              ...(workspaceStateRef.current.adaptiveWorkspace ?? {}),
+              ...patch.adaptiveWorkspace,
+            },
+          }
+        : {}),
     };
     workspaceStateRef.current = merged;
     void mirrorWorkspaceState(merged);
@@ -323,6 +339,14 @@ export default function App() {
             dataManager: {
               ...(pendingWorkspacePatchRef.current.dataManager ?? {}),
               ...patch.dataManager,
+            },
+          }
+        : {}),
+      ...(patch.adaptiveWorkspace
+        ? {
+            adaptiveWorkspace: {
+              ...(pendingWorkspacePatchRef.current.adaptiveWorkspace ?? {}),
+              ...patch.adaptiveWorkspace,
             },
           }
         : {}),
@@ -520,7 +544,9 @@ export default function App() {
                   ? 'discovery'
                   : activeSection === 'research'
                     ? 'discovery'
-                    : 'data'
+                    : activeSection === 'discovery'
+                      ? 'adaptive'
+                      : 'chart'
           )
         }
       />
@@ -578,8 +604,10 @@ export default function App() {
               onSelectDataset={handleSelectDataset}
               onGoToDataManager={() => handleSelectSection('data')}
               strategyOverlay={activeStrategyOverlay}
+              adaptiveOverlay={activeAdaptiveOverlay}
               focusRequest={chartFocusRequest}
               onGoToStrategy={() => handleSelectSection('strategy')}
+              onGoToAdaptive={() => handleSelectSection('adaptive')}
               initialChartState={initialWorkspaceState.chartWorkspace}
               onChartStateChange={(patch) => queueWorkspacePatch({ chartWorkspace: patch })}
               onDrawingsSynced={handleDrawingsSynced}
@@ -654,6 +682,32 @@ export default function App() {
               }}
             />
           )}
+          <div className={activeSection === 'adaptive' ? 'flex-1 flex min-h-0 overflow-hidden' : 'hidden'}>
+            <AdaptiveSystemView
+              datasets={datasets}
+              selectedDatasetId={selectedDatasetId}
+              promotedStrategies={promotedStrategies}
+              initialAdaptiveState={initialWorkspaceState.adaptiveWorkspace}
+              onSelectDataset={handleSelectDataset}
+              onAdaptiveStateChange={(patch) => queueWorkspacePatch({ adaptiveWorkspace: patch })}
+              onSendOverlayToChart={(payload) => {
+                setActiveAdaptiveOverlay(payload);
+                handleSelectDataset(payload.datasetId);
+                const markers = payload.overlay.markers;
+                if (markers.length > 0) {
+                  const recent = markers.slice(-Math.min(markers.length, 6));
+                  setChartFocusRequest({
+                    datasetId: payload.datasetId,
+                    timeframe: payload.timeframe,
+                    startTimeMs: Math.min(...recent.map((m) => m.timeMs)),
+                    endTimeMs: Math.max(...recent.map((m) => m.timeMs)),
+                    nonce: Date.now(),
+                  });
+                }
+                handleSelectSection('chart');
+              }}
+            />
+          </div>
         </>
       )}
     </div>

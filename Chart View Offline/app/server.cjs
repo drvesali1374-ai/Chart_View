@@ -16357,7 +16357,7 @@ var require_get_intrinsic = __commonJS({
     var max = require_max();
     var min = require_min();
     var pow = require_pow();
-    var round4 = require_round();
+    var round5 = require_round();
     var sign = require_sign();
     var $Function = Function;
     var getEvalledConstructor = function(expressionSyntax) {
@@ -16471,7 +16471,7 @@ var require_get_intrinsic = __commonJS({
       "%Math.max%": max,
       "%Math.min%": min,
       "%Math.pow%": pow,
-      "%Math.round%": round4,
+      "%Math.round%": round5,
       "%Math.sign%": sign,
       "%Reflect.getPrototypeOf%": $ReflectGPO
     };
@@ -32936,7 +32936,7 @@ var require_bignumber = __commonJS({
             intCheck(b, 2, ALPHABET.length, "Base");
             if (b == 10 && alphabetHasNormalDecimalDigits) {
               x2 = new BigNumber2(v);
-              return round4(x2, DECIMAL_PLACES + x2.e + 1, ROUNDING_MODE);
+              return round5(x2, DECIMAL_PLACES + x2.e + 1, ROUNDING_MODE);
             }
             str = String(v);
             if (isNum = typeof v == "number") {
@@ -33428,7 +33428,7 @@ var require_bignumber = __commonJS({
             }
             if (base == BASE) {
               for (i2 = 1, s2 = qc[0]; s2 >= 10; s2 /= 10, i2++) ;
-              round4(q, dp + (q.e = i2 + e2 * LOG_BASE - 1) + 1, rm, more);
+              round5(q, dp + (q.e = i2 + e2 * LOG_BASE - 1) + 1, rm, more);
             } else {
               q.e = e2;
               q.r = +more;
@@ -33447,7 +33447,7 @@ var require_bignumber = __commonJS({
             str = coeffToString(n.c);
             str = id == 1 || id == 2 && (ne <= TO_EXP_NEG || ne >= TO_EXP_POS) ? toExponential(str, ne) : toFixedPoint(str, ne, "0");
           } else {
-            n = round4(new BigNumber2(n), i2, rm);
+            n = round5(new BigNumber2(n), i2, rm);
             e2 = n.e;
             str = coeffToString(n.c);
             len = str.length;
@@ -33520,7 +33520,7 @@ var require_bignumber = __commonJS({
             x2.c = x2.e = null;
           };
         })();
-        function round4(x2, sd, rm, r2) {
+        function round5(x2, sd, rm, r2) {
           var d, i2, j, k, n, ni, rd, xc = x2.c, pows10 = POWS_TEN;
           if (xc) {
             out: {
@@ -33627,7 +33627,7 @@ var require_bignumber = __commonJS({
             intCheck(dp, 0, MAX);
             if (rm == null) rm = ROUNDING_MODE;
             else intCheck(rm, 0, 8);
-            return round4(new BigNumber2(x2), dp + x2.e + 1, rm);
+            return round5(new BigNumber2(x2), dp + x2.e + 1, rm);
           }
           if (!(c = x2.c)) return null;
           n = ((v = c.length - 1) - bitFloor(this.e / LOG_BASE)) * LOG_BASE;
@@ -33690,7 +33690,7 @@ var require_bignumber = __commonJS({
               nIsOdd = i2 % 2;
             } else {
               n = n.times(half);
-              round4(n, n.e + 1, 1);
+              round5(n, n.e + 1, 1);
               if (n.e > 14) {
                 nIsOdd = isOdd(n);
               } else {
@@ -33708,13 +33708,13 @@ var require_bignumber = __commonJS({
           }
           if (isModExp) return y;
           if (nIsNeg) y = ONE.div(y);
-          return m2 ? y.mod(m2) : k ? round4(y, POW_PRECISION, ROUNDING_MODE, more) : y;
+          return m2 ? y.mod(m2) : k ? round5(y, POW_PRECISION, ROUNDING_MODE, more) : y;
         };
         P.integerValue = function(rm) {
           var n = new BigNumber2(this);
           if (rm == null) rm = ROUNDING_MODE;
           else intCheck(rm, 0, 8);
-          return round4(n, n.e + 1, rm);
+          return round5(n, n.e + 1, rm);
         };
         P.isEqualTo = P.eq = function(y, b) {
           return compare(this, new BigNumber2(y, b)) === 0;
@@ -33947,7 +33947,7 @@ var require_bignumber = __commonJS({
             intCheck(sd, 1, MAX);
             if (rm == null) rm = ROUNDING_MODE;
             else intCheck(rm, 0, 8);
-            return round4(new BigNumber2(x2), sd, rm);
+            return round5(new BigNumber2(x2), sd, rm);
           }
           if (!(c = x2.c)) return null;
           v = c.length - 1;
@@ -33996,7 +33996,7 @@ var require_bignumber = __commonJS({
                 n = n.slice(s2 - 3, s2 + 1);
                 if (n == "9999" || !rep && n == "4999") {
                   if (!rep) {
-                    round4(t2, t2.e + DECIMAL_PLACES + 2, 0);
+                    round5(t2, t2.e + DECIMAL_PLACES + 2, 0);
                     if (t2.times(t2).eq(x2)) {
                       r2 = t2;
                       break;
@@ -34007,7 +34007,7 @@ var require_bignumber = __commonJS({
                   rep = 1;
                 } else {
                   if (!+n || !+n.slice(1) && n.charAt(0) == "5") {
-                    round4(r2, r2.e + DECIMAL_PLACES + 2, 1);
+                    round5(r2, r2.e + DECIMAL_PLACES + 2, 1);
                     m2 = !r2.times(r2).eq(x2);
                   }
                   break;
@@ -34015,7 +34015,7 @@ var require_bignumber = __commonJS({
               }
             }
           }
-          return round4(r2, r2.e + DECIMAL_PLACES + 1, ROUNDING_MODE, m2);
+          return round5(r2, r2.e + DECIMAL_PLACES + 1, ROUNDING_MODE, m2);
         };
         P.toExponential = function(dp, rm) {
           if (dp != null) {
@@ -34131,7 +34131,7 @@ var require_bignumber = __commonJS({
             if (b == null) {
               str = e2 <= TO_EXP_NEG || e2 >= TO_EXP_POS ? toExponential(coeffToString(n.c), e2) : toFixedPoint(coeffToString(n.c), e2, "0");
             } else if (b === 10 && alphabetHasNormalDecimalDigits) {
-              n = round4(new BigNumber2(n), DECIMAL_PLACES + e2 + 1, ROUNDING_MODE);
+              n = round5(new BigNumber2(n), DECIMAL_PLACES + e2 + 1, ROUNDING_MODE);
               str = toFixedPoint(coeffToString(n.c), n.e, "0");
             } else {
               intCheck(b, 2, ALPHABET.length, "Base");
@@ -56184,6 +56184,14 @@ var BUILTIN_STRATEGIES = [
   fakeBreakoutStrategyDefinition
 ];
 var PROMOTED_STRATEGIES = /* @__PURE__ */ new Map();
+function syncPromotedStrategies(promotedList) {
+  PROMOTED_STRATEGIES.clear();
+  for (const p of promotedList) {
+    if (p.status === "archived") continue;
+    const def = createPromotedStrategyDefinition(p);
+    PROMOTED_STRATEGIES.set(def.id, def);
+  }
+}
 function getStrategyDefinition(id) {
   const normalizedPromId = id.startsWith("promoted_") ? id : `promoted_${id}`;
   return BUILTIN_STRATEGIES.find((s2) => s2.id === id) ?? PROMOTED_STRATEGIES.get(id) ?? PROMOTED_STRATEGIES.get(normalizedPromId) ?? BUILTIN_STRATEGIES[0];
@@ -56637,7 +56645,7 @@ var StorageError = class extends Error {
     }
   }
 };
-var CURRENT_SCHEMA_VERSION = 4;
+var CURRENT_SCHEMA_VERSION = 5;
 var overrideDataDir = null;
 var overrideBackupsDir = null;
 var dbInstance = null;
@@ -57083,6 +57091,40 @@ function applySchemaMigrations(db) {
           response_json TEXT NOT NULL,
           created_at INTEGER NOT NULL
         );
+      `);
+      setMetaRaw(db, "schema_version", "4");
+      db.exec("PRAGMA user_version = 4");
+    }
+    if (currentVersion < 5) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS adaptive_runs (
+          id TEXT PRIMARY KEY,
+          run_name TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          split_segment TEXT NOT NULL,
+          algorithm_version TEXT NOT NULL,
+          summary_json TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_adaptive_runs_created ON adaptive_runs(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_adaptive_runs_dataset ON adaptive_runs(dataset_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS adaptive_optimizations (
+          id TEXT PRIMARY KEY,
+          scope TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          algorithm_version TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_adaptive_opts_created ON adaptive_optimizations(created_at DESC);
       `);
       setMetaRaw(db, "schema_version", String(CURRENT_SCHEMA_VERSION));
       db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);
@@ -57751,6 +57793,79 @@ function getResearchLedgerStats(datasetId) {
 
 // server/storage.ts
 var import_fs2 = __toESM(require("fs"), 1);
+
+// server/adaptiveStore.ts
+function saveAdaptiveRun(run) {
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT OR REPLACE INTO adaptive_runs (
+        id, run_name, dataset_id, symbol, timeframe, split_segment,
+        algorithm_version, summary_json, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      run.id,
+      run.runName,
+      run.summary.datasetId,
+      run.summary.symbol,
+      run.summary.timeframe,
+      run.summary.splitSegment,
+      run.algorithmVersion,
+      JSON.stringify(run.summary),
+      JSON.stringify(run),
+      run.createdAt
+    );
+  });
+  return run;
+}
+function listAdaptiveRuns(limit = 40) {
+  const db = getDb();
+  const rows = db.prepare("SELECT payload_json, id FROM adaptive_runs ORDER BY created_at DESC LIMIT ?").all(Math.max(1, Math.min(200, limit)));
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, `adaptive_runs(${r2.id})`));
+}
+function getAdaptiveRun(id) {
+  const db = getDb();
+  const row = db.prepare("SELECT payload_json FROM adaptive_runs WHERE id = ?").get(id);
+  if (!row) return null;
+  return parseJsonColumn(row.payload_json, `adaptive_runs(${id})`);
+}
+function deleteAdaptiveRun(id) {
+  runInTransaction((db) => {
+    db.prepare("DELETE FROM adaptive_runs WHERE id = ?").run(id);
+  });
+}
+function saveAdaptiveOptimization(opt) {
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT OR REPLACE INTO adaptive_optimizations (
+        id, scope, dataset_id, symbol, timeframe, algorithm_version, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      opt.id,
+      opt.scope,
+      opt.datasetId,
+      opt.symbol,
+      opt.timeframe,
+      opt.algorithmVersion,
+      JSON.stringify(opt),
+      opt.createdAt
+    );
+  });
+  return opt;
+}
+function listAdaptiveOptimizations(limit = 30) {
+  const db = getDb();
+  const rows = db.prepare("SELECT payload_json, id FROM adaptive_optimizations ORDER BY created_at DESC LIMIT ?").all(Math.max(1, Math.min(100, limit)));
+  return rows.map(
+    (r2) => parseJsonColumn(r2.payload_json, `adaptive_optimizations(${r2.id})`)
+  );
+}
+function deleteAdaptiveOptimization(id) {
+  runInTransaction((db) => {
+    db.prepare("DELETE FROM adaptive_optimizations WHERE id = ?").run(id);
+  });
+}
+
+// server/storage.ts
 var MAX_PINNED_RUNS = 100;
 var MAX_CANDLE_CACHE_ENTRIES = 16;
 var candlesCache = /* @__PURE__ */ new Map();
@@ -58443,7 +58558,8 @@ var WORKSPACE_STATE_KEYS = [
   "selectedStrategyId",
   "strategyWorkspace",
   "chartWorkspace",
-  "dataManager"
+  "dataManager",
+  "adaptiveWorkspace"
 ];
 function getWorkspaceState() {
   const db = getDb();
@@ -58478,7 +58594,7 @@ function patchWorkspaceState(patch) {
       if (val === void 0) continue;
       if (!WORKSPACE_STATE_KEYS.includes(key)) continue;
       let valueToStore = val;
-      if ((key === "strategyWorkspace" || key === "chartWorkspace" || key === "dataManager") && val && typeof val === "object") {
+      if ((key === "strategyWorkspace" || key === "chartWorkspace" || key === "dataManager" || key === "adaptiveWorkspace") && val && typeof val === "object") {
         const existingObj = currentMap.get(key);
         if (existingObj && typeof existingObj === "object") {
           valueToStore = { ...existingObj, ...val };
@@ -58943,7 +59059,7 @@ function exportFullBackup() {
   }));
   return {
     format: "chart-view-backup-v1",
-    schemaVersion: 4,
+    schemaVersion: 5,
     exportedAt: Date.now(),
     dbEpoch: getDbEpoch(),
     datasets,
@@ -58961,7 +59077,9 @@ function exportFullBackup() {
     strategyCandidates,
     discoveryEvents,
     promotedStrategies,
-    optimizationRuns: listOptimizationRuns(void 0, 150)
+    optimizationRuns: listOptimizationRuns(void 0, 150),
+    adaptiveRuns: listAdaptiveRuns(100),
+    adaptiveOptimizations: listAdaptiveOptimizations(100)
   };
 }
 function saveLocalBackupFile(prefix = "manual_backup") {
@@ -59050,6 +59168,8 @@ function importFullBackup(rawBackup, mode = "merge") {
       db.prepare("DELETE FROM discovery_sessions").run();
       db.prepare("DELETE FROM promoted_strategies").run();
       db.prepare("DELETE FROM optimization_runs").run();
+      db.prepare("DELETE FROM adaptive_runs").run();
+      db.prepare("DELETE FROM adaptive_optimizations").run();
     });
     candlesCache.clear();
   }
@@ -59372,6 +59492,49 @@ function importFullBackup(rawBackup, mode = "merge") {
           }),
           JSON.stringify(r2),
           r2.createdAt ?? Date.now()
+        );
+      }
+    }
+    if (Array.isArray(bkp.adaptiveRuns)) {
+      const stmt = db.prepare(
+        `INSERT OR REPLACE INTO adaptive_runs (
+          id, run_name, dataset_id, symbol, timeframe, split_segment,
+          algorithm_version, summary_json, payload_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const r2 of bkp.adaptiveRuns) {
+        if (!r2 || !r2.id || !r2.summary) continue;
+        stmt.run(
+          r2.id,
+          r2.runName ?? r2.id,
+          r2.summary.datasetId,
+          r2.summary.symbol,
+          r2.summary.timeframe,
+          r2.summary.splitSegment ?? "discovery_plus_validation",
+          r2.algorithmVersion ?? "adaptive-intelligence-v13",
+          JSON.stringify(r2.summary),
+          JSON.stringify(r2),
+          r2.createdAt ?? Date.now()
+        );
+      }
+    }
+    if (Array.isArray(bkp.adaptiveOptimizations)) {
+      const stmt = db.prepare(
+        `INSERT OR REPLACE INTO adaptive_optimizations (
+          id, scope, dataset_id, symbol, timeframe, algorithm_version, payload_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const opt of bkp.adaptiveOptimizations) {
+        if (!opt || !opt.id || !opt.scope) continue;
+        stmt.run(
+          opt.id,
+          opt.scope,
+          opt.datasetId,
+          opt.symbol,
+          opt.timeframe,
+          opt.algorithmVersion ?? "adaptive-intelligence-v13",
+          JSON.stringify(opt),
+          opt.createdAt ?? Date.now()
         );
       }
     }
@@ -88923,6 +89086,3729 @@ function registerDiscoveryRoutes(app) {
   });
 }
 
+// src/core/adaptive/defaults.ts
+var REGIME_LABELS_FA = {
+  quiet_trend: "\u0631\u0648\u0646\u062F \u0622\u0631\u0627\u0645 (Quiet Trend)",
+  strong_volatile_trend: "\u0631\u0648\u0646\u062F \u067E\u0631\u0634\u062A\u0627\u0628 \u0648 \u067E\u0631\u0646\u0648\u0633\u0627\u0646",
+  calm_range: "\u0631\u0646\u062C \u0622\u0631\u0627\u0645 (Calm Range)",
+  choppy_high_vol: "\u0646\u0648\u0633\u0627\u0646 \u0622\u0634\u0641\u062A\u0647 \u0628\u062F\u0648\u0646 \u0631\u0648\u0646\u062F",
+  transition_uncertainty: "\u06AF\u0630\u0627\u0631 / \u0627\u0628\u0647\u0627\u0645 \u0633\u0627\u062E\u062A\u0627\u0631\u06CC"
+};
+var WARNING_LABELS_FA = {
+  none: "\u0639\u0627\u062F\u06CC",
+  watch: "\u062A\u062D\u062A \u0646\u0638\u0631",
+  elevated: "\u0647\u0634\u062F\u0627\u0631 \u0645\u06CC\u0627\u0646\u06CC",
+  critical: "\u0647\u0634\u062F\u0627\u0631 \u0628\u062D\u0631\u0627\u0646\u06CC \u062A\u063A\u06CC\u06CC\u0631"
+};
+var DETECTOR_LABELS_FA = {
+  ensemble: "\u062A\u0631\u06A9\u06CC\u0628 \u0647\u0648\u0634\u0645\u0646\u062F (Ensemble)",
+  cusum: "CUSUM \u062F\u0648\u0637\u0631\u0641\u0647 \u0646\u0631\u0645\u0627\u0644",
+  bocpd: "BOCPD \u0628\u06CC\u0632\u06CC \u0622\u0646\u0644\u0627\u06CC\u0646",
+  page_hinkley: "Page-Hinkley \u0631\u0627\u0646\u0634 \u062A\u062F\u0631\u06CC\u062C\u06CC",
+  hmm_entropy: "HMM \u0641\u06CC\u0644\u062A\u0631\u0634\u062F\u0647 \u06F5\u0648\u0636\u0639\u06CC\u062A\u06CC",
+  ewma_vol: "EWMA \u0646\u0633\u0628\u062A \u0646\u0648\u0633\u0627\u0646 (\u067E\u0627\u06CC\u0647)"
+};
+var HEALTH_STATUS_LABELS_FA = {
+  healthy: "\u0633\u0627\u0644\u0645",
+  watch: "\u0632\u06CC\u0631 \u0646\u0638\u0631",
+  degraded: "\u0627\u0641\u062A \u0639\u0645\u0644\u06A9\u0631\u062F",
+  paused: "\u062A\u0648\u0642\u0641 \u0645\u0648\u0642\u062A",
+  recovery: "\u062F\u0631 \u062D\u0627\u0644 \u0628\u0627\u0632\u06CC\u0627\u0628\u06CC"
+};
+var ROUTER_METHOD_LABELS_FA = {
+  hybrid_transition_aware: "\u0631\u0648\u062A\u0631 \u062A\u0631\u06A9\u06CC\u0628\u06CC \u0622\u06AF\u0627\u0647 \u0627\u0632 \u06AF\u0630\u0627\u0631 (\u067E\u06CC\u0634\u0646\u0647\u0627\u062F\u06CC)",
+  probability_based: "\u062A\u062E\u0635\u06CC\u0635 \u0627\u062D\u062A\u0645\u0627\u0644\u0627\u062A\u06CC \u0631\u0698\u06CC\u0645",
+  softmax_edge: "\u062A\u062E\u0635\u06CC\u0635 Softmax \u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC",
+  online_hedge: "\u062A\u062C\u0645\u06CC\u0639 \u0622\u0646\u0644\u0627\u06CC\u0646 Hedge",
+  health_weighted: "\u062A\u062E\u0635\u06CC\u0635 \u0645\u0628\u062A\u0646\u06CC \u0628\u0631 \u0633\u0644\u0627\u0645\u062A",
+  simple_regime_switch: "\u0633\u0648\u0626\u06CC\u0686 \u0633\u0627\u062F\u0647 \u0631\u0698\u06CC\u0645",
+  equal_fixed_weight: "\u0648\u0632\u0646 \u062B\u0627\u0628\u062A \u0628\u0631\u0627\u0628\u0631"
+};
+var DEFAULT_EARLY_WARNING_CONFIG = {
+  cusumThreshold: 4.1,
+  cusumSlackK: 0.55,
+  bocpdHazardRate: 0.025,
+  bocpdMaxRunLength: 72,
+  pageHinkleyThreshold: 5.2,
+  pageHinkleyDelta: 0.12,
+  hmmStayProb: 0.89,
+  alertThresholdWatch: 0.44,
+  alertThresholdElevated: 0.56,
+  alertThresholdCritical: 0.72,
+  hysteresisExitMargin: 0.09,
+  minHoldBars: 3,
+  featureWeights: {
+    cusum: 0.25,
+    bocpd: 0.35,
+    pageHinkley: 0.1,
+    hmmEntropy: 0.15,
+    ewmaVol: 0.15
+  },
+  useOrderflowIfAvailable: true,
+  useMultiAssetIfAvailable: true
+};
+var DEFAULT_ROUTER_CONFIG = {
+  method: "hybrid_transition_aware",
+  allocationSmoothingAlpha: 0.22,
+  rebalanceEveryBars: 6,
+  minRebalanceDeltaPct: 7.5,
+  minStrategyWeight: 0.04,
+  maxStrategyWeight: 0.55,
+  minCashReservePct: 0.08,
+  transitionSensitivity: 0.72,
+  correlationPenalty: 0.35,
+  turnoverCostBps: 6,
+  softmaxTemperature: 0.85,
+  hedgeLearningRate: 0.18,
+  minEdgeThresholdR: 0
+};
+var DEFAULT_HEALTH_MONITOR_CONFIG = {
+  rollingTradeWindow: 18,
+  minTradesForPause: 10,
+  cusumLossThreshold: 4.2,
+  pageHinkleyThreshold: 4.8,
+  adwinSensitivityZ: 2.15,
+  watchHealthThreshold: 64,
+  degradedHealthThreshold: 44,
+  pauseHealthThreshold: 24,
+  recoveryHealthThreshold: 58,
+  recoveryMinTrades: 4,
+  cooldownBars: 18,
+  degradedWeightMultiplier: 0.45,
+  recoveryWeightMultiplier: 0.65
+};
+var DEFAULT_RISK_GOVERNOR_CONFIG = {
+  maxPortfolioExposurePct: 100,
+  maxSingleStrategyExposurePct: 60,
+  maxLeverage: 1.25,
+  maxPortfolioDrawdownPct: 14,
+  hardStopDrawdownPct: 22,
+  maxDailyTurnoverPct: 85,
+  conflictResolutionMode: "net_positions",
+  noTradeTransitionThreshold: 0.86
+};
+function createDefaultAdaptiveConfig(datasetId) {
+  return {
+    datasetId,
+    auxDatasetIds: [],
+    timeframe: "15m",
+    splitSegment: "discovery_plus_validation",
+    purgeBars: 8,
+    initialCapital: 1e4,
+    feeBpsPerSide: 4,
+    slippageBpsPerSide: 2,
+    randomSeed: 202612,
+    enabledStrategyIds: [
+      "trend_staged_v1",
+      "fake_breakout_v1",
+      "adaptive_donchian_v1",
+      "adaptive_mean_reversion_v1"
+    ],
+    earlyWarning: { ...DEFAULT_EARLY_WARNING_CONFIG, featureWeights: { ...DEFAULT_EARLY_WARNING_CONFIG.featureWeights } },
+    router: { ...DEFAULT_ROUTER_CONFIG },
+    healthMonitor: { ...DEFAULT_HEALTH_MONITOR_CONFIG },
+    riskGovernor: { ...DEFAULT_RISK_GOVERNOR_CONFIG },
+    changeDefinitionForEval: "variance_shift"
+  };
+}
+
+// src/types/adaptive.ts
+var ADAPTIVE_ALGORITHM_VERSION = "adaptive-intelligence-v13.1";
+
+// src/core/adaptive/earlyWarning/detectors.ts
+function clamp01(v) {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(1, v));
+}
+function clamp(v, lo, hi) {
+  if (!Number.isFinite(v)) return lo;
+  return Math.max(lo, Math.min(hi, v));
+}
+function studentTPdf(x2, mu, kappa, alpha, beta) {
+  const df = 2 * alpha;
+  const scaleSq = beta * (kappa + 1) / (alpha * kappa);
+  if (scaleSq <= 1e-18 || df <= 0) return 1e-9;
+  const z = (x2 - mu) / Math.sqrt(scaleSq);
+  const logDensity = -0.5 * Math.log(Math.PI * df * scaleSq) - (df + 1) / 2 * Math.log1p(z * z / df);
+  return Math.max(1e-15, Math.exp(Math.max(-35, Math.min(12, logDensity))));
+}
+function runEarlyWarningDetectors(features, config) {
+  const n = features.candles.length;
+  const out = new Array(n);
+  const bm = features.baseMatrix.values;
+  let cusumPosRet = 0;
+  let cusumNegRet = 0;
+  let cusumPosVol = 0;
+  let welfordCount = 0;
+  let welfordMean = 0;
+  let welfordM2 = 0;
+  let phMeanSum = 0;
+  let phCount = 0;
+  let phCumDiff = 0;
+  let phMinCum = 0;
+  let phMaxCum = 0;
+  const maxR = Math.max(24, Math.min(110, Math.round(config.bocpdMaxRunLength)));
+  const hazard = clamp(config.bocpdHazardRate, 2e-3, 0.25);
+  let runProbs = new Float64Array(maxR + 1);
+  runProbs[0] = 1;
+  const mu0 = 0;
+  const kappa0 = 0.5;
+  const alpha0 = 1.25;
+  const beta0 = 0.6;
+  let muArr = new Float64Array(maxR + 1).fill(mu0);
+  let kappaArr = new Float64Array(maxR + 1).fill(kappa0);
+  let alphaArr = new Float64Array(maxR + 1).fill(alpha0);
+  let betaArr = new Float64Array(maxR + 1).fill(beta0);
+  const stayP = clamp(config.hmmStayProb, 0.7, 0.97);
+  const stayTransition = stayP * 0.65;
+  let hmmAlpha = new Float64Array([0.2, 0.15, 0.35, 0.15, 0.15]);
+  const statePrototypes = [
+    { id: "quiet_trend", erMean: 0.52, erStd: 0.18, volZMean: -0.25, volZStd: 0.85, trendMagMean: 0.48, trendMagStd: 0.22 },
+    { id: "strong_volatile_trend", erMean: 0.56, erStd: 0.2, volZMean: 1.45, volZStd: 0.95, trendMagMean: 0.62, trendMagStd: 0.24 },
+    { id: "calm_range", erMean: 0.18, erStd: 0.14, volZMean: -0.55, volZStd: 0.8, trendMagMean: 0.14, trendMagStd: 0.15 },
+    { id: "choppy_high_vol", erMean: 0.18, erStd: 0.16, volZMean: 1.25, volZStd: 0.95, trendMagMean: 0.18, trendMagStd: 0.18 },
+    { id: "transition_uncertainty", erMean: 0.32, erStd: 0.22, volZMean: 0.65, volZStd: 1.15, trendMagMean: 0.28, trendMagStd: 0.24 }
+  ];
+  const gaussLike = (val, mean3, std) => {
+    const z = (val - mean3) / Math.max(0.05, std);
+    return Math.exp(-0.5 * Math.min(25, z * z));
+  };
+  for (let t2 = 0; t2 < n; t2++) {
+    const r2 = features.logReturns[t2] ?? 0;
+    const er24 = bm.pathEfficiency24[t2] ?? 0.25;
+    const er12 = bm.pathEfficiency12[t2] ?? er24;
+    const trendScore = bm.regimeTrendScore[t2] ?? 0;
+    const volRatio = features.ewmaVolRatio[t2] ?? 1;
+    const volSurp = features.volSurpriseZ[t2] ?? 0;
+    const volAcc = features.volumeAcceleration[t2] ?? 0;
+    const crossShift = features.crossAssetCorrShift[t2];
+    const cvdZ = features.cvdZ20[t2];
+    const atrPct = bm.atrPct[t2] ?? 0.4;
+    const emaFastSlow = bm.emaFastSlowPct[t2] ?? 0;
+    const priorStd = welfordCount >= 24 ? Math.max(1e-5, Math.sqrt(welfordM2 / Math.max(1, welfordCount - 1))) : Math.max(1e-4, atrPct / 100);
+    const priorMean = welfordCount >= 24 ? welfordMean : 0;
+    const zRet = clamp((r2 - priorMean) / priorStd, -6, 6);
+    welfordCount++;
+    const d1 = r2 - welfordMean;
+    welfordMean += d1 / welfordCount;
+    const d2 = r2 - welfordMean;
+    welfordM2 += d1 * d2;
+    if (welfordCount > 400) {
+      welfordCount = 240;
+      welfordM2 *= 240 / 401;
+    }
+    const slack = clamp(config.cusumSlackK, 0.15, 1.5);
+    const threshold = Math.max(1.5, config.cusumThreshold);
+    const zVolShift = clamp((volRatio - 1) * 1.85 + Math.max(0, volSurp) * 0.45, -2.5, 5.5);
+    cusumPosRet = Math.max(0, Math.min(threshold * 2.2, cusumPosRet + zRet - slack));
+    cusumNegRet = Math.max(0, Math.min(threshold * 2.2, cusumNegRet - zRet - slack));
+    cusumPosVol = Math.max(0, Math.min(threshold * 2.2, cusumPosVol + zVolShift - slack));
+    const cusumRawMax = Math.max(cusumPosRet, cusumNegRet, cusumPosVol * 0.92);
+    const cusumScore = clamp01(cusumRawMax / threshold);
+    const driftSignal = Math.abs(zRet) * 0.55 + Math.abs(er12 - er24) * 2.2 + Math.max(0, volRatio - 1) * 0.7;
+    phCount++;
+    const phMean = phCount === 1 ? driftSignal : phMeanSum / Math.max(1, phCount - 1);
+    phMeanSum += driftSignal;
+    if (phCount > 240) {
+      phCount = 120;
+      phMeanSum *= 120 / 241;
+    }
+    const delta = clamp(config.pageHinkleyDelta, 0.02, 0.8);
+    phCumDiff += driftSignal - phMean - delta;
+    if (phCumDiff < phMinCum) phMinCum = phCumDiff;
+    const phRevDiff = phMean - driftSignal - delta;
+    const phStat = Math.max(0, phCumDiff - phMinCum, phRevDiff > 0 ? phMaxCum : 0);
+    phMaxCum = Math.max(0, Math.min(config.pageHinkleyThreshold * 2.2, phMaxCum * 0.94 + Math.max(0, driftSignal - phMean - delta)));
+    const pageHinkleyScore = clamp01(Math.max(phStat, phMaxCum) / Math.max(1.5, config.pageHinkleyThreshold));
+    const bocpdObs = clamp(
+      0.55 * zRet + 0.3 * clamp(volSurp, -3, 4) + 0.15 * clamp(volAcc, -2, 3),
+      -5.5,
+      5.5
+    );
+    const predProbs = new Float64Array(maxR + 1);
+    let totalMass = 0;
+    const nextRunProbs = new Float64Array(maxR + 1);
+    for (let rl = 0; rl <= maxR; rl++) {
+      if (runProbs[rl] <= 1e-12) continue;
+      const pLike = studentTPdf(bocpdObs, muArr[rl], kappaArr[rl], alphaArr[rl], betaArr[rl]);
+      predProbs[rl] = pLike;
+      const joint = runProbs[rl] * pLike;
+      const growthTarget = Math.min(maxR, rl + 1);
+      nextRunProbs[growthTarget] += joint * (1 - hazard);
+      nextRunProbs[0] += joint * hazard;
+    }
+    for (let rl = 0; rl <= maxR; rl++) totalMass += nextRunProbs[rl];
+    if (totalMass > 1e-18) {
+      for (let rl = 0; rl <= maxR; rl++) nextRunProbs[rl] /= totalMass;
+    } else {
+      nextRunProbs[0] = 1;
+    }
+    const nextMu = new Float64Array(maxR + 1).fill(mu0);
+    const nextKappa = new Float64Array(maxR + 1).fill(kappa0);
+    const nextAlpha = new Float64Array(maxR + 1).fill(alpha0);
+    const nextBeta = new Float64Array(maxR + 1).fill(beta0);
+    for (let rl = 0; rl < maxR; rl++) {
+      const k = kappaArr[rl];
+      const m2 = muArr[rl];
+      const a = alphaArr[rl];
+      const b = betaArr[rl];
+      const kNew = k + 1;
+      const mNew = (k * m2 + bocpdObs) / kNew;
+      const aNew = a + 0.5;
+      const diff = bocpdObs - m2;
+      const bNew = b + k * diff * diff / (2 * kNew);
+      nextKappa[rl + 1] = kNew;
+      nextMu[rl + 1] = mNew;
+      nextAlpha[rl + 1] = aNew;
+      nextBeta[rl + 1] = Math.min(120, bNew);
+    }
+    runProbs = nextRunProbs;
+    muArr = nextMu;
+    kappaArr = nextKappa;
+    alphaArr = nextAlpha;
+    betaArr = nextBeta;
+    const recentCpMass = (runProbs[0] ?? 0) + (runProbs[1] ?? 0) + (runProbs[2] ?? 0) + (runProbs[3] ?? 0);
+    let expectedRunLength = 0;
+    for (let rl = 0; rl <= maxR; rl++) expectedRunLength += rl * runProbs[rl];
+    const baselineMass = Math.min(0.45, hazard * 3.8);
+    const bocpdChangeProb = t2 < 15 ? 0 : clamp01((recentCpMass - baselineMass * 0.55) / Math.max(0.15, 0.72 - baselineMass * 0.35));
+    const ewmaVolShiftScore = features.ewmaVolRatio[t2] === null ? 0 : clamp01(Math.max(volRatio - 1.12, 1 / Math.max(0.25, volRatio) - 1.25) / 0.85);
+    const predHmm = new Float64Array(5);
+    const offDiagOther = (1 - stayP) / 4;
+    const offDiagTrans = (1 - stayTransition) / 4;
+    for (let j = 0; j < 5; j++) {
+      let sum = 0;
+      for (let i2 = 0; i2 < 5; i2++) {
+        const selfP = i2 === 4 ? stayTransition : stayP;
+        const aij = i2 === j ? selfP : i2 === 4 ? offDiagTrans : offDiagOther;
+        sum += hmmAlpha[i2] * aij;
+      }
+      predHmm[j] = sum;
+    }
+    const absTrendMag = clamp01(Math.abs(trendScore));
+    const volAxis = clamp(
+      volSurp * 0.65 + (volRatio - 1) * 1.45,
+      -2.2,
+      3.5
+    );
+    const obsAnomaly = Math.max(0, cusumScore - 0.35) * 1.1 + Math.max(0, bocpdChangeProb - 0.35) * 1 + (crossShift !== null ? Math.min(0.6, Math.abs(crossShift) * 0.7) : 0) + (cvdZ !== null && Math.abs(cvdZ) > 2.2 ? 0.25 : 0);
+    const postHmm = new Float64Array(5);
+    let postSum = 0;
+    for (let j = 0; j < 5; j++) {
+      const p = statePrototypes[j];
+      let emit = gaussLike(er24, p.erMean, p.erStd) * gaussLike(volAxis, p.volZMean, p.volZStd) * gaussLike(absTrendMag, p.trendMagMean, p.trendMagStd);
+      if (j === 4) {
+        emit *= 0.65 + obsAnomaly * 1.8;
+      }
+      postHmm[j] = predHmm[j] * Math.max(1e-6, emit);
+      postSum += postHmm[j];
+    }
+    if (postSum > 1e-18) {
+      for (let j = 0; j < 5; j++) postHmm[j] /= postSum;
+    } else {
+      postHmm[4] = 1;
+    }
+    hmmAlpha = postHmm;
+    let entropy = 0;
+    for (let j = 0; j < 5; j++) {
+      if (hmmAlpha[j] > 1e-9) {
+        entropy -= hmmAlpha[j] * Math.log(hmmAlpha[j]);
+      }
+    }
+    const normEntropy = clamp01(entropy / Math.log(5));
+    const hmmTransitionEntropy = clamp01(0.55 * normEntropy + 0.45 * hmmAlpha[4]);
+    const hmmProbs = {
+      quiet_trend: hmmAlpha[0],
+      strong_volatile_trend: hmmAlpha[1],
+      calm_range: hmmAlpha[2],
+      choppy_high_vol: hmmAlpha[3],
+      transition_uncertainty: hmmAlpha[4]
+    };
+    const rawDir = clamp(
+      0.55 * trendScore + 0.3 * clamp(emaFastSlow / 1.2, -1, 1) + 0.15 * (cvdZ !== null ? clamp(cvdZ / 3, -1, 1) : 0),
+      -1,
+      1
+    );
+    const bullTendency = Math.max(0, rawDir);
+    const bearTendency = Math.max(0, -rawDir);
+    const dirStrength = clamp01(Math.abs(rawDir) * (0.5 + 0.5 * (hmmAlpha[0] + hmmAlpha[1])));
+    const bullProb = clamp01(bullTendency > 0 ? dirStrength * (0.7 + 0.3 * bullTendency) : (1 - dirStrength) * 0.18);
+    const bearProb = clamp01(bearTendency > 0 ? dirStrength * (0.7 + 0.3 * bearTendency) : (1 - dirStrength) * 0.18);
+    const neutRaw = Math.max(0.05, 1 - bullProb - bearProb);
+    const dirSum = bullProb + bearProb + neutRaw;
+    const volatilityExpansionProbability = clamp01(
+      0.45 * (hmmAlpha[1] + hmmAlpha[3]) + 0.35 * ewmaVolShiftScore + 0.2 * clamp01((volAxis + 0.4) / 2.2)
+    );
+    const ranked = [
+      ["cusum", cusumScore],
+      ["bocpd", bocpdChangeProb],
+      ["page_hinkley", pageHinkleyScore],
+      ["hmm_entropy", hmmTransitionEntropy],
+      ["ewma_vol", ewmaVolShiftScore]
+    ];
+    ranked.sort((a, b) => b[1] - a[1]);
+    out[t2] = {
+      cusumScore,
+      cusumRawMax,
+      bocpdChangeProb,
+      bocpdExpectedRunLength: Number(expectedRunLength.toFixed(2)),
+      pageHinkleyScore,
+      hmmProbs,
+      hmmTransitionEntropy,
+      ewmaVolShiftScore,
+      volatilityAxisScore: Number(volAxis.toFixed(4)),
+      directionAxisScore: Number(rawDir.toFixed(4)),
+      volatilityExpansionProbability: Number(volatilityExpansionProbability.toFixed(4)),
+      directionalProbs: {
+        bull: Number((bullProb / dirSum).toFixed(4)),
+        bear: Number((bearProb / dirSum).toFixed(4)),
+        neutral: Number((neutRaw / dirSum).toFixed(4))
+      },
+      triggeringDetector: ranked[0][0]
+    };
+  }
+  return out;
+}
+
+// src/core/adaptive/earlyWarning/engine.ts
+var CALIBRATION_WARMUP_BARS = 120;
+function clamp012(v) {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(1, v));
+}
+function warningRank(level) {
+  switch (level) {
+    case "none":
+      return 0;
+    case "watch":
+      return 1;
+    case "elevated":
+      return 2;
+    case "critical":
+      return 3;
+  }
+}
+var CausalEmpiricalCalibrator = class {
+  constructor() {
+    this.slopeW = 1.35;
+    this.interceptB = -0.15;
+    this.totalSamples = 0;
+  }
+  logit(p) {
+    const c = Math.max(0.02, Math.min(0.98, p));
+    return Math.log(c / (1 - c));
+  }
+  sigmoid(z) {
+    if (z >= 18) return 1;
+    if (z <= -18) return 0;
+    return 1 / (1 + Math.exp(-z));
+  }
+  predict(rawScore) {
+    const s2 = clamp012(rawScore);
+    if (this.totalSamples < CALIBRATION_WARMUP_BARS) {
+      return {
+        probability: s2,
+        status: "uncalibrated_warmup"
+      };
+    }
+    const z = this.slopeW * this.logit(s2) + this.interceptB;
+    return {
+      probability: clamp012(this.sigmoid(z)),
+      status: "causal_empirical"
+    };
+  }
+  observeDelayed(pastRawScore, realizedAnomaly) {
+    const s2 = clamp012(pastRawScore);
+    const x2 = this.logit(s2);
+    const y = realizedAnomaly ? 1 : 0;
+    const p = this.sigmoid(this.slopeW * x2 + this.interceptB);
+    const err = p - y;
+    const lr = 0.015 / (1 + this.totalSamples * 8e-3);
+    this.slopeW = Math.max(0.85, Math.min(2.4, this.slopeW - lr * (err * x2 + 0.08 * (this.slopeW - 1.45))));
+    this.interceptB = Math.max(-1.2, Math.min(0.9, this.interceptB - lr * (err + 0.08 * (this.interceptB + 0.2))));
+    this.totalSamples += 1;
+  }
+};
+function argmaxRegime(probs) {
+  let bestId = "calm_range";
+  let bestVal = -1;
+  for (const k of Object.keys(probs)) {
+    if (probs[k] > bestVal) {
+      bestVal = probs[k];
+      bestId = k;
+    }
+  }
+  return { regime: bestId, confidence: clamp012(bestVal) };
+}
+function computeEarlyWarningSeries(features, config) {
+  const n = features.candles.length;
+  const detOutputs = runEarlyWarningDetectors(features, config);
+  const calibrator = new CausalEmpiricalCalibrator();
+  const points = new Array(n);
+  const w = config.featureWeights;
+  const wSum = Math.max(1e-6, w.cusum + w.bocpd + w.pageHinkley + w.hmmEntropy + w.ewmaVol);
+  const lagConfirmBars = 12;
+  let currentLevel = "none";
+  let holdCounter = 0;
+  for (let t2 = 0; t2 < n; t2++) {
+    const c = features.candles[t2];
+    const d = detOutputs[t2];
+    const multiAssetBoost = config.useMultiAssetIfAvailable && features.crossAssetCorrShift[t2] !== null ? Math.min(0.14, Math.abs(features.crossAssetCorrShift[t2]) * 0.28) : 0;
+    const orderflowBoost = config.useOrderflowIfAvailable && features.cvdZ20[t2] !== null ? Math.min(0.12, Math.max(0, Math.abs(features.cvdZ20[t2]) - 1.6) * 0.06) : 0;
+    const rawBase = (w.cusum * d.cusumScore + w.bocpd * d.bocpdChangeProb + w.pageHinkley * d.pageHinkleyScore + w.hmmEntropy * d.hmmTransitionEntropy + w.ewmaVol * d.ewmaVolShiftScore) / wSum;
+    const peakDet = Math.max(d.cusumScore, d.bocpdChangeProb, d.ewmaVolShiftScore);
+    const rawChangeScore = clamp012(0.62 * rawBase + 0.38 * peakDet + multiAssetBoost + orderflowBoost);
+    if (t2 >= lagConfirmBars + 24) {
+      const targetBar = t2 - lagConfirmBars;
+      const pastRaw = points[targetBar]?.rawChangeScore ?? 0;
+      const erPast = features.baseMatrix.values.pathEfficiency24[targetBar] ?? 0.25;
+      const vol24 = features.realizedVol24[targetBar] ?? 5e-3;
+      let realizedShift = false;
+      for (let k = targetBar + 1; k <= t2; k++) {
+        const erK = features.baseMatrix.values.pathEfficiency24[k] ?? 0.25;
+        const volK = features.ewmaVolRatio[k] ?? 1;
+        const retAbs = Math.abs(features.logReturns[k] ?? 0);
+        if (volK >= 1.42 || volK <= 0.68 || Math.abs(erK - erPast) >= 0.24 || vol24 > 1e-6 && retAbs / vol24 >= 2.35) {
+          realizedShift = true;
+          break;
+        }
+      }
+      calibrator.observeDelayed(pastRaw, realizedShift);
+    }
+    const cal = calibrator.predict(rawChangeScore);
+    const prob = t2 < 20 ? 0 : cal.probability;
+    const enterLevel = (p) => {
+      if (p >= config.alertThresholdCritical) return "critical";
+      if (p >= config.alertThresholdElevated) return "elevated";
+      if (p >= config.alertThresholdWatch) return "watch";
+      return "none";
+    };
+    const margin = Math.max(0.02, config.hysteresisExitMargin);
+    const proposed = enterLevel(prob);
+    const prevLevel = currentLevel;
+    if (warningRank(proposed) > warningRank(currentLevel)) {
+      currentLevel = proposed;
+      holdCounter = config.minHoldBars;
+    } else if (holdCounter > 0) {
+      holdCounter--;
+    } else {
+      if (currentLevel === "critical" && prob < config.alertThresholdCritical - margin) {
+        currentLevel = prob >= config.alertThresholdElevated ? "elevated" : prob >= config.alertThresholdWatch ? "watch" : "none";
+      } else if (currentLevel === "elevated" && prob < config.alertThresholdElevated - margin) {
+        currentLevel = prob >= config.alertThresholdWatch ? "watch" : "none";
+      } else if (currentLevel === "watch" && prob < config.alertThresholdWatch - margin) {
+        currentLevel = "none";
+      }
+    }
+    const { regime, confidence } = argmaxRegime(d.hmmProbs);
+    const changeIntensity = Number(
+      (0.4 * d.cusumRawMax + 0.3 * (d.bocpdChangeProb * 2.5) + 0.3 * Math.max(0, d.volatilityAxisScore)).toFixed(3)
+    );
+    points[t2] = {
+      barIndex: t2,
+      openTimeMs: c.openTime,
+      closeTimeMs: c.closeTime,
+      availableAtMs: c.closeTime,
+      changeProbability: Number(prob.toFixed(4)),
+      rawChangeScore: Number(rawChangeScore.toFixed(4)),
+      calibrationStatus: cal.status,
+      changeIntensity,
+      regime,
+      regimeProbabilities: d.hmmProbs,
+      regimeConfidence: Number(confidence.toFixed(4)),
+      volatilityAxisScore: d.volatilityAxisScore,
+      directionAxisScore: d.directionAxisScore,
+      volatilityExpansionProbability: d.volatilityExpansionProbability,
+      directionalProbs: d.directionalProbs,
+      detectorContributions: {
+        cusumScore: Number(d.cusumScore.toFixed(4)),
+        cusumRawMax: Number(d.cusumRawMax.toFixed(4)),
+        bocpdChangeProb: Number(d.bocpdChangeProb.toFixed(4)),
+        bocpdExpectedRunLength: d.bocpdExpectedRunLength,
+        pageHinkleyScore: Number(d.pageHinkleyScore.toFixed(4)),
+        hmmTransitionEntropy: Number(d.hmmTransitionEntropy.toFixed(4)),
+        ewmaVolShiftScore: Number(d.ewmaVolShiftScore.toFixed(4)),
+        triggeringDetector: d.triggeringDetector
+      },
+      warningLevel: currentLevel,
+      warningJustTriggered: warningRank(prevLevel) === 0 && warningRank(currentLevel) > 0,
+      algorithmVersion: ADAPTIVE_ALGORITHM_VERSION
+    };
+  }
+  return points;
+}
+
+// src/core/adaptive/earlyWarning/evaluator.ts
+function extractOperationalChangeEvents(features, definitionId, minSpacingBars = 20) {
+  const n = features.candles.length;
+  const rets = features.logReturns;
+  const bm = features.baseMatrix.values;
+  const events = [];
+  const win = 24;
+  let lastEventBar = -minSpacingBars;
+  const sliceMeanStd = (start, end) => {
+    const vals = [];
+    for (let i2 = start; i2 < end; i2++) {
+      const r2 = rets[i2];
+      if (r2 !== null && Number.isFinite(r2)) vals.push(r2);
+    }
+    if (vals.length < 14) return null;
+    const mean3 = vals.reduce((s2, v) => s2 + v, 0) / vals.length;
+    const variance = vals.reduce((s2, v) => s2 + (v - mean3) * (v - mean3), 0) / vals.length;
+    return { mean: mean3, std: Math.sqrt(Math.max(1e-12, variance)) };
+  };
+  for (let t2 = win + 12; t2 < n - win; t2++) {
+    if (t2 - lastEventBar < minSpacingBars) continue;
+    const pre = sliceMeanStd(t2 - win, t2);
+    const post = sliceMeanStd(t2, t2 + win);
+    if (!pre || !post) continue;
+    let triggered = false;
+    let magnitude = 0;
+    if (definitionId === "variance_shift") {
+      const ratio = post.std / pre.std;
+      if (ratio >= 1.8 || ratio <= 1 / 1.8) {
+        triggered = true;
+        magnitude = Math.max(ratio, 1 / ratio);
+      }
+    } else if (definitionId === "mean_drift_shift") {
+      const pooledStd = Math.sqrt((pre.std * pre.std + post.std * post.std) / 2);
+      const meanShiftZ = Math.abs(post.mean - pre.mean) / Math.max(1e-6, pooledStd / Math.sqrt(win / 6));
+      if (meanShiftZ >= 1.85) {
+        triggered = true;
+        magnitude = meanShiftZ;
+      }
+    } else if (definitionId === "efficiency_flip") {
+      const preEr = bm.pathEfficiency24[t2 - 2] ?? 0.25;
+      const postEr = bm.pathEfficiency24[Math.min(n - 1, t2 + win - 2)] ?? 0.25;
+      const erFlip = Math.abs(postEr - preEr);
+      const trendPre = bm.regimeTrendScore[t2 - 2] ?? 0;
+      const trendPost = bm.regimeTrendScore[Math.min(n - 1, t2 + win - 2)] ?? 0;
+      const dirFlip = trendPre * trendPost < -0.14;
+      if (erFlip >= 0.24 || dirFlip && Math.abs(trendPost - trendPre) >= 0.55) {
+        triggered = true;
+        magnitude = Math.max(erFlip * 4, Math.abs(trendPost - trendPre));
+      }
+    } else {
+      const varRatio = Math.max(post.std / pre.std, pre.std / post.std);
+      const meanZ = Math.abs(post.mean - pre.mean) / Math.max(1e-6, pre.std);
+      const erPre = bm.pathEfficiency24[t2 - 2] ?? 0.25;
+      const erPost = bm.pathEfficiency24[Math.min(n - 1, t2 + win - 2)] ?? 0.25;
+      const comp = (varRatio - 1) * 0.6 + meanZ * 1.4 + Math.abs(erPost - erPre) * 2.2;
+      if (comp >= 1.25) {
+        triggered = true;
+        magnitude = comp;
+      }
+    }
+    if (triggered) {
+      events.push({ barIndex: t2, definitionId, magnitude: Number(magnitude.toFixed(3)) });
+      lastEventBar = t2;
+    }
+  }
+  return events;
+}
+function getDetectorScoreSeries(points, detectorId) {
+  return points.map((p) => {
+    switch (detectorId) {
+      case "cusum":
+        return p.detectorContributions.cusumScore;
+      case "bocpd":
+        return p.detectorContributions.bocpdChangeProb;
+      case "page_hinkley":
+        return p.detectorContributions.pageHinkleyScore;
+      case "hmm_entropy":
+        return p.detectorContributions.hmmTransitionEntropy;
+      case "ewma_vol":
+        return p.detectorContributions.ewmaVolShiftScore;
+      case "ensemble":
+      default:
+        return p.changeProbability;
+    }
+  });
+}
+function extractAlertBursts(scores, threshold, cooldown = 8) {
+  const alerts = [];
+  let lastAlert = -cooldown - 1;
+  let abovePrev = false;
+  for (let i2 = 0; i2 < scores.length; i2++) {
+    const above = scores[i2] >= threshold;
+    if (above && !abovePrev && i2 - lastAlert >= cooldown) {
+      alerts.push(i2);
+      lastAlert = i2;
+    }
+    abovePrev = above;
+  }
+  return alerts;
+}
+function matchAlertsToEvents(alerts, events, leadWindowBars = 8, delayWindowBars = 14) {
+  const usedAlerts = /* @__PURE__ */ new Set();
+  const delays = [];
+  const leads = [];
+  let tp = 0;
+  for (const ev of events) {
+    let bestAlertIdx = -1;
+    let bestDistance = Infinity;
+    for (let aIdx = 0; aIdx < alerts.length; aIdx++) {
+      if (usedAlerts.has(aIdx)) continue;
+      const bar = alerts[aIdx];
+      const offset = bar - ev.barIndex;
+      if (offset >= -leadWindowBars && offset <= delayWindowBars) {
+        const dist = Math.abs(offset);
+        if (dist < bestDistance) {
+          bestDistance = dist;
+          bestAlertIdx = aIdx;
+        }
+      }
+    }
+    if (bestAlertIdx !== -1) {
+      usedAlerts.add(bestAlertIdx);
+      tp++;
+      const offset = alerts[bestAlertIdx] - ev.barIndex;
+      if (offset >= 0) delays.push(offset);
+      else {
+        delays.push(0);
+        leads.push(-offset);
+      }
+    }
+  }
+  return {
+    tp,
+    fp: alerts.length - tp,
+    fn: events.length - tp,
+    delays,
+    leads
+  };
+}
+function medianOf(arr) {
+  if (arr.length === 0) return null;
+  const s2 = [...arr].sort((a, b) => a - b);
+  return s2[s2.length >> 1];
+}
+function meanOf(arr) {
+  if (arr.length === 0) return null;
+  return Number((arr.reduce((sum, v) => sum + v, 0) / arr.length).toFixed(2));
+}
+function computePrecisionRecallAuc(scores, events, leadWindowBars = 8, delayWindowBars = 14) {
+  if (events.length === 0) return 0;
+  const grid = [0.95, 0.88, 0.8, 0.72, 0.64, 0.56, 0.48, 0.4, 0.32, 0.24, 0.16, 0.08];
+  const prPoints = [{ r: 0, p: 1 }];
+  for (const th of grid) {
+    const alerts = extractAlertBursts(scores, th, 8);
+    const m2 = matchAlertsToEvents(alerts, events, leadWindowBars, delayWindowBars);
+    const r2 = events.length > 0 ? m2.tp / events.length : 0;
+    const p = alerts.length > 0 ? m2.tp / alerts.length : 1;
+    prPoints.push({ r: r2, p });
+  }
+  prPoints.sort((a, b) => a.r - b.r);
+  let auc = 0;
+  for (let i2 = 1; i2 < prPoints.length; i2++) {
+    const dr = prPoints[i2].r - prPoints[i2 - 1].r;
+    const avgP = (prPoints[i2].p + prPoints[i2 - 1].p) / 2;
+    auc += dr * avgP;
+  }
+  return Number(Math.max(0, Math.min(1, auc)).toFixed(4));
+}
+function evaluateEarlyWarningDetectors(features, points, config, definitionId) {
+  const events = extractOperationalChangeEvents(features, definitionId, 20);
+  const n = Math.max(1, points.length);
+  const detectorOrder = ["ensemble", "cusum", "bocpd", "page_hinkley", "hmm_entropy", "ewma_vol"];
+  const barEventMask = new Uint8Array(n);
+  for (const ev of events) {
+    for (let b = Math.max(0, ev.barIndex - 8); b <= Math.min(n - 1, ev.barIndex + 14); b++) {
+      barEventMask[b] = 1;
+    }
+  }
+  return detectorOrder.map((detectorId) => {
+    const scores = getDetectorScoreSeries(points, detectorId);
+    const th = detectorId === "ensemble" ? config.alertThresholdElevated : Math.min(0.65, config.alertThresholdElevated);
+    const alerts = extractAlertBursts(scores, th, 8);
+    const matched = matchAlertsToEvents(alerts, events, 8, 14);
+    const precision = alerts.length > 0 ? matched.tp / alerts.length : 0;
+    const recall = events.length > 0 ? matched.tp / events.length : 0;
+    const f1 = precision + recall > 0 ? 2 * precision * recall / (precision + recall) : 0;
+    const prAuc = computePrecisionRecallAuc(scores, events, 8, 14);
+    const far100 = matched.fp / n * 100;
+    const missedRate = events.length > 0 ? matched.fn / events.length : 0;
+    const isCalibrated = detectorId === "ensemble";
+    let brierSum = 0;
+    const binCounts = new Array(5).fill(0);
+    const binPredSums = new Array(5).fill(0);
+    const binObsSums = new Array(5).fill(0);
+    let evalCount = 0;
+    for (let i2 = 120; i2 < n; i2++) {
+      const p = Math.max(0, Math.min(1, scores[i2]));
+      const y = barEventMask[i2];
+      brierSum += (p - y) * (p - y);
+      const bin = Math.min(4, Math.floor(p * 5));
+      binCounts[bin]++;
+      binPredSums[bin] += p;
+      binObsSums[bin] += y;
+      evalCount++;
+    }
+    const binLabels = ["0.0-0.2", "0.2-0.4", "0.4-0.6", "0.6-0.8", "0.8-1.0"];
+    const calibrationBins = binLabels.map((binLabel, idx) => ({
+      binLabel,
+      count: binCounts[idx],
+      meanPred: binCounts[idx] > 0 ? Number((binPredSums[idx] / binCounts[idx]).toFixed(3)) : 0,
+      empiricalFreq: binCounts[idx] > 0 ? Number((binObsSums[idx] / binCounts[idx]).toFixed(3)) : 0
+    }));
+    return {
+      detectorId,
+      detectorLabelFa: DETECTOR_LABELS_FA[detectorId],
+      definitionId,
+      eventsCount: events.length,
+      alertsCount: alerts.length,
+      truePositives: matched.tp,
+      falsePositives: matched.fp,
+      falseNegatives: matched.fn,
+      precision: Number(precision.toFixed(4)),
+      recall: Number(recall.toFixed(4)),
+      f1Score: Number(f1.toFixed(4)),
+      prAuc,
+      falseAlarmRatePer100Bars: Number(far100.toFixed(3)),
+      missedTransitionRate: Number(missedRate.toFixed(4)),
+      meanDetectionDelayBars: meanOf(matched.delays),
+      medianDetectionDelayBars: medianOf(matched.delays),
+      meanLeadTimeBars: meanOf(matched.leads),
+      brierScore: isCalibrated && evalCount > 0 ? Number((brierSum / evalCount).toFixed(4)) : null,
+      calibrationStatus: isCalibrated ? "calibrated" : "raw_score_only",
+      calibrationBins
+    };
+  });
+}
+
+// src/core/adaptive/features/adaptiveFeatures.ts
+function causalRollingMeanStd(arr, endIdxInclusive, window2, minCount = Math.max(6, Math.floor(window2 * 0.5))) {
+  if (endIdxInclusive < 0) return null;
+  const start = Math.max(0, endIdxInclusive - window2 + 1);
+  const vals = [];
+  for (let i2 = start; i2 <= endIdxInclusive; i2++) {
+    const v = arr[i2];
+    if (v !== null && Number.isFinite(v)) vals.push(v);
+  }
+  if (vals.length < minCount) return null;
+  let sum = 0;
+  for (const v of vals) sum += v;
+  const mean3 = sum / vals.length;
+  let sq = 0;
+  for (const v of vals) {
+    const d = v - mean3;
+    sq += d * d;
+  }
+  const std = Math.sqrt(sq / vals.length);
+  return Number.isFinite(std) ? { mean: mean3, std } : null;
+}
+function causalMedian(arr, endExclusive, window2) {
+  const start = Math.max(0, endExclusive - window2);
+  const vals = [];
+  for (let i2 = start; i2 < endExclusive; i2++) {
+    const v = arr[i2];
+    if (v !== null && Number.isFinite(v)) vals.push(v);
+  }
+  if (vals.length < 8) return null;
+  vals.sort((a, b) => a - b);
+  return vals[vals.length >> 1];
+}
+function computeCausalPearson(a, b) {
+  if (a.length !== b.length || a.length < 10) return null;
+  let sa = 0;
+  let sb = 0;
+  for (let i2 = 0; i2 < a.length; i2++) {
+    sa += a[i2];
+    sb += b[i2];
+  }
+  const ma = sa / a.length;
+  const mb = sb / b.length;
+  let cov = 0;
+  let va = 0;
+  let vb = 0;
+  for (let i2 = 0; i2 < a.length; i2++) {
+    const da = a[i2] - ma;
+    const db = b[i2] - mb;
+    cov += da * db;
+    va += da * da;
+    vb += db * db;
+  }
+  const denom = Math.sqrt(va * vb);
+  return denom > 1e-12 ? cov / denom : null;
+}
+function buildAdaptiveDataQualityReport(input) {
+  const raw = input.rawCandles;
+  const totalBars = raw.length;
+  const formingExcludedBars = raw.filter((c) => c.status === "forming").length;
+  const incompleteBars = input.closedCandles.filter((c) => c.status === "incomplete").length;
+  const supp = computeSupplementaryFieldsSummary(input.closedCandles);
+  const dataTier = computeDatasetDataTier(input.exchange, supp);
+  const gaps = detectDataGaps(input.closedCandles, input.timeframe);
+  const n = Math.max(1, input.closedCandles.length);
+  const cov = (present) => Math.round(present / n * 1e3) / 10;
+  let qvCount = 0;
+  let trCount = 0;
+  let tbBaseCount = 0;
+  let tbQuoteCount = 0;
+  for (const c of input.closedCandles) {
+    if (c.quoteVolume !== null && c.quoteVolume !== void 0 && Number.isFinite(c.quoteVolume)) qvCount++;
+    if (c.tradesCount !== null && c.tradesCount !== void 0 && Number.isFinite(c.tradesCount)) trCount++;
+    if (c.takerBuyBaseVolume !== null && c.takerBuyBaseVolume !== void 0 && Number.isFinite(c.takerBuyBaseVolume)) tbBaseCount++;
+    if (c.takerBuyQuoteVolume !== null && c.takerBuyQuoteVolume !== void 0 && Number.isFinite(c.takerBuyQuoteVolume)) tbQuoteCount++;
+  }
+  const orderflowAvailable = dataTier === "orderflow_native";
+  const orderflowBlockReason = orderflowAvailable ? null : dataTier === "synthetic_test" ? "\u062F\u0627\u062F\u0647 \u0645\u0635\u0646\u0648\u0639\u06CC/\u0634\u0628\u06CC\u0647\u200C\u0633\u0627\u0632 \u0627\u0633\u062A\u061B \u0634\u0627\u062E\u0635\u200C\u0647\u0627\u06CC \u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634 \u0628\u0647\u200C\u0639\u0646\u0648\u0627\u0646 \u0639\u0645\u0644\u06A9\u0631\u062F \u0648\u0627\u0642\u0639\u06CC \u0628\u0627\u0632\u0627\u0631 \u062A\u0641\u0633\u06CC\u0631 \u0646\u0645\u06CC\u200C\u0634\u0648\u0646\u062F." : "\u0641\u06CC\u0644\u062F\u0647\u0627\u06CC \u0628\u0648\u0645\u06CC Taker Buy / Quote Volume \u067E\u0648\u0634\u0634 \u06A9\u0627\u0645\u0644 \u0646\u062F\u0627\u0631\u0646\u062F\u061B \u0628\u0647\u200C\u0647\u06CC\u0686\u200C\u0648\u062C\u0647 \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u0628\u0627 CLV \u0627\u0646\u062C\u0627\u0645 \u0646\u0645\u06CC\u200C\u0634\u0648\u062F.";
+  return {
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    exchange: input.exchange,
+    marketType: input.marketType,
+    timeframe: input.timeframe,
+    dataTier,
+    isSyntheticData: dataTier === "synthetic_test",
+    totalBars,
+    closedBars: input.closedCandles.length,
+    incompleteBars,
+    formingExcludedBars,
+    gapCount: gaps.length,
+    firstBarOpenMs: input.closedCandles[0]?.openTime ?? null,
+    lastBarCloseMs: input.closedCandles[input.closedCandles.length - 1]?.closeTime ?? null,
+    supplementaryFields: supp,
+    fieldCoveragePct: {
+      ohlcv: input.closedCandles.length > 0 ? 100 : 0,
+      quoteVolume: cov(qvCount),
+      tradesCount: cov(trCount),
+      takerBuyBaseVolume: cov(tbBaseCount),
+      takerBuyQuoteVolume: cov(tbQuoteCount)
+    },
+    orderflowAvailable,
+    orderflowBlockReason,
+    auxAssetsUsed: input.auxAssetsUsed ?? [],
+    advancedInputsNote: "\u0646\u0633\u062E\u0647 \u0627\u0648\u0644 \u0627\u0632 OHLCV \u0648 \u0641\u06CC\u0644\u062F\u0647\u0627\u06CC \u0628\u0648\u0645\u06CC Taker/Trades \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0645\u06CC\u200C\u06A9\u0646\u062F \u0648 \u0628\u062F\u0648\u0646 \u0646\u06CC\u0627\u0632 \u0628\u0647 Open Interest / Funding / Order Book \u0637\u0631\u0627\u062D\u06CC \u0634\u062F\u0647 \u0627\u0633\u062A (\u0642\u0627\u0628\u0644\u06CC\u062A \u0627\u0641\u0632\u0648\u062F\u0646 \u062F\u0631 \u0622\u06CC\u0646\u062F\u0647 \u062D\u0641\u0638 \u0634\u062F\u0647)."
+  };
+}
+function buildAdaptiveFeatureSeries(input) {
+  const closedCandles = [...input.rawCandles].filter((c) => c.status !== "forming" && Number.isFinite(c.close) && c.close > 0).sort((a, b) => a.openTime - b.openTime);
+  const preliminaryReport = buildAdaptiveDataQualityReport({
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    exchange: input.exchange,
+    marketType: input.marketType,
+    timeframe: input.timeframe,
+    rawCandles: input.rawCandles,
+    closedCandles
+  });
+  const dataTier = preliminaryReport.dataTier;
+  const effectiveTierForMatrix = input.useOrderflowIfAvailable === false && dataTier === "orderflow_native" ? "ohlcv_only" : dataTier;
+  const baseMatrix = buildFeatureMatrix(closedCandles, {
+    timeframe: input.timeframe,
+    dataTier: effectiveTierForMatrix
+  });
+  const n = closedCandles.length;
+  const logReturns = new Array(n).fill(null);
+  const realizedVol24 = new Array(n).fill(null);
+  const volSurpriseZ = new Array(n).fill(null);
+  const ewmaVolRatio = new Array(n).fill(null);
+  const priceImpactRaw = new Array(n).fill(null);
+  const priceImpact = new Array(n).fill(null);
+  const volumeAcceleration = new Array(n).fill(null);
+  const tradeIntensity = new Array(n).fill(null);
+  const cvdSlope12 = new Array(n).fill(null);
+  const cvdZ20 = new Array(n).fill(null);
+  let ewmaFastVar = 0;
+  let ewmaSlowVar = 0;
+  let ewmaReady = false;
+  const alphaFast = 2 / (8 + 1);
+  const alphaSlow = 2 / (48 + 1);
+  const cumSignedDelta = new Array(n).fill(null);
+  let runningCvd = 0;
+  for (let t2 = 0; t2 < n; t2++) {
+    const c = closedCandles[t2];
+    if (t2 > 0 && closedCandles[t2 - 1].close > 0) {
+      const r2 = Math.log(c.close / closedCandles[t2 - 1].close);
+      if (Number.isFinite(r2)) {
+        logReturns[t2] = r2;
+        const sq = r2 * r2;
+        if (!ewmaReady) {
+          ewmaFastVar = sq;
+          ewmaSlowVar = sq;
+          ewmaReady = true;
+        } else {
+          ewmaFastVar = alphaFast * sq + (1 - alphaFast) * ewmaFastVar;
+          ewmaSlowVar = alphaSlow * sq + (1 - alphaSlow) * ewmaSlowVar;
+        }
+        if (t2 >= 20 && ewmaSlowVar > 1e-14) {
+          ewmaVolRatio[t2] = Math.sqrt(ewmaFastVar / ewmaSlowVar);
+        }
+      }
+    }
+    if (t2 >= 24) {
+      const stats = causalRollingMeanStd(logReturns, t2, 24, 16);
+      if (stats) {
+        realizedVol24[t2] = stats.std;
+      }
+    }
+    if (t2 >= 96 && realizedVol24[t2] !== null) {
+      const priorVolStats = causalRollingMeanStd(realizedVol24, t2 - 1, 72, 24);
+      if (priorVolStats && priorVolStats.std > 1e-10) {
+        volSurpriseZ[t2] = (realizedVol24[t2] - priorVolStats.mean) / priorVolStats.std;
+      }
+    }
+    const liqScale = Math.log1p(Math.max(0, c.quoteVolume ?? c.volume));
+    if (liqScale > 0 && c.close > 0) {
+      priceImpactRaw[t2] = Math.abs(c.close - c.open) / c.close / liqScale;
+      const medPi = causalMedian(priceImpactRaw, t2, 24);
+      if (medPi !== null && medPi > 1e-12) {
+        priceImpact[t2] = priceImpactRaw[t2] / medPi;
+      }
+    }
+    const vr = baseMatrix.values.volumeRatio20[t2];
+    if (vr !== null && t2 >= 25) {
+      let sumPrev = 0;
+      let cntPrev = 0;
+      for (let k = t2 - 5; k < t2; k++) {
+        const pk = baseMatrix.values.volumeRatio20[k];
+        if (pk !== null) {
+          sumPrev += pk;
+          cntPrev++;
+        }
+      }
+      if (cntPrev >= 3) {
+        volumeAcceleration[t2] = vr - sumPrev / cntPrev;
+      }
+    }
+    if (baseMatrix.values.tradesRatio20[t2] !== null) {
+      tradeIntensity[t2] = baseMatrix.values.tradesRatio20[t2];
+    }
+    if (baseMatrix.hasNativeOrderflow && effectiveTierForMatrix === "orderflow_native") {
+      const tbq = c.takerBuyQuoteVolume;
+      const qv = c.quoteVolume;
+      if (tbq !== null && tbq !== void 0 && qv !== null && qv !== void 0 && Number.isFinite(tbq) && Number.isFinite(qv) && qv > 0) {
+        const barDelta = 2 * tbq - qv;
+        runningCvd += barDelta;
+        cumSignedDelta[t2] = runningCvd;
+        if (t2 >= 12 && cumSignedDelta[t2 - 12] !== null) {
+          const medQv = Math.max(1e-6, c.quoteVolume ?? 1);
+          cvdSlope12[t2] = (runningCvd - cumSignedDelta[t2 - 12]) / medQv;
+        }
+        const cvdStats = causalRollingMeanStd(cvdSlope12, t2 - 1, 20, 10);
+        if (cvdStats && cvdSlope12[t2] !== null && cvdStats.std > 1e-10) {
+          cvdZ20[t2] = (cvdSlope12[t2] - cvdStats.mean) / cvdStats.std;
+        }
+      }
+    }
+  }
+  const crossAssetCorrShift = new Array(n).fill(null);
+  const marketBreadthUpRatio = new Array(n).fill(null);
+  const crossAssetDispersion = new Array(n).fill(null);
+  const auxAssetsUsed = [];
+  if (input.useMultiAssetIfAvailable !== false && input.auxAssets && input.auxAssets.length > 0 && n > 0) {
+    const alignedReturnsByAux = [];
+    for (const aux of input.auxAssets) {
+      const auxClosed = [...aux.candles].filter((c) => c.status !== "forming" && Number.isFinite(c.close) && c.close > 0).sort((a, b) => a.openTime - b.openTime);
+      if (auxClosed.length < 30) continue;
+      const auxAlignedRet = new Array(n).fill(null);
+      let cursor = 0;
+      let alignedCount = 0;
+      for (let t2 = 0; t2 < n; t2++) {
+        const primaryClose = closedCandles[t2].closeTime;
+        while (cursor + 1 < auxClosed.length && auxClosed[cursor + 1].closeTime <= primaryClose) {
+          cursor++;
+        }
+        if (auxClosed[cursor].closeTime <= primaryClose && cursor > 0) {
+          const prevClose = auxClosed[cursor - 1].close;
+          const curClose = auxClosed[cursor].close;
+          if (prevClose > 0) {
+            auxAlignedRet[t2] = Math.log(curClose / prevClose);
+            alignedCount++;
+          }
+        }
+      }
+      if (alignedCount > 24) {
+        alignedReturnsByAux.push(auxAlignedRet);
+        auxAssetsUsed.push({
+          datasetId: aux.datasetId,
+          symbol: aux.symbol,
+          timeframe: aux.timeframe,
+          alignedBars: alignedCount,
+          coveragePct: Math.round(alignedCount / n * 1e3) / 10
+        });
+      }
+    }
+    if (alignedReturnsByAux.length > 0) {
+      for (let t2 = 0; t2 < n; t2++) {
+        const rPrimary = logReturns[t2];
+        const peerRets = [];
+        if (rPrimary !== null) peerRets.push(rPrimary);
+        for (const arr of alignedReturnsByAux) {
+          const v = arr[t2];
+          if (v !== null && Number.isFinite(v)) peerRets.push(v);
+        }
+        if (peerRets.length >= 2) {
+          const posCount = peerRets.filter((v) => v > 0).length;
+          marketBreadthUpRatio[t2] = posCount / peerRets.length;
+          const mean3 = peerRets.reduce((s2, v) => s2 + v, 0) / peerRets.length;
+          const std = Math.sqrt(peerRets.reduce((s2, v) => s2 + (v - mean3) * (v - mean3), 0) / peerRets.length);
+          crossAssetDispersion[t2] = std * 100;
+        }
+        if (t2 >= 80) {
+          const firstAux = alignedReturnsByAux[0];
+          const pShort = [];
+          const aShort = [];
+          for (let k = t2 - 19; k <= t2; k++) {
+            if (logReturns[k] !== null && firstAux[k] !== null) {
+              pShort.push(logReturns[k]);
+              aShort.push(firstAux[k]);
+            }
+          }
+          const pBase = [];
+          const aBase = [];
+          for (let k = t2 - 79; k <= t2 - 20; k++) {
+            if (logReturns[k] !== null && firstAux[k] !== null) {
+              pBase.push(logReturns[k]);
+              aBase.push(firstAux[k]);
+            }
+          }
+          const corrShort = computeCausalPearson(pShort, aShort);
+          const corrBase = computeCausalPearson(pBase, aBase);
+          if (corrShort !== null && corrBase !== null) {
+            crossAssetCorrShift[t2] = corrShort - corrBase;
+          }
+        }
+      }
+    }
+  }
+  return {
+    candles: closedCandles,
+    baseMatrix,
+    dataQuality: {
+      ...preliminaryReport,
+      auxAssetsUsed
+    },
+    logReturns,
+    realizedVol24,
+    volSurpriseZ,
+    ewmaVolRatio,
+    priceImpact,
+    volumeAcceleration,
+    tradeIntensity,
+    cvdSlope12,
+    cvdZ20,
+    crossAssetCorrShift,
+    marketBreadthUpRatio,
+    crossAssetDispersion
+  };
+}
+
+// src/core/adaptive/health/healthMonitor.ts
+function clamp2(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+function computeAdwinRShiftZ(rHistory) {
+  const m2 = rHistory.length;
+  if (m2 < 10) return 0;
+  let maxDropZ = 0;
+  for (let split = Math.max(5, Math.floor(m2 * 0.4)); split <= m2 - 4; split++) {
+    const older = rHistory.slice(0, split);
+    const newer = rHistory.slice(split);
+    const meanOld = older.reduce((s2, v) => s2 + v, 0) / older.length;
+    const meanNew = newer.reduce((s2, v) => s2 + v, 0) / newer.length;
+    if (meanNew >= meanOld) continue;
+    const varOld = older.reduce((s2, v) => s2 + (v - meanOld) * (v - meanOld), 0) / Math.max(1, older.length - 1);
+    const varNew = newer.reduce((s2, v) => s2 + (v - meanNew) * (v - meanNew), 0) / Math.max(1, newer.length - 1);
+    const se = Math.sqrt(Math.max(0.08, varOld / older.length + varNew / newer.length));
+    const z = (meanOld - meanNew) / se;
+    if (z > maxDropZ) maxDropZ = z;
+  }
+  return Number(maxDropZ.toFixed(3));
+}
+function runStrategyHealthMonitor(shadowPool, candles, config) {
+  const n = candles.length;
+  const snapshotsByStrategy = {};
+  const events = [];
+  for (const s2 of shadowPool) {
+    const timeline = new Array(n);
+    const exitsAtBar = /* @__PURE__ */ new Map();
+    for (const tr of s2.trades) {
+      const list = exitsAtBar.get(tr.exitBarIndex) ?? [];
+      list.push(tr);
+      exitsAtBar.set(tr.exitBarIndex, list);
+    }
+    const rHistory = [];
+    const pnlPctHistory = [];
+    let cumPerfDeviationR = 0;
+    let cusumLoss = 0;
+    let phMean = 0;
+    let phCum = 0;
+    let phMax = 0;
+    let shadowPeakEq = s2.equityCurve[0] ?? 1e4;
+    let ddDurationBars = 0;
+    let status = "healthy";
+    let pausedAtBar = -9999;
+    let tradesSincePause = 0;
+    let recoveryPositiveWins = 0;
+    let lastHealthScore = 80;
+    let lastReasonFa = "\u0648\u0636\u0639\u06CC\u062A \u0627\u0648\u0644\u06CC\u0647 \u0633\u0627\u0644\u0645 \u2014 \u062F\u0631 \u0627\u0646\u062A\u0638\u0627\u0631 \u0646\u0645\u0648\u0646\u0647 \u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0633\u0627\u06CC\u0647 \u06A9\u0627\u0641\u06CC";
+    for (let t2 = 0; t2 < n; t2++) {
+      const eq = s2.equityCurve[t2] ?? shadowPeakEq;
+      if (eq >= shadowPeakEq) {
+        shadowPeakEq = eq;
+        ddDurationBars = 0;
+      } else {
+        ddDurationBars++;
+      }
+      const ddPct = shadowPeakEq > 0 ? Math.max(0, (shadowPeakEq - eq) / shadowPeakEq * 100) : 0;
+      const closingNow = exitsAtBar.get(t2);
+      if (closingNow && closingNow.length > 0) {
+        for (const tr of closingNow) {
+          rHistory.push(tr.rMultiple);
+          pnlPctHistory.push(tr.netPnlPct);
+          cumPerfDeviationR += tr.rMultiple;
+          const lossSurprise = -tr.rMultiple - 0.15;
+          cusumLoss = clamp2(cusumLoss + lossSurprise, 0, config.cusumLossThreshold * 2.5);
+          const count = rHistory.length;
+          phMean = count === 1 ? tr.rMultiple : phMean + (tr.rMultiple - phMean) / Math.min(40, count);
+          const expectedFloor = Math.max(-0.05, phMean * 0.5);
+          phCum += expectedFloor - tr.rMultiple - 0.08;
+          if (phCum > phMax) phMax = phCum;
+          const phDrop = Math.max(0, phCum);
+          if (tr.rMultiple > 0.6 && phCum > 0) {
+            phCum = Math.max(0, phCum - 0.35);
+          }
+          phMax = phDrop;
+          if (status === "paused" || status === "recovery") {
+            tradesSincePause++;
+            if (tr.rMultiple > 0) recoveryPositiveWins++;
+          }
+        }
+      }
+      const closedTotal = rHistory.length;
+      const winSliceR = rHistory.slice(-config.rollingTradeWindow);
+      const winSlicePct = pnlPctHistory.slice(-config.rollingTradeWindow);
+      const rollCount = winSliceR.length;
+      const rollExpR = rollCount > 0 ? winSliceR.reduce((a, b) => a + b, 0) / rollCount : 0;
+      let gp = 0;
+      let gl = 0;
+      let winCnt = 0;
+      for (let k = 0; k < rollCount; k++) {
+        if (winSlicePct[k] > 0) {
+          gp += winSlicePct[k];
+          winCnt++;
+        } else if (winSlicePct[k] < 0) {
+          gl += Math.abs(winSlicePct[k]);
+        }
+      }
+      const rollPf = gl > 1e-6 ? gp / gl : gp > 0 ? 3.5 : 1;
+      const rollWr = rollCount > 0 ? winCnt / rollCount * 100 : 50;
+      const recentWindowForAdwin = rHistory.slice(-Math.max(18, config.rollingTradeWindow * 2));
+      const adwinZ = computeAdwinRShiftZ(recentWindowForAdwin);
+      const statConf = clamp2(closedTotal / Math.max(1, config.minTradesForPause), 0, 1);
+      let score = 74;
+      if (rollCount >= 4) {
+        const pfTerm = clamp2((rollPf - 1) * 22, -24, 22);
+        const expTerm = clamp2(rollExpR * 28, -28, 20);
+        const cusumPen = clamp2(cusumLoss / Math.max(1, config.cusumLossThreshold) * 22, 0, 28);
+        const phPen = clamp2(phMax / Math.max(1, config.pageHinkleyThreshold) * 18, 0, 22);
+        const adwinPen = adwinZ >= config.adwinSensitivityZ ? clamp2((adwinZ - config.adwinSensitivityZ) * 12 + 8, 8, 24) : 0;
+        const ddPen = clamp2(ddPct * 1.35 + Math.max(0, ddDurationBars - 90) * 0.04, 0, 24);
+        const sampleDamp = 0.45 + 0.55 * statConf;
+        score = clamp2(72 + pfTerm + expTerm - sampleDamp * (cusumPen + phPen + adwinPen) - ddPen * 0.8, 0, 100);
+      } else {
+        score = clamp2(76 - ddPct * 1.2, 40, 95);
+      }
+      lastHealthScore = 0.35 * lastHealthScore + 0.65 * score;
+      const hScore = Number(lastHealthScore.toFixed(1));
+      const prevStatus = status;
+      let reasonFa = lastReasonFa;
+      const canPauseBySample = closedTotal >= config.minTradesForPause;
+      if (status === "healthy") {
+        if (hScore <= config.pauseHealthThreshold && canPauseBySample) {
+          status = "paused";
+          pausedAtBar = t2;
+          tradesSincePause = 0;
+          recoveryPositiveWins = 0;
+          reasonFa = `\u062A\u0648\u0642\u0641 \u0645\u0648\u0642\u062A \u0628\u0647\u200C\u0639\u0644\u062A \u0627\u0641\u062A \u0634\u062F\u06CC\u062F \u0633\u0644\u0627\u0645\u062A (${hScore})\u060C CUSUM=${cusumLoss.toFixed(1)} \u0648 \u0632\u0648\u0627\u0644 \u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC`;
+        } else if (hScore <= config.degradedHealthThreshold && closedTotal >= 6) {
+          status = "degraded";
+          reasonFa = `\u06A9\u0627\u0647\u0634 \u062A\u062F\u0631\u06CC\u062C\u06CC \u0648\u0632\u0646 \u062F\u0631 \u0648\u0636\u0639\u06CC\u062A \u0627\u0641\u062A (${hScore})\u061B Expectancy=${rollExpR.toFixed(2)}R`;
+        } else if (hScore <= config.watchHealthThreshold && closedTotal >= 4) {
+          status = "watch";
+          reasonFa = `\u062A\u062D\u062A \u0646\u0638\u0631 \u0628\u0647\u200C\u062F\u0644\u06CC\u0644 \u0646\u0648\u0633\u0627\u0646 \u06CC\u0627 \u0627\u0641\u062A \u0627\u0648\u0644\u06CC\u0647 (${hScore})`;
+        } else {
+          reasonFa = rollCount >= 4 ? `\u0639\u0645\u0644\u06A9\u0631\u062F \u067E\u0627\u06CC\u062F\u0627\u0631 (PF=${rollPf.toFixed(2)}, Exp=${rollExpR.toFixed(2)}R)` : lastReasonFa;
+        }
+      } else if (status === "watch") {
+        if (hScore <= config.pauseHealthThreshold && canPauseBySample) {
+          status = "paused";
+          pausedAtBar = t2;
+          tradesSincePause = 0;
+          recoveryPositiveWins = 0;
+          reasonFa = `\u0648\u0631\u0648\u062F \u0628\u0647 \u062A\u0648\u0642\u0641 \u0645\u0648\u0642\u062A \u067E\u0633 \u0627\u0632 \u062A\u062F\u0627\u0648\u0645 \u0627\u0641\u062A (${hScore})`;
+        } else if (hScore <= config.degradedHealthThreshold && closedTotal >= 6) {
+          status = "degraded";
+          reasonFa = `\u062A\u063A\u06CC\u06CC\u0631 \u0648\u0636\u0639\u06CC\u062A \u0627\u0632 \u0632\u06CC\u0631\u0646\u0638\u0631 \u0628\u0647 \u0627\u0641\u062A \u0639\u0645\u0644\u06A9\u0631\u062F (${hScore})`;
+        } else if (hScore >= config.watchHealthThreshold + 6) {
+          status = "healthy";
+          reasonFa = `\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0633\u0644\u0627\u0645\u062A \u06A9\u0627\u0645\u0644 (${hScore})`;
+        }
+      } else if (status === "degraded") {
+        if (hScore <= config.pauseHealthThreshold && canPauseBySample) {
+          status = "paused";
+          pausedAtBar = t2;
+          tradesSincePause = 0;
+          recoveryPositiveWins = 0;
+          reasonFa = `\u062A\u0648\u0642\u0641 \u0645\u0648\u0642\u062A\u061B \u06A9\u0627\u0647\u0634 \u0634\u062F\u06CC\u062F \u0633\u0644\u0627\u0645\u062A (${hScore}) \u0648 \u0639\u0628\u0648\u0631 \u0627\u0632 \u0622\u0633\u062A\u0627\u0646\u0647 \u0632\u0648\u0627\u0644`;
+        } else if (hScore >= config.recoveryHealthThreshold) {
+          status = "recovery";
+          recoveryPositiveWins = 0;
+          reasonFa = `\u0628\u0647\u0628\u0648\u062F \u062A\u062F\u0631\u06CC\u062C\u06CC \u0627\u0645\u062A\u06CC\u0627\u0632 \u0633\u0644\u0627\u0645\u062A (${hScore}) \u2014 \u0634\u0631\u0648\u0639 \u0641\u0627\u0632 \u0628\u0627\u0632\u06CC\u0627\u0628\u06CC`;
+        }
+      } else if (status === "paused") {
+        const cooldownElapsed = t2 - pausedAtBar >= config.cooldownBars;
+        if (cooldownElapsed && tradesSincePause >= Math.max(2, Math.floor(config.recoveryMinTrades / 2)) && (hScore >= config.degradedHealthThreshold + 4 || recoveryPositiveWins >= 2)) {
+          status = "recovery";
+          reasonFa = `\u0633\u067E\u0631\u06CC\u200C\u0634\u062F\u0646 \u06A9\u0648\u0644\u200C\u062F\u0627\u0648\u0646 \u0648 \u0628\u0647\u0628\u0648\u062F \u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0633\u0627\u06CC\u0647 \u2014 \u0648\u0631\u0648\u062F \u0628\u0647 \u0628\u0627\u0632\u06CC\u0627\u0628\u06CC \u062A\u062F\u0631\u06CC\u062C\u06CC`;
+        }
+      } else if (status === "recovery") {
+        if (hScore <= config.pauseHealthThreshold) {
+          status = "paused";
+          pausedAtBar = t2;
+          tradesSincePause = 0;
+          recoveryPositiveWins = 0;
+          reasonFa = `\u0628\u0627\u0632\u06AF\u0634\u062A \u0645\u062C\u062F\u062F \u0628\u0647 \u062A\u0648\u0642\u0641 \u0628\u0647\u200C\u0639\u0644\u062A \u0634\u06A9\u0633\u062A \u0628\u0627\u0632\u06CC\u0627\u0628\u06CC (${hScore})`;
+        } else if (hScore >= config.recoveryHealthThreshold && recoveryPositiveWins >= config.recoveryMinTrades) {
+          status = "healthy";
+          cusumLoss *= 0.35;
+          phCum = Math.max(0, phCum * 0.35);
+          reasonFa = `\u062A\u06A9\u0645\u06CC\u0644 \u0645\u0648\u0641\u0642\u06CC\u062A\u200C\u0622\u0645\u06CC\u0632 \u0628\u0627\u0632\u06CC\u0627\u0628\u06CC \u067E\u0633 \u0627\u0632 ${recoveryPositiveWins} \u0645\u0639\u0627\u0645\u0644\u0647 \u0633\u0627\u06CC\u0647 \u0645\u062B\u0628\u062A`;
+        }
+      }
+      if (status !== prevStatus) {
+        events.push({
+          id: `hev_${s2.meta.strategyId}_${t2}`,
+          strategyId: s2.meta.strategyId,
+          strategyName: s2.meta.strategyName,
+          barIndex: t2,
+          timeMs: candles[t2].closeTime,
+          fromStatus: prevStatus,
+          toStatus: status,
+          healthScore: hScore,
+          closedTradesAtEvent: closedTotal,
+          rollingExpectancyR: Number(rollExpR.toFixed(3)),
+          drawdownPct: Number(ddPct.toFixed(2)),
+          reasonFa
+        });
+        lastReasonFa = reasonFa;
+      }
+      const mult = status === "healthy" ? 1 : status === "watch" ? 0.85 : status === "degraded" ? config.degradedWeightMultiplier : status === "recovery" ? config.recoveryWeightMultiplier : 0;
+      timeline[t2] = {
+        strategyId: s2.meta.strategyId,
+        strategyName: s2.meta.strategyName,
+        barIndex: t2,
+        timeMs: candles[t2].closeTime,
+        status,
+        healthScore: hScore,
+        weightMultiplier: Number(mult.toFixed(3)),
+        closedTradesTotal: closedTotal,
+        rollingTradesCount: rollCount,
+        rollingExpectancyR: Number(rollExpR.toFixed(3)),
+        rollingProfitFactor: Number(Math.min(10, rollPf).toFixed(2)),
+        rollingWinRatePct: Number(rollWr.toFixed(1)),
+        currentDrawdownPct: Number(ddPct.toFixed(2)),
+        drawdownDurationBars: ddDurationBars,
+        cumulativePerfDeviationR: Number(cumPerfDeviationR.toFixed(2)),
+        cusumLossAlarm: Number(cusumLoss.toFixed(2)),
+        pageHinkleyAlarm: Number(phMax.toFixed(2)),
+        adwinShiftZ: adwinZ,
+        statisticalConfidence: Number(statConf.toFixed(2)),
+        degradationWarning: status === "degraded" || status === "paused" || cusumLoss >= config.cusumLossThreshold * 0.8,
+        reasonFa
+      };
+    }
+    snapshotsByStrategy[s2.meta.strategyId] = timeline;
+  }
+  events.sort((a, b) => a.barIndex - b.barIndex);
+  return {
+    snapshotsByStrategy,
+    events,
+    falsePauseDiagnosticNoteFa: `\u0642\u06CC\u062F minTradesForPause=${config.minTradesForPause} \u0648 cooldownBars=${config.cooldownBars} \u0645\u0627\u0646\u0639 \u0627\u0632 \u062A\u0648\u0642\u0641 \u0627\u0634\u062A\u0628\u0627\u0647 \u0631\u0648\u06CC \u0646\u0648\u0633\u0627\u0646\u200C\u0647\u0627\u06CC \u06A9\u0648\u062A\u0627\u0647 \u062A\u0635\u0627\u062F\u0641\u06CC \u0645\u06CC\u200C\u0634\u0648\u0646\u062F.`
+  };
+}
+
+// src/core/adaptive/portfolio/riskGovernor.ts
+function applyRiskGovernorToWeights(input) {
+  const adjusted = { ...input.weights };
+  const sids = Object.keys(adjusted);
+  const reasons = [];
+  let clamped = false;
+  const singleCap = Math.max(0.05, Math.min(1, input.config.maxSingleStrategyExposurePct / 100));
+  for (const sid of sids) {
+    if (adjusted[sid] > singleCap) {
+      adjusted[sid] = singleCap;
+      clamped = true;
+      reasons.push(`\u0633\u0642\u0641 \u0645\u0648\u0627\u062C\u0647\u0647 \u062A\u06A9\u200C\u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC (${input.config.maxSingleStrategyExposurePct}%)`);
+    }
+    if (adjusted[sid] < 0) adjusted[sid] = 0;
+  }
+  if (input.config.conflictResolutionMode === "dampen_conflicts") {
+    let longW = 0;
+    let shortW = 0;
+    for (const sid of sids) {
+      const dir = input.directionsByStrategy[sid] ?? 0;
+      if (dir > 0) longW += adjusted[sid];
+      else if (dir < 0) shortW += adjusted[sid];
+    }
+    if (longW > 0.12 && shortW > 0.12) {
+      const overlap = Math.min(longW, shortW);
+      const damp = Math.max(0.55, 1 - overlap * 0.65);
+      for (const sid of sids) {
+        if ((input.directionsByStrategy[sid] ?? 0) !== 0) {
+          adjusted[sid] *= damp;
+        }
+      }
+      clamped = true;
+      reasons.push("\u062A\u0639\u062F\u06CC\u0644 \u062A\u0636\u0627\u062F \u0647\u0645\u200C\u0632\u0645\u0627\u0646 Long/Short");
+    }
+  }
+  const dd = input.currentPortfolioDrawdownPct;
+  if (dd >= input.config.hardStopDrawdownPct) {
+    for (const sid of sids) adjusted[sid] *= 0.15;
+    clamped = true;
+    reasons.push(`\u062A\u0648\u0642\u0641 \u0627\u0636\u0637\u0631\u0627\u0631\u06CC \u0627\u0641\u062A \u0633\u0631\u0645\u0627\u06CC\u0647 (DD ${dd.toFixed(1)}% \u2265 ${input.config.hardStopDrawdownPct}%)`);
+  } else if (dd >= input.config.maxPortfolioDrawdownPct) {
+    for (const sid of sids) adjusted[sid] *= 0.5;
+    clamped = true;
+    reasons.push(`\u0645\u062D\u062F\u0648\u062F\u0633\u0627\u0632\u06CC \u0631\u06CC\u0633\u06A9 \u062F\u0631 \u0627\u0641\u062A \u0633\u0631\u0645\u0627\u06CC\u0647 (DD ${dd.toFixed(1)}%)`);
+  }
+  if (input.earlyWarning.changeProbability >= input.config.noTradeTransitionThreshold && input.earlyWarning.regime === "transition_uncertainty") {
+    for (const sid of sids) adjusted[sid] *= 0.35;
+    clamped = true;
+    reasons.push(`\u067E\u0646\u0627\u0647 \u0646\u0642\u062F\u06CC \u0645\u0648\u0642\u062A \u062F\u0631 \u0627\u0628\u0647\u0627\u0645 \u0634\u062F\u06CC\u062F \u06AF\u0630\u0627\u0631 (${Math.round(input.earlyWarning.changeProbability * 100)}%)`);
+  }
+  const maxExp = Math.min(input.config.maxPortfolioExposurePct / 100, input.config.maxLeverage);
+  const sumW = sids.reduce((acc, sid) => acc + adjusted[sid], 0);
+  if (sumW > maxExp && sumW > 1e-8) {
+    const scale = maxExp / sumW;
+    for (const sid of sids) adjusted[sid] *= scale;
+    clamped = true;
+    reasons.push(`\u0627\u0639\u0645\u0627\u0644 \u0633\u0642\u0641 \u0627\u0647\u0631\u0645 \u0648 \u0645\u0648\u0627\u062C\u0647\u0647 \u06A9\u0644 (${(maxExp * 100).toFixed(0)}%)`);
+  }
+  const maxTurn = Math.max(0.05, input.config.maxDailyTurnoverPct / 100);
+  let turn = 0;
+  for (const sid of sids) turn += Math.abs(adjusted[sid] - (input.prevWeights[sid] ?? adjusted[sid]));
+  if (turn > maxTurn && turn > 1e-8) {
+    const blend = maxTurn / turn;
+    for (const sid of sids) {
+      const prev = input.prevWeights[sid] ?? adjusted[sid];
+      adjusted[sid] = prev + (adjusted[sid] - prev) * blend;
+    }
+    clamped = true;
+    reasons.push(`\u0645\u062D\u062F\u0648\u062F\u06CC\u062A \u06AF\u0631\u062F\u0634 \u0648\u0632\u0646 (${input.config.maxDailyTurnoverPct}%)`);
+  }
+  for (const sid of sids) {
+    adjusted[sid] = Number(Math.max(0, adjusted[sid]).toFixed(4));
+  }
+  return {
+    adjustedWeights: adjusted,
+    clamped,
+    reasonFa: reasons.length > 0 ? reasons.join(" | ") : null
+  };
+}
+
+// src/core/adaptive/router/strategyRouter.ts
+var REGIMES = [
+  "quiet_trend",
+  "strong_volatile_trend",
+  "calm_range",
+  "choppy_high_vol",
+  "transition_uncertainty"
+];
+function clamp3(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+function causalPairwiseCorrelation(seriesA, seriesB, endIdxInclusive, window2 = 72) {
+  const start = Math.max(0, endIdxInclusive - window2 + 1);
+  const len = endIdxInclusive - start + 1;
+  if (len < 20) return 0;
+  let sa = 0;
+  let sb = 0;
+  for (let i2 = start; i2 <= endIdxInclusive; i2++) {
+    sa += seriesA[i2] ?? 0;
+    sb += seriesB[i2] ?? 0;
+  }
+  const ma = sa / len;
+  const mb = sb / len;
+  let cov = 0;
+  let va = 0;
+  let vb = 0;
+  for (let i2 = start; i2 <= endIdxInclusive; i2++) {
+    const da = (seriesA[i2] ?? 0) - ma;
+    const db = (seriesB[i2] ?? 0) - mb;
+    cov += da * db;
+    va += da * da;
+    vb += db * db;
+  }
+  const denom = Math.sqrt(va * vb);
+  return denom > 1e-12 ? clamp3(cov / denom, -1, 1) : 0;
+}
+function runStrategyRouterDecisions(ctx) {
+  const n = ctx.candles.length;
+  const m2 = ctx.shadowPool.length;
+  const points = new Array(n);
+  let lastRebalanceCostPct = 0;
+  const regimeCondSumR = /* @__PURE__ */ new Map();
+  const regimeCondCount = /* @__PURE__ */ new Map();
+  const exitsByBar = /* @__PURE__ */ new Map();
+  for (const s2 of ctx.shadowPool) {
+    const sumRec = {};
+    const cntRec = {};
+    for (const r2 of REGIMES) {
+      sumRec[r2] = s2.meta.regimeAffinity[r2] * 0.45 - 0.1;
+      cntRec[r2] = 2;
+    }
+    regimeCondSumR.set(s2.meta.strategyId, sumRec);
+    regimeCondCount.set(s2.meta.strategyId, cntRec);
+    for (const tr of s2.trades) {
+      const arr = exitsByBar.get(tr.exitBarIndex) ?? [];
+      arr.push(tr);
+      exitsByBar.set(tr.exitBarIndex, arr);
+    }
+  }
+  const initActive = Math.max(0.1, 1 - ctx.config.minCashReservePct);
+  let prevWeights = {};
+  const hedgeWeights = {};
+  for (const s2 of ctx.shadowPool) {
+    prevWeights[s2.meta.strategyId] = m2 > 0 ? initActive / m2 : 0;
+    hedgeWeights[s2.meta.strategyId] = m2 > 0 ? 1 / m2 : 0;
+  }
+  let runningDdPct = 0;
+  for (let t2 = 0; t2 < n; t2++) {
+    const ew = ctx.earlyWarning[t2];
+    const closedAtT = exitsByBar.get(t2);
+    if (closedAtT) {
+      for (const tr of closedAtT) {
+        const entryRegime = ctx.earlyWarning[Math.max(0, Math.min(n - 1, tr.entryBarIndex))]?.regime ?? "calm_range";
+        const sumRec = regimeCondSumR.get(tr.strategyId);
+        const cntRec = regimeCondCount.get(tr.strategyId);
+        if (sumRec && cntRec) {
+          sumRec[entryRegime] += clamp3(tr.rMultiple, -3, 4);
+          cntRec[entryRegime] += 1;
+        }
+      }
+    }
+    if (t2 > 0 && m2 > 0) {
+      const eta = clamp3(ctx.config.hedgeLearningRate, 0.02, 0.6);
+      let hSum = 0;
+      for (const s2 of ctx.shadowPool) {
+        const sid = s2.meta.strategyId;
+        const rPrev = clamp3(s2.barNetReturnPct[t2 - 1] ?? 0, -4, 4) / 100;
+        const mult = Math.exp(eta * rPrev * 18);
+        hedgeWeights[sid] = Math.max(1e-4, hedgeWeights[sid] * mult);
+        hSum += hedgeWeights[sid];
+      }
+      if (hSum > 0) {
+        for (const s2 of ctx.shadowPool) {
+          hedgeWeights[s2.meta.strategyId] /= hSum;
+        }
+      }
+    }
+    const expectedEdgeByStrategy = {};
+    const healthMultiplierByStrategy = {};
+    const regimeContributionByStrategy = {};
+    const corrPenaltyMult = {};
+    if (ctx.config.correlationPenalty > 0 && m2 >= 2 && t2 >= 40) {
+      for (let i2 = 0; i2 < m2; i2++) {
+        const si = ctx.shadowPool[i2];
+        let maxPosCorr = 0;
+        for (let j = 0; j < m2; j++) {
+          if (i2 === j) continue;
+          const sj = ctx.shadowPool[j];
+          const c = causalPairwiseCorrelation(si.barNetReturnPct, sj.barNetReturnPct, t2 - 1, 72);
+          if (c > 0.55) {
+            const wj = prevWeights[sj.meta.strategyId] ?? 0;
+            maxPosCorr = Math.max(maxPosCorr, (c - 0.55) * wj * 2.2);
+          }
+        }
+        corrPenaltyMult[si.meta.strategyId] = clamp3(1 - ctx.config.correlationPenalty * maxPosCorr, 0.55, 1);
+      }
+    } else {
+      for (const s2 of ctx.shadowPool) corrPenaltyMult[s2.meta.strategyId] = 1;
+    }
+    for (const s2 of ctx.shadowPool) {
+      const sid = s2.meta.strategyId;
+      const sumRec = regimeCondSumR.get(sid);
+      const cntRec = regimeCondCount.get(sid);
+      let expEdgeR = 0;
+      let regAff = 0;
+      for (const r2 of REGIMES) {
+        const pR = ew.regimeProbabilities[r2] ?? 0;
+        const postMeanR = sumRec[r2] / Math.max(1, cntRec[r2]);
+        expEdgeR += pR * postMeanR;
+        regAff += pR * s2.meta.regimeAffinity[r2];
+      }
+      expectedEdgeByStrategy[sid] = Number(expEdgeR.toFixed(4));
+      regimeContributionByStrategy[sid] = Number(regAff.toFixed(4));
+      const hSnap = ctx.healthByStrategy[sid]?.[t2];
+      healthMultiplierByStrategy[sid] = ctx.bypassHealthMonitor ? 1 : hSnap?.weightMultiplier ?? 1;
+    }
+    const shouldEvaluateRebalance = t2 === 0 || t2 % Math.max(1, Math.round(ctx.config.rebalanceEveryBars)) === 0;
+    let candidateWeights = { ...prevWeights };
+    let reasonFa = "\u0646\u06AF\u0647\u062F\u0627\u0631\u06CC \u062A\u0631\u06A9\u06CC\u0628 \u0641\u0639\u0644\u06CC \u062F\u0631 \u067E\u0646\u062C\u0631\u0647 \u062A\u062B\u0628\u06CC\u062A";
+    if (shouldEvaluateRebalance && m2 > 0) {
+      const rawTarget = {};
+      const method = ctx.config.method;
+      const cashFloor = clamp3(ctx.config.minCashReservePct, 0, 0.6);
+      const unc = ew.changeProbability;
+      const transitionScale = clamp3(1 - ctx.config.transitionSensitivity * Math.max(0, unc - 0.35), 0.15, 1.05);
+      if (method === "equal_fixed_weight") {
+        const each = (1 - cashFloor) / m2;
+        for (const s2 of ctx.shadowPool) rawTarget[s2.meta.strategyId] = each;
+        reasonFa = "\u062A\u062E\u0635\u06CC\u0635 \u06CC\u06A9\u0633\u0627\u0646 \u062B\u0627\u0628\u062A \u0628\u06CC\u0646 \u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC\u200C\u0647\u0627";
+      } else if (method === "simple_regime_switch") {
+        let bestSid = ctx.shadowPool[0].meta.strategyId;
+        let bestAff = -Infinity;
+        for (const s2 of ctx.shadowPool) {
+          const aff = s2.meta.regimeAffinity[ew.regime] * healthMultiplierByStrategy[s2.meta.strategyId];
+          if (aff > bestAff) {
+            bestAff = aff;
+            bestSid = s2.meta.strategyId;
+          }
+        }
+        for (const s2 of ctx.shadowPool) {
+          rawTarget[s2.meta.strategyId] = s2.meta.strategyId === bestSid ? 1 - cashFloor : 0;
+        }
+        reasonFa = `\u0633\u0648\u0626\u06CC\u0686 \u06AF\u0633\u0633\u062A\u0647 \u0628\u0647 \u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC \u063A\u0627\u0644\u0628 \u0631\u0698\u06CC\u0645 ${ew.regime}`;
+      } else if (method === "health_weighted") {
+        for (const s2 of ctx.shadowPool) {
+          const sid = s2.meta.strategyId;
+          const hScore = ctx.healthByStrategy[sid]?.[t2]?.healthScore ?? 70;
+          rawTarget[sid] = Math.max(0.02, hScore / 100) * healthMultiplierByStrategy[sid];
+        }
+        reasonFa = "\u0648\u0632\u0646\u200C\u062F\u0647\u06CC \u0645\u062A\u0646\u0627\u0633\u0628 \u0628\u0627 \u0627\u0645\u062A\u06CC\u0627\u0632 \u0633\u0644\u0627\u0645\u062A \u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC\u200C\u0647\u0627";
+      } else if (method === "probability_based") {
+        for (const s2 of ctx.shadowPool) {
+          const sid = s2.meta.strategyId;
+          rawTarget[sid] = Math.max(0.02, regimeContributionByStrategy[sid]);
+        }
+        reasonFa = "\u062A\u062E\u0635\u06CC\u0635 \u0627\u062D\u062A\u0645\u0627\u0644\u0627\u062A\u06CC \u0628\u0631 \u0627\u0633\u0627\u0633 \u062A\u0648\u0632\u06CC\u0639 \u0631\u0698\u06CC\u0645 HMM";
+      } else if (method === "softmax_edge") {
+        const temp = Math.max(0.2, ctx.config.softmaxTemperature);
+        for (const s2 of ctx.shadowPool) {
+          const sid = s2.meta.strategyId;
+          const edge = expectedEdgeByStrategy[sid];
+          rawTarget[sid] = Math.exp(clamp3(edge / temp, -4, 4)) * healthMultiplierByStrategy[sid];
+        }
+        reasonFa = "\u062A\u062E\u0635\u06CC\u0635 Softmax \u0628\u0631 \u067E\u0627\u06CC\u0647 \u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC \u0634\u0631\u0637\u06CC R";
+      } else if (method === "online_hedge") {
+        for (const s2 of ctx.shadowPool) {
+          const sid = s2.meta.strategyId;
+          rawTarget[sid] = hedgeWeights[sid] * healthMultiplierByStrategy[sid];
+        }
+        reasonFa = "\u062A\u0631\u06A9\u06CC\u0628 \u0636\u0631\u0627\u06CC\u0628 \u0622\u0646\u0644\u0627\u06CC\u0646 Hedge \u0628\u0631 \u0645\u0628\u0646\u0627\u06CC \u0628\u0627\u0632\u062F\u0647 \u0627\u062E\u06CC\u0631";
+      } else {
+        for (const s2 of ctx.shadowPool) {
+          const sid = s2.meta.strategyId;
+          const edgePos = Math.max(0.05, 0.45 + expectedEdgeByStrategy[sid] - ctx.config.minEdgeThresholdR);
+          const regScore = Math.max(0.08, regimeContributionByStrategy[sid]);
+          const hMult = healthMultiplierByStrategy[sid];
+          const hedgeMix = 0.72 + 0.56 * hedgeWeights[sid] * m2;
+          const vulnDamp = clamp3(
+            1 - ctx.config.transitionSensitivity * unc * s2.meta.transitionVulnerability,
+            0.2,
+            1
+          );
+          const corrM = corrPenaltyMult[sid] ?? 1;
+          rawTarget[sid] = edgePos * regScore * hMult * hedgeMix * vulnDamp * corrM;
+        }
+        reasonFa = unc >= 0.62 ? `\u06A9\u0627\u0647\u0634 \u062A\u062F\u0631\u06CC\u062C\u06CC \u0645\u0648\u0627\u062C\u0647\u0647 \u0628\u0647\u200C\u062F\u0644\u06CC\u0644 \u0647\u0634\u062F\u0627\u0631 \u06AF\u0630\u0627\u0631 (${Math.round(unc * 100)}%) \u0648 \u062A\u0639\u062F\u06CC\u0644 \u0628\u0627 \u0633\u0644\u0627\u0645\u062A/\u0647\u0645\u0628\u0633\u062A\u06AF\u06CC` : `\u062A\u062E\u0635\u06CC\u0635 \u062A\u0631\u06A9\u06CC\u0628\u06CC \u0628\u0631 \u0627\u0633\u0627\u0633 \u0627\u0645\u06CC\u062F\u0631\u06CC\u0627\u0636\u06CC \u0634\u0631\u0637\u06CC \u0631\u0698\u06CC\u0645\u060C \u0633\u0644\u0627\u0645\u062A \u0648 \u062C\u0631\u06CC\u0645\u0647 \u0647\u0645\u0628\u0633\u062A\u06AF\u06CC`;
+      }
+      const extraTransitionCash = method === "hybrid_transition_aware" ? clamp3((1 - transitionScale) * 0.35, 0, 0.42) : 0;
+      const targetActiveBudget = clamp3(1 - cashFloor - extraTransitionCash, 0.15, 1);
+      let rawSum = 0;
+      for (const sid of Object.keys(rawTarget)) rawSum += Math.max(0, rawTarget[sid]);
+      const normalizedTarget = {};
+      if (rawSum > 1e-8) {
+        for (const sid of Object.keys(rawTarget)) {
+          const pausedZero = method !== "equal_fixed_weight" && healthMultiplierByStrategy[sid] === 0 && !ctx.bypassHealthMonitor;
+          const w = pausedZero ? 0 : clamp3(
+            Math.max(0, rawTarget[sid]) / rawSum * targetActiveBudget,
+            method === "simple_regime_switch" ? 0 : ctx.config.minStrategyWeight * (healthMultiplierByStrategy[sid] < 1 ? 0.5 : 1),
+            ctx.config.maxStrategyWeight
+          );
+          normalizedTarget[sid] = w;
+        }
+      } else {
+        for (const sid of Object.keys(rawTarget)) normalizedTarget[sid] = 0;
+      }
+      const capSum = Object.values(normalizedTarget).reduce((a, b) => a + b, 0);
+      if (capSum > targetActiveBudget && capSum > 1e-8) {
+        const k = targetActiveBudget / capSum;
+        for (const sid of Object.keys(normalizedTarget)) normalizedTarget[sid] *= k;
+      }
+      const alpha = method === "equal_fixed_weight" ? 1 : method === "simple_regime_switch" ? Math.max(0.65, ctx.config.allocationSmoothingAlpha) : clamp3(ctx.config.allocationSmoothingAlpha, 0.05, 1);
+      const smoothed = {};
+      let rawTurnover = 0;
+      for (const s2 of ctx.shadowPool) {
+        const sid = s2.meta.strategyId;
+        const wNext = t2 === 0 ? normalizedTarget[sid] : prevWeights[sid] * (1 - alpha) + normalizedTarget[sid] * alpha;
+        smoothed[sid] = wNext;
+        rawTurnover += Math.abs(wNext - prevWeights[sid]);
+      }
+      const deltaPct = rawTurnover * 100;
+      if (t2 === 0 || method === "equal_fixed_weight" || deltaPct >= ctx.config.minRebalanceDeltaPct) {
+        candidateWeights = smoothed;
+      } else {
+        candidateWeights = { ...prevWeights };
+        reasonFa = `\u062F\u0631 \u0628\u0627\u0646\u062F \u0647\u06CC\u0633\u062A\u0631\u0632\u06CC\u0633 \u062A\u063A\u06CC\u06CC\u0631 \u0648\u0632\u0646 (${deltaPct.toFixed(1)}% < ${ctx.config.minRebalanceDeltaPct}%)\u061B \u0628\u062F\u0648\u0646 \u062C\u0627\u0628\u062C\u0627\u06CC\u06CC \u067E\u0631\u0647\u0632\u06CC\u0646\u0647`;
+      }
+    }
+    if (ctx.getPortfolioDrawdownAtBar) {
+      runningDdPct = ctx.getPortfolioDrawdownAtBar(t2, prevWeights, lastRebalanceCostPct);
+    } else if (t2 > 0) {
+      let weightedRet = 0;
+      for (const s2 of ctx.shadowPool) {
+        weightedRet += (prevWeights[s2.meta.strategyId] ?? 0) * ((s2.barNetReturnPct[t2 - 1] ?? 0) / 100);
+      }
+      runningDdPct = weightedRet < 0 ? Math.min(25, runningDdPct + Math.abs(weightedRet) * 100) : Math.max(0, runningDdPct - weightedRet * 100);
+    }
+    const emergencyDd = runningDdPct >= ctx.riskGovernor.maxPortfolioDrawdownPct;
+    const isPassiveEqual = ctx.config.method === "equal_fixed_weight";
+    let finalWeights = candidateWeights;
+    let governorClamped = false;
+    let governorReasonFa = null;
+    if (shouldEvaluateRebalance || emergencyDd) {
+      const directionsByStrategy = {};
+      for (const s2 of ctx.shadowPool) {
+        directionsByStrategy[s2.meta.strategyId] = s2.barDirection[t2] ?? 0;
+      }
+      const govConfig = isPassiveEqual ? { ...ctx.riskGovernor, noTradeTransitionThreshold: 99, maxPortfolioDrawdownPct: 99, hardStopDrawdownPct: 99 } : ctx.riskGovernor;
+      const gov = applyRiskGovernorToWeights({
+        weights: candidateWeights,
+        prevWeights,
+        directionsByStrategy,
+        earlyWarning: ew,
+        currentPortfolioDrawdownPct: runningDdPct,
+        config: govConfig
+      });
+      finalWeights = gov.adjustedWeights;
+      governorClamped = gov.clamped;
+      governorReasonFa = gov.reasonFa;
+    }
+    let totalUsed = 0;
+    let grossDir = 0;
+    let netDir = 0;
+    let turnover = 0;
+    for (const s2 of ctx.shadowPool) {
+      const sid = s2.meta.strategyId;
+      const w = finalWeights[sid] ?? 0;
+      totalUsed += w;
+      const dir = s2.barDirection[t2] ?? 0;
+      grossDir += w * Math.abs(dir);
+      netDir += w * dir;
+      turnover += t2 === 0 ? 0 : Math.abs(w - (prevWeights[sid] ?? 0));
+    }
+    const turnoverPct = Number((turnover * 100).toFixed(2));
+    const rebalanceCostPct = Number((turnover * ctx.config.turnoverCostBps / 100).toFixed(5));
+    lastRebalanceCostPct = rebalanceCostPct;
+    const cashWeight = Number(Math.max(0, 1 - totalUsed).toFixed(4));
+    points[t2] = {
+      barIndex: t2,
+      timeMs: ctx.candles[t2].closeTime,
+      weights: finalWeights,
+      cashWeight,
+      expectedEdgeByStrategy,
+      healthMultiplierByStrategy,
+      regimeContributionByStrategy,
+      grossExposurePct: Number((grossDir * 100).toFixed(2)),
+      netExposurePct: Number((netDir * 100).toFixed(2)),
+      turnoverPct,
+      rebalanceCostPct,
+      riskUtilizationPct: Number(
+        clamp3(totalUsed / Math.max(0.01, ctx.riskGovernor.maxPortfolioExposurePct / 100) * 100, 0, 100).toFixed(1)
+      ),
+      governorClamped,
+      governorReasonFa,
+      reasonForAllocationChangeFa: governorClamped && governorReasonFa ? governorReasonFa : reasonFa
+    };
+    prevWeights = finalWeights;
+  }
+  const finalReturnCorrelation = {};
+  for (let i2 = 0; i2 < m2; i2++) {
+    const si = ctx.shadowPool[i2];
+    finalReturnCorrelation[si.meta.strategyId] = {};
+    for (let j = 0; j < m2; j++) {
+      const sj = ctx.shadowPool[j];
+      finalReturnCorrelation[si.meta.strategyId][sj.meta.strategyId] = i2 === j ? 1 : Number(causalPairwiseCorrelation(si.barNetReturnPct, sj.barNetReturnPct, Math.max(0, n - 1), n).toFixed(3));
+    }
+  }
+  return { points, finalReturnCorrelation };
+}
+
+// src/core/adaptive/strategies/benchmarkStrategies.ts
+var BUILTIN_ADAPTIVE_POOL_METAS = [
+  {
+    strategyId: "trend_staged_v1",
+    strategyName: "\u0631\u0648\u0646\u062F \u0645\u0631\u062D\u0644\u0647\u200C\u0627\u06CC (Trend Staged)",
+    family: "trend_staged",
+    archetypeLabelFa: "\u0631\u0648\u0646\u062F\u06AF\u06CC\u0631 \u0686\u0646\u062F\u0645\u0631\u062D\u0644\u0647\u200C\u0627\u06CC \u0628\u0627 \u0634\u06A9\u0633\u062A \u067E\u06CC\u0648\u0633\u062A\u0647",
+    regimeAffinity: {
+      quiet_trend: 0.92,
+      strong_volatile_trend: 0.85,
+      calm_range: 0.24,
+      choppy_high_vol: 0.3,
+      transition_uncertainty: 0.35
+    },
+    transitionVulnerability: 0.62,
+    feeBpsPerSide: 4,
+    slippageBpsPerSide: 2
+  },
+  {
+    strategyId: "fake_breakout_v1",
+    strategyName: "\u0641\u06CC\u06A9 \u0628\u0631\u06CC\u06A9\u200C\u0627\u0648\u062A (Fake Breakout)",
+    family: "fake_breakout",
+    archetypeLabelFa: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0627\u0632 \u0634\u06A9\u0633\u062A \u062C\u0639\u0644\u06CC \u0633\u0637\u0648\u062D \u06A9\u0644\u06CC\u062F\u06CC",
+    regimeAffinity: {
+      quiet_trend: 0.32,
+      strong_volatile_trend: 0.38,
+      calm_range: 0.9,
+      choppy_high_vol: 0.72,
+      transition_uncertainty: 0.48
+    },
+    transitionVulnerability: 0.48,
+    feeBpsPerSide: 4,
+    slippageBpsPerSide: 2
+  },
+  {
+    strategyId: "adaptive_donchian_v1",
+    strategyName: "\u0628\u0631\u06CC\u06A9\u200C\u0627\u0648\u062A \u062F\u0648\u0646\u0686\u06CC\u0627\u0646 (Donchian Baseline)",
+    family: "donchian_breakout",
+    archetypeLabelFa: "\u0634\u06A9\u0633\u062A \u06A9\u0627\u0646\u0627\u0644 \u06F2\u06F0 \u06A9\u0646\u062F\u0644\u06CC + \u062D\u062F \u0636\u0631\u0631 ATR",
+    regimeAffinity: {
+      quiet_trend: 0.8,
+      strong_volatile_trend: 0.95,
+      calm_range: 0.18,
+      choppy_high_vol: 0.28,
+      transition_uncertainty: 0.42
+    },
+    transitionVulnerability: 0.55,
+    feeBpsPerSide: 4,
+    slippageBpsPerSide: 2
+  },
+  {
+    strategyId: "adaptive_mean_reversion_v1",
+    strategyName: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 (Mean Reversion Baseline)",
+    family: "mean_reversion",
+    archetypeLabelFa: "\u0627\u0634\u0628\u0627\u0639 Z-Score/RSI \u062F\u0631 \u0628\u0627\u0632\u0627\u0631 \u0631\u0646\u062C \u0622\u0631\u0627\u0645",
+    regimeAffinity: {
+      quiet_trend: 0.26,
+      strong_volatile_trend: 0.16,
+      calm_range: 0.94,
+      choppy_high_vol: 0.58,
+      transition_uncertainty: 0.3
+    },
+    transitionVulnerability: 0.74,
+    feeBpsPerSide: 4,
+    slippageBpsPerSide: 2
+  }
+];
+function resolveAdaptivePoolMetas(enabledStrategyIds, promotedStrategies = [], feeBpsPerSide = 4, slippageBpsPerSide = 2) {
+  const metas = /* @__PURE__ */ new Map();
+  for (const m2 of BUILTIN_ADAPTIVE_POOL_METAS) {
+    metas.set(m2.strategyId, { ...m2, feeBpsPerSide, slippageBpsPerSide });
+  }
+  for (const p of promotedStrategies) {
+    if (p.status === "archived") continue;
+    const sid = getPromotedStrategyId(p.id);
+    const isTrend = p.archetype === "trend_continuation" || p.archetype === "breakout_expansion" || p.archetype === "volatility_squeeze_release";
+    const isReversion = p.archetype === "failed_breakout_reversion" || p.archetype === "mean_reversion_zscore" || p.archetype === "wick_rejection_reversal";
+    metas.set(sid, {
+      strategyId: sid,
+      strategyName: `[\u0627\u0631\u062A\u0642\u0627\u06CC\u0627\u0641\u062A\u0647] ${p.name}`,
+      family: "promoted",
+      archetypeLabelFa: p.archetype,
+      regimeAffinity: isTrend ? {
+        quiet_trend: 0.88,
+        strong_volatile_trend: 0.84,
+        calm_range: 0.28,
+        choppy_high_vol: 0.34,
+        transition_uncertainty: 0.38
+      } : isReversion ? {
+        quiet_trend: 0.3,
+        strong_volatile_trend: 0.24,
+        calm_range: 0.88,
+        choppy_high_vol: 0.7,
+        transition_uncertainty: 0.42
+      } : {
+        quiet_trend: 0.65,
+        strong_volatile_trend: 0.62,
+        calm_range: 0.65,
+        choppy_high_vol: 0.55,
+        transition_uncertainty: 0.44
+      },
+      transitionVulnerability: isReversion ? 0.58 : 0.54,
+      feeBpsPerSide,
+      slippageBpsPerSide
+    });
+  }
+  const ordered = [];
+  for (const id of enabledStrategyIds) {
+    const found = metas.get(id);
+    if (found) ordered.push(found);
+  }
+  return ordered.length > 0 ? ordered : Array.from(metas.values()).slice(0, 4);
+}
+function computeWilderAtrArray(candles, period = 14) {
+  const n = candles.length;
+  const atr = new Array(n).fill(0);
+  if (n === 0) return atr;
+  const tr = new Array(n).fill(0);
+  for (let i2 = 0; i2 < n; i2++) {
+    const c = candles[i2];
+    const prevClose = i2 > 0 ? candles[i2 - 1].close : c.open;
+    tr[i2] = Math.max(c.high - c.low, Math.abs(c.high - prevClose), Math.abs(c.low - prevClose));
+    if (i2 < period) {
+      atr[i2] = tr.slice(0, i2 + 1).reduce((s2, v) => s2 + v, 0) / (i2 + 1);
+    } else {
+      atr[i2] = (atr[i2 - 1] * (period - 1) + tr[i2]) / period;
+    }
+  }
+  return atr;
+}
+function computeEmaArray(candles, period) {
+  const n = candles.length;
+  const ema = new Array(n).fill(0);
+  if (n === 0) return ema;
+  const k = 2 / (period + 1);
+  ema[0] = candles[0].close;
+  for (let i2 = 1; i2 < n; i2++) {
+    ema[i2] = candles[i2].close * k + ema[i2 - 1] * (1 - k);
+  }
+  return ema;
+}
+function computeRsiArray(candles, period = 14) {
+  const n = candles.length;
+  const rsi = new Array(n).fill(50);
+  if (n < period + 2) return rsi;
+  let avgGain = 0;
+  let avgLoss = 0;
+  for (let i2 = 1; i2 <= period; i2++) {
+    const chg = candles[i2].close - candles[i2 - 1].close;
+    if (chg > 0) avgGain += chg;
+    else avgLoss += -chg;
+  }
+  avgGain /= period;
+  avgLoss /= period;
+  rsi[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  for (let i2 = period + 1; i2 < n; i2++) {
+    const chg = candles[i2].close - candles[i2 - 1].close;
+    const g = chg > 0 ? chg : 0;
+    const l = chg < 0 ? -chg : 0;
+    avgGain = (avgGain * (period - 1) + g) / period;
+    avgLoss = (avgLoss * (period - 1) + l) / period;
+    rsi[i2] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  }
+  return rsi;
+}
+function runCausalBenchmarkStrategy(cfg, input) {
+  const t0 = performance.now();
+  const candles = input.candles.filter((c) => c.status !== "forming");
+  const n = candles.length;
+  const atr = computeWilderAtrArray(candles, 14);
+  const emaFast = computeEmaArray(candles, 16);
+  const emaSlow = computeEmaArray(candles, 48);
+  const rsi = computeRsiArray(candles, 14);
+  const feeRate = input.account.commissionPct / 100;
+  const slipRate = input.account.slippagePct / 100;
+  let equity = input.account.initialCapital;
+  let peakEquity = equity;
+  const trades = [];
+  const equityCurve = [];
+  let posDir = null;
+  let entryIdx = -1;
+  let signalIdx = -1;
+  let entryPrice = 0;
+  let qty = 0;
+  let notional = 0;
+  let tpPrice = 0;
+  let slPrice = 0;
+  let peakPriceSinceEntry = 0;
+  let troughPriceSinceEntry = 0;
+  let entryCommission = 0;
+  let equityAtEntry = equity;
+  let pendingSignal = null;
+  let cooldown = 0;
+  let tradeSeq = 0;
+  for (let i2 = 0; i2 < n; i2++) {
+    const c = candles[i2];
+    const barAtr = Math.max(c.close * 2e-3, atr[i2] || c.close * 5e-3);
+    if (pendingSignal && !posDir) {
+      const dir = pendingSignal;
+      const fillPrice = dir === "long" ? c.open * (1 + slipRate) : c.open * (1 - slipRate);
+      const slDist = cfg.id === "adaptive_donchian_v1" ? barAtr * 1.9 : barAtr * 1.45;
+      const tpDist = cfg.id === "adaptive_donchian_v1" ? barAtr * 3.4 : barAtr * 1.95;
+      const riskUsd = equity * 0.01;
+      const rawQty = riskUsd / Math.max(1e-8, slDist);
+      const maxNotional = equity * 0.45;
+      qty = Math.min(rawQty, maxNotional / Math.max(1e-8, fillPrice));
+      notional = qty * fillPrice;
+      if (qty > 0 && notional > 5) {
+        posDir = dir;
+        entryIdx = i2;
+        signalIdx = Math.max(0, i2 - 1);
+        entryPrice = fillPrice;
+        slPrice = dir === "long" ? fillPrice - slDist : fillPrice + slDist;
+        tpPrice = dir === "long" ? fillPrice + tpDist : fillPrice - tpDist;
+        peakPriceSinceEntry = c.high;
+        troughPriceSinceEntry = c.low;
+        entryCommission = notional * feeRate;
+        equity -= entryCommission;
+        equityAtEntry = equity;
+      }
+      pendingSignal = null;
+    }
+    if (posDir) {
+      const isLong = posDir === "long";
+      if (i2 > entryIdx) {
+        if (isLong) peakPriceSinceEntry = Math.max(peakPriceSinceEntry, c.high);
+        else troughPriceSinceEntry = Math.min(troughPriceSinceEntry, c.low);
+        if (cfg.id === "adaptive_donchian_v1") {
+          if (isLong && peakPriceSinceEntry - entryPrice >= barAtr * 1.6) {
+            slPrice = Math.max(slPrice, peakPriceSinceEntry - barAtr * 1.7);
+          } else if (!isLong && entryPrice - troughPriceSinceEntry >= barAtr * 1.6) {
+            slPrice = Math.min(slPrice, troughPriceSinceEntry + barAtr * 1.7);
+          }
+        }
+      }
+      const hitSl = isLong ? c.low <= slPrice : c.high >= slPrice;
+      const hitTp = isLong ? c.high >= tpPrice : c.low <= tpPrice;
+      const heldBars = i2 - entryIdx;
+      const timeExit = heldBars >= (cfg.id === "adaptive_donchian_v1" ? 56 : 22);
+      let exitPrice = null;
+      let exitReason = null;
+      if (hitSl && hitTp) {
+        exitPrice = isLong ? slPrice * (1 - slipRate) : slPrice * (1 + slipRate);
+        exitReason = "sl";
+      } else if (hitSl) {
+        exitPrice = isLong ? slPrice * (1 - slipRate) : slPrice * (1 + slipRate);
+        exitReason = "sl";
+      } else if (hitTp) {
+        exitPrice = isLong ? tpPrice * (1 - slipRate) : tpPrice * (1 + slipRate);
+        exitReason = "tp";
+      } else if (timeExit) {
+        exitPrice = isLong ? c.close * (1 - slipRate) : c.close * (1 + slipRate);
+        exitReason = "aux_fake_breakout";
+      }
+      if (exitPrice !== null && exitReason !== null) {
+        const grossPnl = isLong ? (exitPrice - entryPrice) * qty : (entryPrice - exitPrice) * qty;
+        const exitFee = qty * exitPrice * feeRate;
+        const totalFee = entryCommission + exitFee;
+        const netPnl = grossPnl - totalFee;
+        equity = equityAtEntry + grossPnl - exitFee;
+        tradeSeq++;
+        trades.push({
+          id: `${cfg.id}_tr_${tradeSeq}`,
+          cycleId: `${cfg.id}_cyc_${tradeSeq}`,
+          cycleNumber: tradeSeq,
+          positionNumber: 1,
+          direction: posDir,
+          signalBarIdx: signalIdx,
+          signalTimeMs: candles[signalIdx]?.closeTime ?? c.openTime,
+          signalPrice: candles[signalIdx]?.close ?? entryPrice,
+          signalCandleClass: "C",
+          entryBarIdx: entryIdx,
+          entryTimeMs: candles[entryIdx].openTime,
+          entryPrice,
+          qty,
+          notionalValue: notional,
+          equityAtDecision: equityAtEntry,
+          sizePct: notional / Math.max(1, equityAtEntry) * 100,
+          tpPrice,
+          slPrice,
+          tpSource: "atr_mult",
+          slSource: "atr_mult",
+          entryTriggerReason: "initial_signal",
+          exitBarIdx: i2,
+          exitTimeMs: c.closeTime,
+          exitPrice,
+          exitReason,
+          grossPnl,
+          commissionPaid: totalFee,
+          netPnl,
+          pnlPercentOnNotional: notional > 0 ? netPnl / notional * 100 : 0,
+          pnlPercentOnEquity: equityAtEntry > 0 ? netPnl / equityAtEntry * 100 : 0,
+          holdingBars: Math.max(1, heldBars),
+          bothTargetsTouchedOnBar: hitSl && hitTp
+        });
+        posDir = null;
+        cooldown = 2;
+      }
+    }
+    if (!posDir && i2 >= 50 && i2 < n - 1) {
+      if (cooldown > 0) {
+        cooldown--;
+      } else if (cfg.id === "adaptive_donchian_v1") {
+        let prevHigh = -Infinity;
+        let prevLow = Infinity;
+        for (let k = i2 - 20; k < i2; k++) {
+          if (candles[k].high > prevHigh) prevHigh = candles[k].high;
+          if (candles[k].low < prevLow) prevLow = candles[k].low;
+        }
+        const bullishCtx = emaFast[i2] >= emaSlow[i2] * 0.999;
+        const bearishCtx = emaFast[i2] <= emaSlow[i2] * 1.001;
+        if (c.close > prevHigh && bullishCtx) pendingSignal = "long";
+        else if (c.close < prevLow && bearishCtx) pendingSignal = "short";
+      } else {
+        let sum = 0;
+        for (let k = i2 - 19; k <= i2; k++) sum += candles[k].close;
+        const ma20 = sum / 20;
+        let varSum = 0;
+        for (let k = i2 - 19; k <= i2; k++) {
+          const d = candles[k].close - ma20;
+          varSum += d * d;
+        }
+        const std20 = Math.sqrt(varSum / 20);
+        const z = std20 > 1e-8 ? (c.close - ma20) / std20 : 0;
+        const netChg = Math.abs(c.close - candles[i2 - 16].close);
+        let pathSum = 0;
+        for (let k = i2 - 15; k <= i2; k++) pathSum += Math.abs(candles[k].close - candles[k - 1].close);
+        const er16 = pathSum > 1e-8 ? netChg / pathSum : 0;
+        if (er16 <= 0.36) {
+          if (z <= -1.65 && rsi[i2] <= 36) pendingSignal = "long";
+          else if (z >= 1.65 && rsi[i2] >= 64) pendingSignal = "short";
+        }
+      }
+    }
+    let unrealized = 0;
+    if (posDir) {
+      unrealized = posDir === "long" ? (c.close - entryPrice) * qty : (entryPrice - c.close) * qty;
+    }
+    const mtmEquity = equity + unrealized;
+    if (mtmEquity > peakEquity) peakEquity = mtmEquity;
+    const ddVal = Math.max(0, peakEquity - mtmEquity);
+    equityCurve.push({
+      barIdx: i2,
+      timeMs: c.closeTime,
+      equity: mtmEquity,
+      cash: equity,
+      unrealizedPnl: unrealized,
+      drawdownValue: ddVal,
+      drawdownPercent: peakEquity > 0 ? ddVal / peakEquity * 100 : 0,
+      netPositionUnits: posDir === "long" ? qty : posDir === "short" ? -qty : 0
+    });
+  }
+  const cycles = trades.map((tr, idx) => ({
+    id: tr.cycleId,
+    cycleNumber: idx + 1,
+    trend: {
+      id: `${cfg.id}_tr_${idx + 1}`,
+      cycleId: tr.cycleId,
+      trendNumber: idx + 1,
+      direction: tr.direction === "long" ? "bullish" : "bearish",
+      startTimeMs: tr.signalTimeMs,
+      endTimeMs: tr.exitTimeMs ?? tr.entryTimeMs,
+      startPrice: tr.entryPrice,
+      endPrice: tr.exitPrice ?? tr.entryPrice,
+      minPrice: Math.min(tr.entryPrice, tr.exitPrice ?? tr.entryPrice),
+      maxPrice: Math.max(tr.entryPrice, tr.exitPrice ?? tr.entryPrice),
+      lengthBars: tr.holdingBars,
+      movePercent: tr.pnlPercentOnNotional,
+      priceRangeR: Math.abs((tr.exitPrice ?? tr.entryPrice) - tr.entryPrice),
+      endCandleClass: "C"
+    },
+    startBarIdx: tr.signalBarIdx,
+    endBarIdx: tr.exitBarIdx ?? tr.entryBarIdx,
+    L: tr.holdingBars,
+    R: Math.abs((tr.exitPrice ?? tr.entryPrice) - tr.entryPrice),
+    D: tr.pnlPercentOnNotional,
+    threshold25: 0,
+    endCandleClass: "C",
+    windowStartBarIdx: tr.signalBarIdx,
+    windowEndBarIdx: tr.exitBarIdx ?? tr.entryBarIdx,
+    windowBarsAllowed: tr.holdingBars,
+    positionsOpened: 1,
+    trades: [tr],
+    decisionMarkers: [],
+    status: "completed",
+    endReason: tr.exitReason === "tp" ? "tp_hit" : tr.exitReason === "sl" ? "sl_3_failed" : "aux_fake_breakout",
+    endTimeMs: tr.exitTimeMs ?? tr.entryTimeMs,
+    totalNetPnl: tr.netPnl,
+    totalCommission: tr.commissionPaid,
+    pnlAttributable: true
+  }));
+  const summary = computeStrategyAnalytics({
+    cycles,
+    trades,
+    equityCurve,
+    candles,
+    initialCapital: input.account.initialCapital
+  });
+  return {
+    strategyId: cfg.id,
+    strategyName: cfg.name,
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    exchange: input.exchange,
+    marketType: input.marketType,
+    timeframe: input.timeframe,
+    rangeStartMs: candles[0]?.openTime ?? 0,
+    rangeEndMs: candles[candles.length - 1]?.closeTime ?? 0,
+    candlesCount: candles.length,
+    formingBarsSkipped: input.candles.length - candles.length,
+    params: {},
+    account: input.account,
+    trends: [],
+    decisionMarkers: [],
+    cycles,
+    trades,
+    equityCurve,
+    summary,
+    executionMs: Math.round(performance.now() - t0),
+    warnings: []
+  };
+}
+function executeAdaptivePoolStrategy(input) {
+  if (input.meta.strategyId === "adaptive_donchian_v1" || input.meta.strategyId === "adaptive_mean_reversion_v1") {
+    return runCausalBenchmarkStrategy(
+      {
+        id: input.meta.strategyId,
+        name: input.meta.strategyName
+      },
+      {
+        datasetId: input.datasetId,
+        symbol: input.symbol,
+        exchange: input.exchange,
+        marketType: input.marketType,
+        timeframe: input.timeframe,
+        candles: input.candles,
+        account: input.account
+      }
+    );
+  }
+  const def = getStrategyDefinition(input.meta.strategyId);
+  const mergedParams = { ...def.defaultParams, ...input.paramsOverride ?? {} };
+  return executeRegisteredStrategy({
+    strategyId: input.meta.strategyId,
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    exchange: input.exchange,
+    marketType: input.marketType,
+    timeframe: input.timeframe,
+    candles: input.candles,
+    params: mergedParams,
+    account: input.account
+  });
+}
+
+// src/core/adaptive/portfolio/shadowEngine.ts
+function computeBenchmarkMetricsFromSeries(input) {
+  const n = input.barReturnsPct.length;
+  const endEq = input.equityCurve[input.equityCurve.length - 1] ?? input.initialCapital;
+  const netReturnPct = (endEq - input.initialCapital) / Math.max(1e-6, input.initialCapital) * 100;
+  let peak = input.initialCapital;
+  let maxDd = 0;
+  let curDdDur = 0;
+  let maxDdDur = 0;
+  for (const eq of input.equityCurve) {
+    if (eq >= peak) {
+      peak = eq;
+      curDdDur = 0;
+    } else {
+      curDdDur++;
+      if (curDdDur > maxDdDur) maxDdDur = curDdDur;
+      const dd = (peak - eq) / Math.max(1e-6, peak) * 100;
+      if (dd > maxDd) maxDd = dd;
+    }
+  }
+  let grossPos = 0;
+  let grossNeg = 0;
+  let wins = 0;
+  let sumR = 0;
+  let sumPct = 0;
+  for (const tr of input.closedTrades) {
+    sumPct += tr.netPnlPct;
+    sumR += tr.rMultiple;
+    if (tr.netPnlPct > 0) {
+      wins++;
+      grossPos += tr.netPnlPct;
+    } else if (tr.netPnlPct < 0) {
+      grossNeg += Math.abs(tr.netPnlPct);
+    }
+  }
+  const tc = input.closedTrades.length;
+  const pf = grossNeg > 1e-8 ? grossPos / grossNeg : grossPos > 0 ? 5 : 0;
+  const winRatePct = tc > 0 ? wins / tc * 100 : 0;
+  const expectancyPct = tc > 0 ? sumPct / tc : 0;
+  const expectancyR = tc > 0 ? sumR / tc : 0;
+  const barsPerYear = input.timeframe === "1m" ? 525600 : input.timeframe === "5m" ? 105120 : input.timeframe === "15m" ? 35040 : input.timeframe === "1h" ? 8760 : input.timeframe === "4h" ? 2190 : 365;
+  const barsPerDay = Math.max(1, barsPerYear / 365);
+  const meanBar = n > 0 ? input.barReturnsPct.reduce((s2, v) => s2 + v, 0) / n : 0;
+  let varBar = 0;
+  let downSq = 0;
+  let downCnt = 0;
+  for (const r2 of input.barReturnsPct) {
+    const d = r2 - meanBar;
+    varBar += d * d;
+    if (r2 < 0) {
+      downSq += r2 * r2;
+      downCnt++;
+    }
+  }
+  const stdBar = n > 1 ? Math.sqrt(varBar / (n - 1)) : 0;
+  const downDev = downCnt > 1 ? Math.sqrt(downSq / downCnt) : stdBar;
+  const annScale = Math.sqrt(barsPerYear);
+  const sharpe = stdBar > 1e-8 ? Math.max(-10, Math.min(12, meanBar / stdBar * annScale)) : 0;
+  const sortino = downDev > 1e-8 ? Math.max(-10, Math.min(15, meanBar / downDev * annScale)) : 0;
+  const avgExposure = input.exposuresPct && input.exposuresPct.length > 0 ? input.exposuresPct.reduce((s2, v) => s2 + v, 0) / input.exposuresPct.length : 45;
+  const totalTurn = input.turnoversPct ? input.turnoversPct.reduce((s2, v) => s2 + v, 0) : 0;
+  const days = Math.max(1, n / barsPerDay);
+  const totalTurnCost = input.turnoverCostsPct ? input.turnoverCostsPct.reduce((s2, v) => s2 + v, 0) : 0;
+  return {
+    id: input.id,
+    labelFa: input.labelFa,
+    kind: input.kind,
+    netReturnPct: Number(netReturnPct.toFixed(2)),
+    profitFactor: Number(Math.min(20, pf).toFixed(2)),
+    winRatePct: Number(winRatePct.toFixed(1)),
+    expectancyPct: Number(expectancyPct.toFixed(3)),
+    expectancyR: Number(expectancyR.toFixed(3)),
+    sharpeRatio: Number(sharpe.toFixed(2)),
+    sortinoRatio: Number(sortino.toFixed(2)),
+    maxDrawdownPct: Number(maxDd.toFixed(2)),
+    maxDdDurationBars: maxDdDur,
+    returnOverMaxDd: Number((netReturnPct / Math.max(0.5, maxDd)).toFixed(2)),
+    avgTurnoverPctPerDay: Number((totalTurn / days).toFixed(2)),
+    totalTurnoverCostPct: Number(totalTurnCost.toFixed(3)),
+    avgExposurePct: Number(avgExposure.toFixed(1)),
+    avgCashPct: Number(Math.max(0, 100 - avgExposure).toFixed(1)),
+    tradeCount: tc,
+    pnlContributionByStrategy: input.pnlContributionByStrategy
+  };
+}
+function convertBacktestToShadowSeries(meta, result, candles, initialCapital) {
+  const n = candles.length;
+  const barDirection = new Int8Array(n);
+  const barNotionalRatio = new Array(n).fill(0);
+  const barNetReturnPct = new Array(n).fill(0);
+  const equityCurve = new Array(n).fill(initialCapital);
+  let lastEq = initialCapital;
+  for (let i2 = 0; i2 < n; i2++) {
+    const pt = result.equityCurve[i2];
+    const eq = pt && Number.isFinite(pt.equity) && pt.equity > 0 ? pt.equity : lastEq;
+    equityCurve[i2] = eq;
+    barNetReturnPct[i2] = i2 === 0 || lastEq <= 0 ? 0 : (eq - lastEq) / lastEq * 100;
+    lastEq = eq;
+  }
+  for (const tr of result.trades) {
+    const startBar = Math.max(0, Math.min(n - 1, tr.entryBarIdx));
+    const endBar = Math.max(startBar, Math.min(n - 1, tr.exitBarIdx ?? n - 1));
+    const dir = tr.direction === "long" ? 1 : -1;
+    for (let b = startBar; b <= endBar; b++) {
+      barDirection[b] = dir;
+      const eq = Math.max(1, equityCurve[b]);
+      barNotionalRatio[b] = Math.min(1.5, barNotionalRatio[b] + Math.max(0, tr.notionalValue) / eq);
+    }
+  }
+  const shadowTrades = result.trades.filter((t2) => t2.exitBarIdx !== void 0 && t2.exitPrice !== void 0 && t2.exitReason !== "open").map((t2) => {
+    const stopDist = Math.abs(t2.entryPrice - (t2.slPrice || t2.entryPrice * 0.99));
+    const riskUsd = stopDist > 1e-8 && t2.qty > 0 ? stopDist * t2.qty : Math.max(1e-6, t2.notionalValue * 85e-4);
+    const rMult = t2.netPnl / riskUsd;
+    const eqBase = Math.max(1, t2.equityAtDecision || initialCapital);
+    return {
+      id: t2.id,
+      strategyId: meta.strategyId,
+      direction: t2.direction,
+      signalBarIndex: Math.max(0, t2.signalBarIdx),
+      entryBarIndex: Math.max(0, t2.entryBarIdx),
+      exitBarIndex: Math.max(0, Math.min(n - 1, t2.exitBarIdx)),
+      signalTimeMs: t2.signalTimeMs,
+      entryTimeMs: t2.entryTimeMs,
+      exitTimeMs: t2.exitTimeMs,
+      entryPrice: t2.entryPrice,
+      exitPrice: t2.exitPrice,
+      tpPrice: t2.tpPrice ?? null,
+      slPrice: t2.slPrice ?? null,
+      exitReason: t2.exitReason,
+      grossPnlPct: t2.grossPnl / eqBase * 100,
+      costPct: t2.commissionPaid / eqBase * 100,
+      netPnlPct: t2.netPnl / eqBase * 100,
+      rMultiple: Number(Math.max(-8, Math.min(12, rMult)).toFixed(3)),
+      notionalRatio: Math.min(1.5, Math.max(0, t2.notionalValue) / eqBase)
+    };
+  });
+  const exposuresPct = barNotionalRatio.map((r2) => Math.min(120, r2 * 100));
+  const summary = computeBenchmarkMetricsFromSeries({
+    id: meta.strategyId,
+    labelFa: meta.strategyName,
+    kind: "standalone",
+    barReturnsPct: barNetReturnPct,
+    equityCurve,
+    exposuresPct,
+    closedTrades: shadowTrades.map((t2) => ({ netPnlPct: t2.netPnlPct, rMultiple: t2.rMultiple })),
+    timeframe: result.timeframe,
+    initialCapital
+  });
+  return {
+    meta,
+    barDirection,
+    barNotionalRatio,
+    barNetReturnPct,
+    equityCurve,
+    trades: shadowTrades,
+    summary
+  };
+}
+function runShadowExecutionPool(input) {
+  const closedCandles = input.candles.filter((c) => c.status !== "forming");
+  const account = {
+    initialCapital: input.initialCapital,
+    commissionPct: input.feeBpsPerSide / 100,
+    slippagePct: input.slippageBpsPerSide / 100,
+    qtyStep: 1e-4,
+    executionMode: "isolated_hedge",
+    ambiguousBarPolicy: "conservative_sl"
+  };
+  return input.pool.map((meta) => {
+    const res = executeAdaptivePoolStrategy({
+      meta,
+      datasetId: input.datasetId,
+      symbol: input.symbol,
+      exchange: input.exchange,
+      marketType: input.marketType,
+      timeframe: input.timeframe,
+      candles: closedCandles,
+      account
+    });
+    return convertBacktestToShadowSeries(meta, res, closedCandles, input.initialCapital);
+  });
+}
+
+// src/core/adaptive/portfolio/portfolioSimulator.ts
+function simulateSharedPortfolio(input) {
+  const n = input.candles.length;
+  const liveDdTracker = new Array(n).fill(0);
+  const equityCurve = new Array(n).fill(input.initialCapital);
+  const drawdownCurvePct = new Array(n).fill(0);
+  const barReturnsPct = new Array(n).fill(0);
+  const exposuresPct = new Array(n).fill(0);
+  const turnoversPct = new Array(n).fill(0);
+  const turnoverCostsPct = new Array(n).fill(0);
+  const pnlContrib = {};
+  for (const s2 of input.shadowPool) pnlContrib[s2.meta.strategyId] = 0;
+  let cbEquity = input.initialCapital;
+  let cbPeakEquity = input.initialCapital;
+  const { points, finalReturnCorrelation } = runStrategyRouterDecisions({
+    candles: input.candles,
+    earlyWarning: input.earlyWarning,
+    shadowPool: input.shadowPool,
+    healthByStrategy: input.healthByStrategy,
+    config: input.routerConfig,
+    riskGovernor: input.riskGovernor,
+    bypassHealthMonitor: input.bypassHealthMonitor,
+    getPortfolioDrawdownAtBar: (t2, prevWeights, prevRebalanceCostPct) => {
+      if (t2 <= 0) return 0;
+      let weightedRetPct = 0;
+      for (const s2 of input.shadowPool) {
+        const w = prevWeights[s2.meta.strategyId] ?? 0;
+        const rPct = s2.barNetReturnPct[t2] ?? 0;
+        weightedRetPct += w * rPct;
+      }
+      const netBarPct = weightedRetPct - prevRebalanceCostPct;
+      cbEquity = Math.max(1, cbEquity * (1 + netBarPct / 100));
+      if (cbEquity > cbPeakEquity) cbPeakEquity = cbEquity;
+      const dd = cbPeakEquity > 0 ? (cbPeakEquity - cbEquity) / cbPeakEquity * 100 : 0;
+      liveDdTracker[t2] = dd;
+      return dd;
+    }
+  });
+  let curEquity = input.initialCapital;
+  let peakEquity = input.initialCapital;
+  for (let t2 = 0; t2 < n; t2++) {
+    const pt = points[t2];
+    const activeWeights = t2 === 0 ? pt.weights : points[t2 - 1].weights;
+    const rebCostPct = pt.rebalanceCostPct;
+    let netActiveReturnPct = 0;
+    let totalExp = 0;
+    if (t2 > 0) {
+      for (const s2 of input.shadowPool) {
+        const sid = s2.meta.strategyId;
+        const w = activeWeights[sid] ?? 0;
+        const rPct = s2.barNetReturnPct[t2] ?? 0;
+        const contribPct2 = w * rPct;
+        netActiveReturnPct += contribPct2;
+        pnlContrib[sid] = Number((pnlContrib[sid] + curEquity * contribPct2 / 100).toFixed(2));
+        totalExp += w * Math.abs(s2.barDirection[t2] ?? 0) * 100;
+      }
+    }
+    const barNetPct = netActiveReturnPct - rebCostPct;
+    curEquity = Math.max(1, curEquity * (1 + barNetPct / 100));
+    if (curEquity > peakEquity) peakEquity = curEquity;
+    const ddPct = peakEquity > 0 ? (peakEquity - curEquity) / peakEquity * 100 : 0;
+    barReturnsPct[t2] = barNetPct;
+    equityCurve[t2] = Number(curEquity.toFixed(2));
+    drawdownCurvePct[t2] = Number(ddPct.toFixed(3));
+    exposuresPct[t2] = Math.min(150, totalExp);
+    turnoversPct[t2] = pt.turnoverPct;
+    turnoverCostsPct[t2] = rebCostPct;
+  }
+  const weightedTrades = [];
+  for (const s2 of input.shadowPool) {
+    for (const tr of s2.trades) {
+      const wEntry = points[Math.max(0, Math.min(n - 1, tr.entryBarIndex))]?.weights[s2.meta.strategyId] ?? 0;
+      if (wEntry > 0.01) {
+        weightedTrades.push({
+          netPnlPct: tr.netPnlPct * wEntry,
+          rMultiple: tr.rMultiple
+        });
+      }
+    }
+  }
+  const contribPct = {};
+  for (const sid of Object.keys(pnlContrib)) {
+    contribPct[sid] = Number((pnlContrib[sid] / Math.max(1, input.initialCapital) * 100).toFixed(2));
+  }
+  const metrics = computeBenchmarkMetricsFromSeries({
+    id: input.id,
+    labelFa: input.labelFa,
+    kind: input.kind,
+    barReturnsPct,
+    equityCurve,
+    exposuresPct,
+    turnoversPct,
+    turnoverCostsPct,
+    closedTrades: weightedTrades,
+    timeframe: input.timeframe,
+    initialCapital: input.initialCapital,
+    pnlContributionByStrategy: contribPct
+  });
+  return {
+    routerPoints: points,
+    barReturnsPct,
+    equityCurve,
+    drawdownCurvePct,
+    metrics,
+    correlationMatrix: finalReturnCorrelation
+  };
+}
+function runAllRouterBenchmarkMethods(input) {
+  const methodsToCompare = [
+    "hybrid_transition_aware",
+    "probability_based",
+    "softmax_edge",
+    "online_hedge",
+    "health_weighted",
+    "simple_regime_switch",
+    "equal_fixed_weight"
+  ];
+  const outputs = /* @__PURE__ */ new Map();
+  const allMethodMetrics = [];
+  for (const method of methodsToCompare) {
+    const out = simulateSharedPortfolio({
+      id: `router_${method}`,
+      labelFa: ROUTER_METHOD_LABELS_FA[method],
+      kind: method === input.baseRouterConfig.method ? "proposed_router" : "baseline_allocator",
+      candles: input.candles,
+      timeframe: input.timeframe,
+      initialCapital: input.initialCapital,
+      earlyWarning: input.earlyWarning,
+      shadowPool: input.shadowPool,
+      healthByStrategy: input.healthByStrategy,
+      routerConfig: { ...input.baseRouterConfig, method },
+      riskGovernor: input.riskGovernor
+    });
+    outputs.set(method, out);
+    allMethodMetrics.push(out.metrics);
+  }
+  const withoutHealthOutput = simulateSharedPortfolio({
+    id: "ablation_no_health_monitor",
+    labelFa: `${ROUTER_METHOD_LABELS_FA[input.baseRouterConfig.method]} (\u0628\u062F\u0648\u0646 Health Monitor)`,
+    kind: "ablation",
+    candles: input.candles,
+    timeframe: input.timeframe,
+    initialCapital: input.initialCapital,
+    earlyWarning: input.earlyWarning,
+    shadowPool: input.shadowPool,
+    healthByStrategy: input.healthByStrategy,
+    routerConfig: input.baseRouterConfig,
+    riskGovernor: input.riskGovernor,
+    bypassHealthMonitor: true
+  });
+  const selectedOutput = outputs.get(input.baseRouterConfig.method) ?? outputs.get("hybrid_transition_aware");
+  const equalWeightOutput = outputs.get("equal_fixed_weight");
+  return {
+    selectedOutput,
+    equalWeightOutput,
+    withoutHealthOutput,
+    allMethodMetrics
+  };
+}
+
+// src/core/adaptive/optimizer/adaptiveOptimizer.ts
+function createSeededRng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = a + 1831565813 | 0;
+    let t2 = Math.imul(a ^ a >>> 15, 1 | a);
+    t2 = t2 + Math.imul(t2 ^ t2 >>> 7, 61 | t2) ^ t2;
+    return ((t2 ^ t2 >>> 14) >>> 0) / 4294967296;
+  };
+}
+function clamp4(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+function round4(v, decimals = 3) {
+  const f3 = Math.pow(10, decimals);
+  return Math.round(v * f3) / f3;
+}
+function sampleTrial(scope, base, rng, guideBest) {
+  const perturbOrUniform = (center, lo, hi, decimals = 2) => {
+    if (guideBest && rng() < 0.55) {
+      const span = (hi - lo) * 0.22;
+      return round4(clamp4(center + (rng() * 2 - 1) * span, lo, hi), decimals);
+    }
+    return round4(lo + rng() * (hi - lo), decimals);
+  };
+  const ew = {
+    ...base.earlyWarning,
+    featureWeights: { ...base.earlyWarning.featureWeights }
+  };
+  const ewDelta = {};
+  if (scope === "early_warning" || scope === "joint") {
+    const src = guideBest?.earlyWarning ?? base.earlyWarning;
+    ew.cusumThreshold = perturbOrUniform(src.cusumThreshold, 2.8, 6.2, 2);
+    ew.bocpdHazardRate = perturbOrUniform(src.bocpdHazardRate, 0.01, 0.07, 3);
+    ew.pageHinkleyThreshold = perturbOrUniform(src.pageHinkleyThreshold, 3.5, 8, 2);
+    ew.hmmStayProb = perturbOrUniform(src.hmmStayProb, 0.78, 0.94, 2);
+    ew.alertThresholdElevated = perturbOrUniform(src.alertThresholdElevated, 0.44, 0.7, 2);
+    ew.hysteresisExitMargin = perturbOrUniform(src.hysteresisExitMargin, 0.06, 0.16, 2);
+    ew.alertThresholdWatch = round4(Math.max(0.28, ew.alertThresholdElevated - 0.14), 2);
+    ew.alertThresholdCritical = round4(Math.min(0.88, ew.alertThresholdElevated + 0.16), 2);
+    ewDelta.cusumThreshold = ew.cusumThreshold;
+    ewDelta.bocpdHazardRate = ew.bocpdHazardRate;
+    ewDelta.pageHinkleyThreshold = ew.pageHinkleyThreshold;
+    ewDelta.hmmStayProb = ew.hmmStayProb;
+    ewDelta.alertThresholdWatch = ew.alertThresholdWatch;
+    ewDelta.alertThresholdElevated = ew.alertThresholdElevated;
+    ewDelta.alertThresholdCritical = ew.alertThresholdCritical;
+    ewDelta.hysteresisExitMargin = ew.hysteresisExitMargin;
+  }
+  const rt = { ...base.router };
+  const routerDelta = {};
+  if (scope === "router" || scope === "joint") {
+    const src = guideBest?.router ?? base.router;
+    rt.allocationSmoothingAlpha = perturbOrUniform(src.allocationSmoothingAlpha, 0.1, 0.48, 2);
+    rt.rebalanceEveryBars = Math.round(perturbOrUniform(src.rebalanceEveryBars, 1, 8, 0));
+    rt.minRebalanceDeltaPct = perturbOrUniform(src.minRebalanceDeltaPct, 2, 10, 1);
+    rt.transitionSensitivity = perturbOrUniform(src.transitionSensitivity, 0.25, 1.3, 2);
+    rt.correlationPenalty = perturbOrUniform(src.correlationPenalty, 0, 0.75, 2);
+    rt.minCashReservePct = perturbOrUniform(src.minCashReservePct, 0.04, 0.28, 2);
+    rt.maxStrategyWeight = perturbOrUniform(src.maxStrategyWeight, 0.4, 0.75, 2);
+    routerDelta.allocationSmoothingAlpha = rt.allocationSmoothingAlpha;
+    routerDelta.rebalanceEveryBars = rt.rebalanceEveryBars;
+    routerDelta.minRebalanceDeltaPct = rt.minRebalanceDeltaPct;
+    routerDelta.transitionSensitivity = rt.transitionSensitivity;
+    routerDelta.correlationPenalty = rt.correlationPenalty;
+    routerDelta.minCashReservePct = rt.minCashReservePct;
+    routerDelta.maxStrategyWeight = rt.maxStrategyWeight;
+  }
+  const hm = { ...base.healthMonitor };
+  const healthDelta = {};
+  if (scope === "health_monitor" || scope === "joint") {
+    const src = guideBest?.healthMonitor ?? base.healthMonitor;
+    hm.rollingTradeWindow = Math.round(perturbOrUniform(src.rollingTradeWindow, 10, 28, 0));
+    hm.minTradesForPause = Math.round(perturbOrUniform(src.minTradesForPause, 7, 16, 0));
+    hm.cusumLossThreshold = perturbOrUniform(src.cusumLossThreshold, 2.8, 6.2, 2);
+    hm.adwinSensitivityZ = perturbOrUniform(src.adwinSensitivityZ, 1.7, 3, 2);
+    hm.pauseHealthThreshold = Math.round(perturbOrUniform(src.pauseHealthThreshold, 16, 36, 0));
+    hm.cooldownBars = Math.round(perturbOrUniform(src.cooldownBars, 8, 36, 0));
+    healthDelta.rollingTradeWindow = hm.rollingTradeWindow;
+    healthDelta.minTradesForPause = hm.minTradesForPause;
+    healthDelta.cusumLossThreshold = hm.cusumLossThreshold;
+    healthDelta.adwinSensitivityZ = hm.adwinSensitivityZ;
+    healthDelta.pauseHealthThreshold = hm.pauseHealthThreshold;
+    healthDelta.cooldownBars = hm.cooldownBars;
+  }
+  return {
+    earlyWarning: ew,
+    router: rt,
+    healthMonitor: hm,
+    ewDelta,
+    routerDelta,
+    healthDelta
+  };
+}
+function evaluateSplitSlice(input) {
+  const ewSeries = computeEarlyWarningSeries(input.features, input.trial.earlyWarning);
+  const evals = evaluateEarlyWarningDetectors(
+    input.features,
+    ewSeries,
+    input.trial.earlyWarning,
+    input.config.changeDefinitionForEval
+  );
+  const ensEval = evals.find((d) => d.detectorId === "ensemble") ?? evals[0];
+  const healthRes = runStrategyHealthMonitor(
+    input.shadowPool,
+    input.features.candles,
+    input.trial.healthMonitor
+  );
+  const port = simulateSharedPortfolio({
+    id: "opt_trial",
+    labelFa: "Trial",
+    kind: "proposed_router",
+    candles: input.features.candles,
+    timeframe: input.config.timeframe,
+    initialCapital: input.config.initialCapital,
+    earlyWarning: ewSeries,
+    shadowPool: input.shadowPool,
+    healthByStrategy: healthRes.snapshotsByStrategy,
+    routerConfig: input.trial.router,
+    riskGovernor: input.config.riskGovernor
+  });
+  const falsePauseCount = healthRes.events.filter((e2) => e2.toStatus === "paused").length;
+  const ret = port.metrics.netReturnPct;
+  const dd = Math.max(0.5, port.metrics.maxDrawdownPct);
+  const sharpe = port.metrics.sharpeRatio;
+  const turn = port.metrics.avgTurnoverPctPerDay;
+  const f1 = ensEval?.f1Score ?? 0;
+  const prAuc = ensEval?.prAuc ?? 0;
+  const far = ensEval?.falseAlarmRatePer100Bars ?? 0;
+  const delay2 = ensEval?.meanDetectionDelayBars ?? 10;
+  let score = 0;
+  if (input.scope === "early_warning") {
+    score = f1 * 55 + prAuc * 35 - far * 1.6 - delay2 * 0.8;
+  } else if (input.scope === "health_monitor") {
+    score = ret * 1.4 + sharpe * 5 - dd * 1.3 - Math.max(0, falsePauseCount - 3) * 2.5;
+  } else if (input.scope === "router") {
+    score = ret * 1.5 + sharpe * 6.5 - dd * 1.4 - turn * 0.08;
+  } else {
+    score = ret * 1.3 + sharpe * 5.5 - dd * 1.3 + f1 * 22 - far * 0.7 - turn * 0.06;
+  }
+  return {
+    score: Number(score.toFixed(3)),
+    stats: {
+      netReturnPct: port.metrics.netReturnPct,
+      profitFactor: port.metrics.profitFactor,
+      maxDrawdownPct: port.metrics.maxDrawdownPct,
+      sharpeRatio: port.metrics.sharpeRatio,
+      turnoverPctPerDay: port.metrics.avgTurnoverPctPerDay,
+      ewF1: f1,
+      ewPrAuc: prAuc,
+      ewDelayBars: ensEval?.meanDetectionDelayBars ?? null,
+      falsePauseCount
+    },
+    equityCurve: port.equityCurve
+  };
+}
+function runAdaptiveSystemOptimizer(input) {
+  const t0 = performance.now();
+  const seed = input.seed ?? input.baseConfig.randomSeed;
+  const rng = createSeededRng(seed);
+  const trialsRequested = Math.max(8, Math.min(36, input.trialsCount ?? 16));
+  const closed = [...input.rawCandles].filter((c) => c.status !== "forming" && Number.isFinite(c.close) && c.close > 0).sort((a, b) => a.openTime - b.openTime);
+  const n = closed.length;
+  const purge = Math.max(4, Math.round(input.baseConfig.purgeBars));
+  const embargo = Math.max(4, Math.round(purge * 0.75));
+  const discEnd = Math.floor(n * 0.6);
+  const valStart = Math.min(n, discEnd + purge + embargo);
+  const valEnd = Math.floor(n * 0.8);
+  const discCandles = closed.slice(0, discEnd);
+  const valCandles = closed.slice(valStart, valEnd);
+  if (discCandles.length < 120) {
+    throw new Error("\u062F\u0627\u062F\u0647 Discovery \u0628\u0631\u0627\u06CC \u0627\u062C\u0631\u0627\u06CC \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632 \u062A\u0637\u0628\u06CC\u0642\u06CC \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A (\u062D\u062F\u0627\u0642\u0644 \u06F1\u06F2\u06F0 \u06A9\u0646\u062F\u0644 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A).");
+  }
+  const discFeatures = buildAdaptiveFeatureSeries({
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    exchange: input.exchange,
+    marketType: input.marketType,
+    timeframe: input.timeframe,
+    rawCandles: discCandles,
+    auxAssets: input.auxAssets,
+    useOrderflowIfAvailable: input.baseConfig.earlyWarning.useOrderflowIfAvailable,
+    useMultiAssetIfAvailable: input.baseConfig.earlyWarning.useMultiAssetIfAvailable
+  });
+  const poolMetas = resolveAdaptivePoolMetas(
+    input.baseConfig.enabledStrategyIds,
+    input.promotedStrategies ?? [],
+    input.baseConfig.feeBpsPerSide,
+    input.baseConfig.slippageBpsPerSide
+  );
+  const discShadow = runShadowExecutionPool({
+    pool: poolMetas,
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    exchange: input.exchange,
+    marketType: input.marketType,
+    timeframe: input.timeframe,
+    candles: discCandles,
+    initialCapital: input.baseConfig.initialCapital,
+    feeBpsPerSide: input.baseConfig.feeBpsPerSide,
+    slippageBpsPerSide: input.baseConfig.slippageBpsPerSide
+  });
+  const hasValidation = valCandles.length >= 120;
+  const valFeatures = hasValidation ? buildAdaptiveFeatureSeries({
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    exchange: input.exchange,
+    marketType: input.marketType,
+    timeframe: input.timeframe,
+    rawCandles: valCandles,
+    auxAssets: input.auxAssets,
+    useOrderflowIfAvailable: input.baseConfig.earlyWarning.useOrderflowIfAvailable,
+    useMultiAssetIfAvailable: input.baseConfig.earlyWarning.useMultiAssetIfAvailable
+  }) : null;
+  const valShadow = hasValidation ? runShadowExecutionPool({
+    pool: poolMetas,
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    exchange: input.exchange,
+    marketType: input.marketType,
+    timeframe: input.timeframe,
+    candles: valCandles,
+    initialCapital: input.baseConfig.initialCapital,
+    feeBpsPerSide: input.baseConfig.feeBpsPerSide,
+    slippageBpsPerSide: input.baseConfig.slippageBpsPerSide
+  }) : null;
+  const baselineTrial = {
+    earlyWarning: input.baseConfig.earlyWarning,
+    router: input.baseConfig.router,
+    healthMonitor: input.baseConfig.healthMonitor,
+    ewDelta: {},
+    routerDelta: {},
+    healthDelta: {}
+  };
+  const baseDisc = evaluateSplitSlice({
+    scope: input.scope,
+    config: input.baseConfig,
+    features: discFeatures,
+    shadowPool: discShadow,
+    trial: baselineTrial
+  });
+  const baseVal = valFeatures && valShadow ? evaluateSplitSlice({
+    scope: input.scope,
+    config: input.baseConfig,
+    features: valFeatures,
+    shadowPool: valShadow,
+    trial: baselineTrial
+  }) : null;
+  let currentBestTrial = null;
+  let currentBestScore = -Infinity;
+  const evaluated = [];
+  for (let i2 = 0; i2 < trialsRequested; i2++) {
+    const trial = sampleTrial(input.scope, input.baseConfig, rng, i2 >= 6 ? currentBestTrial : null);
+    const disc = evaluateSplitSlice({
+      scope: input.scope,
+      config: input.baseConfig,
+      features: discFeatures,
+      shadowPool: discShadow,
+      trial
+    });
+    evaluated.push({ trial, disc });
+    if (disc.score > currentBestScore) {
+      currentBestScore = disc.score;
+      currentBestTrial = trial;
+    }
+  }
+  evaluated.sort((a, b) => b.disc.score - a.disc.score);
+  const topSubset = evaluated.slice(0, Math.min(6, evaluated.length));
+  const enriched = topSubset.map((item, idx) => {
+    const val = valFeatures && valShadow ? evaluateSplitSlice({
+      scope: input.scope,
+      config: input.baseConfig,
+      features: valFeatures,
+      shadowPool: valShadow,
+      trial: item.trial
+    }) : null;
+    const eq = item.disc.equityCurve;
+    let wfPos = 0;
+    const segLen = Math.max(10, Math.floor(eq.length / 3));
+    for (let f3 = 0; f3 < 3; f3++) {
+      const sIdx = f3 * segLen;
+      const eIdx = Math.min(eq.length - 1, (f3 + 1) * segLen - 1);
+      if ((eq[eIdx] ?? eq[0]) >= (eq[sIdx] ?? eq[0])) wfPos++;
+    }
+    const walkForwardConsistencyPct = Math.round(wfPos / 3 * 100);
+    const neighbors = [-0.08, 0.08].map((pct) => {
+      const ewN = { ...item.trial.earlyWarning };
+      const rtN = { ...item.trial.router };
+      const hmN = { ...item.trial.healthMonitor };
+      if (input.scope === "early_warning" || input.scope === "joint") {
+        ewN.cusumThreshold = round4(clamp4(ewN.cusumThreshold * (1 + pct), 2.5, 6.8), 2);
+      }
+      if (input.scope === "router" || input.scope === "joint") {
+        rtN.allocationSmoothingAlpha = round4(clamp4(rtN.allocationSmoothingAlpha * (1 + pct), 0.08, 0.55), 2);
+      }
+      if (input.scope === "health_monitor" || input.scope === "joint") {
+        hmN.cusumLossThreshold = round4(clamp4(hmN.cusumLossThreshold * (1 + pct), 2.5, 6.8), 2);
+      }
+      return {
+        ...item.trial,
+        earlyWarning: ewN,
+        router: rtN,
+        healthMonitor: hmN
+      };
+    });
+    let passingNeighbors = 0;
+    for (const nb of neighbors) {
+      const nbRes = evaluateSplitSlice({
+        scope: input.scope,
+        config: input.baseConfig,
+        features: discFeatures,
+        shadowPool: discShadow,
+        trial: nb
+      });
+      if (nbRes.score >= item.disc.score * 0.8) passingNeighbors++;
+    }
+    const plateauRobustnessPct = Math.round(passingNeighbors / neighbors.length * 100);
+    return {
+      trialId: `opt_${input.scope}_${idx + 1}`,
+      rank: idx + 1,
+      paretoRole: "balanced_robust",
+      paretoLabelFa: "\u0645\u062A\u0648\u0627\u0632\u0646 \u0648 \u067E\u0627\u06CC\u062F\u0627\u0631",
+      strengthsFa: `\u0639\u0645\u0644\u06A9\u0631\u062F \u0645\u062A\u0648\u0627\u0632\u0646 \u0631\u0648\u06CC Discovery (\u0628\u0627\u0632\u062F\u0647 ${item.disc.stats.netReturnPct}%\u060C F1=${item.disc.stats.ewF1})`,
+      tradeoffsFa: `\u0646\u06CC\u0627\u0632\u0645\u0646\u062F \u0628\u0631\u0631\u0633\u06CC \u0627\u0646\u0637\u0628\u0627\u0642 \u0628\u0627 Validation`,
+      earlyWarningParams: item.trial.ewDelta,
+      routerParams: item.trial.routerDelta,
+      healthParams: item.trial.healthDelta,
+      discoveryScore: item.disc.score,
+      validationScore: val?.score ?? null,
+      plateauRobustnessPct,
+      walkForwardConsistencyPct,
+      discoveryStats: item.disc.stats,
+      validationStats: val ? {
+        netReturnPct: val.stats.netReturnPct,
+        profitFactor: val.stats.profitFactor,
+        maxDrawdownPct: val.stats.maxDrawdownPct,
+        sharpeRatio: val.stats.sharpeRatio,
+        turnoverPctPerDay: val.stats.turnoverPctPerDay,
+        ewF1: val.stats.ewF1,
+        ewPrAuc: val.stats.ewPrAuc,
+        ewDelayBars: val.stats.ewDelayBars
+      } : null
+    };
+  });
+  const pickUnique = (sorter, usedIds, role, labelFa, tradeoff) => {
+    const ordered = [...enriched].sort((a, b) => sorter(b) - sorter(a));
+    const chosen = ordered.find((c) => !usedIds.has(c.trialId)) ?? ordered[0];
+    usedIds.add(chosen.trialId);
+    return {
+      ...chosen,
+      paretoRole: role,
+      paretoLabelFa: labelFa,
+      strengthsFa: `\u0627\u0645\u062A\u06CC\u0627\u0632 Discovery=${chosen.discoveryScore} | \u067E\u0627\u06CC\u062F\u0627\u0631\u06CC \u0641\u0644\u0627\u062A ${chosen.plateauRobustnessPct}% | Walk-Forward=${chosen.walkForwardConsistencyPct}%`,
+      tradeoffsFa: tradeoff
+    };
+  };
+  const used = /* @__PURE__ */ new Set();
+  const paretoCandidates = [];
+  if (enriched.length > 0) {
+    paretoCandidates.push(
+      pickUnique(
+        (c) => (c.validationScore ?? c.discoveryScore) * 0.6 + c.discoveryScore * 0.4 + c.plateauRobustnessPct * 0.25,
+        used,
+        "balanced_robust",
+        "\u06AF\u0632\u06CC\u0646\u0647 \u06F1: \u0645\u062A\u0639\u0627\u062F\u0644 \u0648 \u0645\u0642\u0627\u0648\u0645 (Balanced Robust)",
+        "\u0628\u0647\u062A\u0631\u06CC\u0646 \u062A\u0639\u0627\u062F\u0644 \u0628\u06CC\u0646 \u067E\u0627\u06CC\u062F\u0627\u0631\u06CC \u062E\u0627\u0631\u062C \u0627\u0632 \u0646\u0645\u0648\u0646\u0647 \u0648 \u0641\u0644\u0627\u062A \u067E\u0627\u0631\u0627\u0645\u062A\u0631\u06CC \u0628\u062F\u0648\u0646 \u0628\u06CC\u0634\u200C\u0628\u0631\u0627\u0632\u0634."
+      )
+    );
+    paretoCandidates.push(
+      pickUnique(
+        (c) => input.scope === "early_warning" ? c.discoveryStats.ewF1 * 100 - (c.discoveryStats.ewDelayBars ?? 12) * 3 : c.discoveryStats.netReturnPct * 2 + c.discoveryStats.sharpeRatio * 5,
+        used,
+        "fast_or_high_return",
+        input.scope === "early_warning" ? "\u06AF\u0632\u06CC\u0646\u0647 \u06F2: \u06A9\u0634\u0641 \u0633\u0631\u06CC\u0639 \u062A\u063A\u06CC\u06CC\u0631 (Fast Detection)" : "\u06AF\u0632\u06CC\u0646\u0647 \u06F2: \u0628\u06CC\u0634\u062A\u0631\u06CC\u0646 \u0628\u0627\u0632\u062F\u0647 / \u0634\u062A\u0627\u0628",
+        input.scope === "early_warning" ? "\u062A\u0627\u062E\u06CC\u0631 \u062A\u0634\u062E\u06CC\u0635 \u06A9\u0645\u062A\u0631 \u0648\u0644\u06CC \u0627\u062D\u062A\u0645\u0627\u0644 \u0647\u0634\u062F\u0627\u0631 \u06A9\u0627\u0630\u0628 \u0627\u0646\u062F\u06A9\u06CC \u0628\u0627\u0644\u0627\u062A\u0631." : "\u067E\u062A\u0627\u0646\u0633\u06CC\u0644 \u0628\u0627\u0632\u062F\u0647 \u0628\u0627\u0644\u0627\u062A\u0631 \u062F\u0631 \u0627\u0632\u0627\u06CC \u0646\u0648\u0633\u0627\u0646 \u06CC\u0627 \u06AF\u0631\u062F\u0634 \u0628\u06CC\u0634\u062A\u0631."
+      )
+    );
+    paretoCandidates.push(
+      pickUnique(
+        (c) => -c.discoveryStats.maxDrawdownPct * 3 - c.discoveryStats.turnoverPctPerDay * 0.2 + c.discoveryStats.ewPrAuc * 20,
+        used,
+        "low_risk_low_false_alarm",
+        "\u06AF\u0632\u06CC\u0646\u0647 \u06F3: \u06A9\u0645\u200C\u0631\u06CC\u0633\u06A9 \u0648 \u06A9\u0645\u200C\u062E\u0637\u0627 (Conservative Low-DD)",
+        "\u06A9\u0645\u062A\u0631\u06CC\u0646 \u0627\u0641\u062A \u0633\u0631\u0645\u0627\u06CC\u0647 \u0648 \u06AF\u0631\u062F\u0634 \u0648\u0632\u0646\u060C \u0645\u0646\u0627\u0633\u0628 \u062D\u0641\u0638 \u0633\u0631\u0645\u0627\u06CC\u0647 \u062F\u0631 \u0628\u0627\u0632\u0627\u0631\u0647\u0627\u06CC \u067E\u0631\u0622\u0634\u0648\u0628."
+      )
+    );
+  }
+  const warnings = [
+    `\u0628\u062E\u0634 Frozen Holdout \u062F\u0631 \u062A\u0645\u0627\u0645 \u0645\u0631\u0627\u062D\u0644 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC \u0642\u0641\u0644 \u0648 \u062F\u0633\u062A\u200C\u0646\u062E\u0648\u0631\u062F\u0647 \u0628\u0627\u0642\u06CC \u0645\u0627\u0646\u062F\u0647 \u0627\u0633\u062A (Purge=${purge}, Embargo=${embargo}).`
+  ];
+  if (!hasValidation) {
+    warnings.push("\u0628\u062E\u0634 Validation \u06A9\u0645\u062A\u0631 \u0627\u0632 \u06F1\u06F2\u06F0 \u06A9\u0646\u062F\u0644 \u062F\u0627\u0634\u062A \u0648 \u0627\u0645\u062A\u06CC\u0627\u0632 Validation \u0645\u062D\u0627\u0633\u0628\u0647 \u0646\u0634\u062F.");
+  }
+  return {
+    id: `aopt_${Date.now()}_${Math.floor(Math.random() * 1e4)}`,
+    algorithmVersion: ADAPTIVE_ALGORITHM_VERSION,
+    scope: input.scope,
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    timeframe: input.timeframe,
+    seed,
+    trialsEvaluated: trialsRequested,
+    purgeBars: purge,
+    embargoBars: embargo,
+    durationMs: Math.round(performance.now() - t0),
+    baselineDiscoveryScore: baseDisc.score,
+    baselineValidationScore: baseVal?.score ?? null,
+    paretoCandidates,
+    topTrials: enriched,
+    warnings,
+    createdAt: Date.now()
+  };
+}
+
+// src/core/adaptive/orchestrator.ts
+function sliceCandlesForAdaptiveSplit(rawCandles, splitSegment, purgeBars = 8) {
+  const closed = [...rawCandles].filter((c) => c.status !== "forming" && Number.isFinite(c.close) && c.close > 0).sort((a, b) => a.openTime - b.openTime);
+  const n = closed.length;
+  const p = Math.max(0, Math.min(48, Math.round(purgeBars)));
+  const discEnd = Math.floor(n * 0.6);
+  const valStart = Math.min(n, discEnd + p);
+  const valEnd = Math.floor(n * 0.8);
+  const holdStart = Math.min(n, valEnd + p);
+  let candles = closed;
+  let sliceNoteFa = "\u06A9\u0644 Discovery + Validation \u0628\u0627 \u0631\u0639\u0627\u06CC\u062A \u06AF\u067E Purge";
+  if (splitSegment === "discovery") {
+    candles = closed.slice(0, discEnd);
+    sliceNoteFa = `\u0628\u062E\u0634 Discovery (${candles.length} \u06A9\u0646\u062F\u0644\u061B \u06AF\u067E Purge=${p})`;
+  } else if (splitSegment === "validation") {
+    candles = closed.slice(valStart, valEnd);
+    sliceNoteFa = `\u0628\u062E\u0634 Validation \u062E\u0627\u0631\u062C \u0627\u0632 \u0646\u0645\u0648\u0646\u0647 (${candles.length} \u06A9\u0646\u062F\u0644\u061B Purge=${p})`;
+  } else if (splitSegment === "holdout") {
+    candles = closed.slice(holdStart);
+    sliceNoteFa = `\u0628\u062E\u0634 Frozen Holdout (${candles.length} \u06A9\u0646\u062F\u0644\u061B \u0642\u0641\u0644\u200C\u0634\u062F\u0647 \u0627\u0632 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC)`;
+  } else {
+    candles = closed.slice(0, valEnd);
+    sliceNoteFa = `Discovery + Validation (${candles.length} \u06A9\u0646\u062F\u0644\u061B Holdout \u0642\u0641\u0644\u200C\u0634\u062F\u0647 \u06A9\u0646\u0627\u0631 \u06AF\u0630\u0627\u0634\u062A\u0647 \u0634\u062F)`;
+  }
+  return {
+    candles,
+    discoveryEndIdx: discEnd,
+    validationStartIdx: valStart,
+    holdoutStartIdx: holdStart,
+    sliceNoteFa
+  };
+}
+function executeAdaptivePipeline(input) {
+  const split = sliceCandlesForAdaptiveSplit(
+    input.rawCandles,
+    input.config.splitSegment,
+    input.config.purgeBars
+  );
+  if (split.candles.length < 120) {
+    throw new Error(
+      `\u062F\u0627\u062F\u0647 \u06A9\u0627\u0641\u06CC \u0628\u0631\u0627\u06CC \u0627\u062C\u0631\u0627\u06CC \u0633\u06CC\u0633\u062A\u0645 \u062A\u0637\u0628\u06CC\u0642\u06CC \u0648\u062C\u0648\u062F \u0646\u062F\u0627\u0631\u062F (\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644 \u0628\u0633\u062A\u0647 \u062F\u0631 \u0628\u062E\u0634 \u0627\u0646\u062A\u062E\u0627\u0628\u06CC: ${split.candles.length}\u061B \u062D\u062F\u0627\u0642\u0644 \u06F1\u06F2\u06F0 \u06A9\u0646\u062F\u0644 \u0644\u0627\u0632\u0645 \u0627\u0633\u062A).`
+    );
+  }
+  const features = buildAdaptiveFeatureSeries({
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    exchange: input.exchange,
+    marketType: input.marketType,
+    timeframe: input.timeframe,
+    rawCandles: split.candles,
+    auxAssets: input.auxAssets,
+    useOrderflowIfAvailable: input.config.earlyWarning.useOrderflowIfAvailable,
+    useMultiAssetIfAvailable: input.config.earlyWarning.useMultiAssetIfAvailable
+  });
+  const earlyWarningSeries = computeEarlyWarningSeries(features, input.config.earlyWarning);
+  const detectorEvaluations = evaluateEarlyWarningDetectors(
+    features,
+    earlyWarningSeries,
+    input.config.earlyWarning,
+    input.config.changeDefinitionForEval
+  );
+  const poolMetas = resolveAdaptivePoolMetas(
+    input.config.enabledStrategyIds,
+    input.promotedStrategies ?? [],
+    input.config.feeBpsPerSide,
+    input.config.slippageBpsPerSide
+  );
+  const shadowPool = runShadowExecutionPool({
+    pool: poolMetas,
+    datasetId: input.datasetId,
+    symbol: input.symbol,
+    exchange: input.exchange,
+    marketType: input.marketType,
+    timeframe: input.timeframe,
+    candles: features.candles,
+    initialCapital: input.config.initialCapital,
+    feeBpsPerSide: input.config.feeBpsPerSide,
+    slippageBpsPerSide: input.config.slippageBpsPerSide
+  });
+  const healthRes = runStrategyHealthMonitor(
+    shadowPool,
+    features.candles,
+    input.config.healthMonitor
+  );
+  const routerBench = runAllRouterBenchmarkMethods({
+    candles: features.candles,
+    timeframe: input.timeframe,
+    initialCapital: input.config.initialCapital,
+    earlyWarning: earlyWarningSeries,
+    shadowPool,
+    healthByStrategy: healthRes.snapshotsByStrategy,
+    baseRouterConfig: input.config.router,
+    riskGovernor: input.config.riskGovernor
+  });
+  const n = features.candles.length;
+  const selOut = routerBench.selectedOutput;
+  const eqOut = routerBench.equalWeightOutput;
+  const portfolioEquityCurve = features.candles.map((c, t2) => ({
+    barIndex: t2,
+    timeMs: c.closeTime,
+    equity: selOut.equityCurve[t2] ?? input.config.initialCapital,
+    drawdownPct: selOut.drawdownCurvePct[t2] ?? 0,
+    equalWeightEquity: eqOut.equityCurve[t2] ?? input.config.initialCapital
+  }));
+  const shadowSummaries = shadowPool.map((s2) => s2.summary);
+  const sortedStandalone = [...shadowSummaries].sort((a, b) => b.netReturnPct - a.netReturnPct);
+  const bestStandaloneMetrics = sortedStandalone[0] ?? selOut.metrics;
+  const benchmarkComparisons = [
+    ...routerBench.allMethodMetrics,
+    routerBench.withoutHealthOutput.metrics,
+    ...shadowSummaries
+  ];
+  let warningAlertsCount = 0;
+  let regimeShiftsCount = 0;
+  for (let t2 = 0; t2 < earlyWarningSeries.length; t2++) {
+    if (earlyWarningSeries[t2].warningJustTriggered) warningAlertsCount++;
+    if (t2 > 0 && earlyWarningSeries[t2].regime !== earlyWarningSeries[t2 - 1].regime) {
+      regimeShiftsCount++;
+    }
+  }
+  const lastEw = earlyWarningSeries[n - 1];
+  const ensembleEval = detectorEvaluations.find((d) => d.detectorId === "ensemble") ?? detectorEvaluations[0];
+  const notesFa = [
+    split.sliceNoteFa,
+    features.dataQuality.orderflowAvailable ? "\u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634 \u0628\u0648\u0645\u06CC (Taker Buy + Quote Volume) \u0641\u0639\u0627\u0644 \u0648 \u062A\u0623\u06CC\u06CC\u062F \u0634\u062F." : features.dataQuality.orderflowBlockReason ?? "\u0641\u0642\u0637 OHLCV \u0628\u062F\u0648\u0646 \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u062C\u0639\u0644\u06CC \u062C\u0631\u06CC\u0627\u0646 \u0633\u0641\u0627\u0631\u0634.",
+    healthRes.falsePauseDiagnosticNoteFa
+  ];
+  if (features.dataQuality.isSyntheticData) {
+    notesFa.unshift("\u0647\u0634\u062F\u0627\u0631: \u062F\u0627\u062F\u0647 \u0627\u06CC\u0646 \u0627\u062C\u0631\u0627 \u0645\u0635\u0646\u0648\u0639\u06CC (Synthetic Test) \u0627\u0633\u062A \u0648 \u0639\u0645\u0644\u06A9\u0631\u062F \u0648\u0627\u0642\u0639\u06CC \u0628\u0627\u0632\u0627\u0631 \u062A\u0644\u0642\u06CC \u0646\u0645\u06CC\u200C\u0634\u0648\u062F.");
+  }
+  return {
+    id: `adp_${Date.now()}_${Math.floor(Math.random() * 1e4)}`,
+    engineId: "adaptive-intelligence-engine",
+    algorithmVersion: lastEw.algorithmVersion,
+    runName: input.runName ?? `\u062A\u062D\u0644\u06CC\u0644 \u062A\u0637\u0628\u06CC\u0642\u06CC ${input.symbol} (${input.timeframe})`,
+    createdAt: Date.now(),
+    config: input.config,
+    dataQuality: features.dataQuality,
+    summary: {
+      datasetId: input.datasetId,
+      symbol: input.symbol,
+      timeframe: input.timeframe,
+      dataTier: features.dataQuality.dataTier,
+      isSyntheticData: features.dataQuality.isSyntheticData,
+      splitSegment: input.config.splitSegment,
+      barsAnalyzed: n,
+      startTimeMs: features.candles[0]?.openTime ?? 0,
+      endTimeMs: features.candles[n - 1]?.closeTime ?? 0,
+      finalRegime: lastEw.regime,
+      finalRegimeConfidence: lastEw.regimeConfidence,
+      finalWarningLevel: lastEw.warningLevel,
+      finalChangeProbability: lastEw.changeProbability,
+      portfolioMetrics: selOut.metrics,
+      bestStandaloneMetrics,
+      equalWeightMetrics: eqOut.metrics,
+      withoutHealthMetrics: routerBench.withoutHealthOutput.metrics,
+      warningAlertsCount,
+      regimeShiftsCount,
+      healthTransitionsCount: healthRes.events.length,
+      bestDetectorF1: ensembleEval?.f1Score ?? 0,
+      bestDetectorPrAuc: ensembleEval?.prAuc ?? 0
+    },
+    strategyPool: poolMetas,
+    earlyWarningSeries,
+    detectorEvaluations,
+    routerSeries: selOut.routerPoints,
+    portfolioEquityCurve,
+    healthTimeline: healthRes.snapshotsByStrategy,
+    healthEvents: healthRes.events,
+    shadowSummaries,
+    benchmarkComparisons,
+    strategyReturnCorrelation: selOut.correlationMatrix,
+    notesFa
+  };
+}
+function buildAdaptiveChartOverlayData(run) {
+  const markers = [];
+  const regimeSpans = [];
+  const ew = run.earlyWarningSeries;
+  const priceByTime = /* @__PURE__ */ new Map();
+  let spanStart = ew[0]?.openTimeMs ?? 0;
+  let spanRegime = ew[0]?.regime ?? "calm_range";
+  for (let i2 = 0; i2 < ew.length; i2++) {
+    const p = ew[i2];
+    priceByTime.set(p.closeTimeMs, 0);
+    if (p.warningJustTriggered || i2 > 0 && p.warningLevel === "critical" && ew[i2 - 1].warningLevel !== "critical") {
+      markers.push({
+        id: `adm_t_${p.barIndex}`,
+        kind: "transition_alert",
+        timeMs: p.closeTimeMs,
+        barIndex: p.barIndex,
+        code: "T",
+        severity: p.warningLevel === "critical" ? "critical" : "warning",
+        titleFa: `\u0647\u0634\u062F\u0627\u0631 \u06AF\u0630\u0627\u0631 (${WARNING_LABELS_FA[p.warningLevel]})`,
+        detailFa: `\u0627\u062D\u062A\u0645\u0627\u0644 \u062A\u063A\u06CC\u06CC\u0631: ${(p.changeProbability * 100).toFixed(0)}% | \u0622\u0634\u06A9\u0627\u0631\u0633\u0627\u0632 \u063A\u0627\u0644\u0628: ${DETECTOR_LABELS_FA[p.detectorContributions.triggeringDetector]}`
+      });
+    }
+    if (i2 > 0 && p.regime !== spanRegime) {
+      regimeSpans.push({
+        startTimeMs: spanStart,
+        endTimeMs: p.openTimeMs,
+        regime: spanRegime,
+        labelFa: REGIME_LABELS_FA[spanRegime]
+      });
+      if (i2 - (markers.filter((m2) => m2.kind === "regime_shift").slice(-1)[0]?.barIndex ?? -10) >= 6) {
+        markers.push({
+          id: `adm_r_${p.barIndex}`,
+          kind: "regime_shift",
+          timeMs: p.closeTimeMs,
+          barIndex: p.barIndex,
+          code: "R",
+          severity: "info",
+          titleFa: `\u062A\u063A\u06CC\u06CC\u0631 \u0631\u0698\u06CC\u0645 \u0628\u0647 ${REGIME_LABELS_FA[p.regime]}`,
+          detailFa: `\u0627\u0637\u0645\u06CC\u0646\u0627\u0646 HMM: ${(p.regimeConfidence * 100).toFixed(0)}% | \u0622\u0646\u062A\u0631\u0648\u067E\u06CC: ${(p.detectorContributions.hmmTransitionEntropy * 100).toFixed(0)}%`
+        });
+      }
+      spanStart = p.openTimeMs;
+      spanRegime = p.regime;
+    }
+  }
+  if (ew.length > 0) {
+    regimeSpans.push({
+      startTimeMs: spanStart,
+      endTimeMs: ew[ew.length - 1].closeTimeMs,
+      regime: spanRegime,
+      labelFa: REGIME_LABELS_FA[spanRegime]
+    });
+  }
+  for (const he of run.healthEvents) {
+    markers.push({
+      id: `adm_h_${he.id}`,
+      kind: "health_transition",
+      timeMs: he.timeMs,
+      barIndex: he.barIndex,
+      code: "H",
+      severity: he.toStatus === "paused" ? "critical" : he.toStatus === "degraded" ? "warning" : "info",
+      titleFa: `${he.strategyName}: ${HEALTH_STATUS_LABELS_FA[he.toStatus]}`,
+      detailFa: he.reasonFa
+    });
+  }
+  return {
+    runId: run.id,
+    runName: run.runName,
+    symbol: run.summary.symbol,
+    timeframe: run.summary.timeframe,
+    markers: markers.sort((a, b) => a.timeMs - b.timeMs),
+    regimeSpans
+  };
+}
+function runSyntheticControlledHealthTest(config) {
+  const bars = 240;
+  const baseTs = 17e11;
+  const candles = [];
+  for (let i2 = 0; i2 < bars; i2++) {
+    const openTime = baseTs + i2 * 9e5;
+    candles.push({
+      openTime,
+      closeTime: openTime + 899999,
+      open: 100,
+      high: 100.5,
+      low: 99.5,
+      close: 100,
+      volume: 1e3,
+      status: "complete"
+    });
+  }
+  const tradeRs = [
+    { exitBar: 12, r: 1.3 },
+    { exitBar: 17, r: 0.9 },
+    { exitBar: 22, r: -0.7 },
+    { exitBar: 27, r: 1.4 },
+    { exitBar: 32, r: 1.1 },
+    { exitBar: 37, r: -0.6 },
+    { exitBar: 42, r: 1.2 },
+    { exitBar: 48, r: 0.8 },
+    // Short normal streak (4 losses)
+    { exitBar: 64, r: -0.85 },
+    { exitBar: 68, r: -0.75 },
+    { exitBar: 72, r: -0.8 },
+    { exitBar: 76, r: -0.7 },
+    { exitBar: 82, r: 1.1 },
+    // Genuine structural decay starts at bar 90 (trade index 13)
+    { exitBar: 92, r: -0.95 },
+    { exitBar: 96, r: -0.85 },
+    { exitBar: 100, r: -1.1 },
+    { exitBar: 104, r: -0.8 },
+    { exitBar: 108, r: -0.9 },
+    { exitBar: 112, r: -1 },
+    { exitBar: 116, r: 0.25 },
+    { exitBar: 120, r: -0.95 },
+    { exitBar: 124, r: -1.05 },
+    { exitBar: 128, r: -0.85 },
+    { exitBar: 132, r: -0.9 },
+    { exitBar: 136, r: -1.1 },
+    { exitBar: 140, r: -0.8 },
+    { exitBar: 144, r: -0.95 },
+    // Recovery positive trades starting after cooldown at bar 175
+    { exitBar: 175, r: 1.1 },
+    { exitBar: 181, r: 1.3 },
+    { exitBar: 187, r: 0.9 },
+    { exitBar: 193, r: 1.25 },
+    { exitBar: 199, r: 1.4 },
+    { exitBar: 205, r: 1 },
+    { exitBar: 211, r: 1.2 },
+    { exitBar: 217, r: 1.35 }
+  ];
+  const eqCurve = new Array(bars).fill(1e4);
+  const barRet = new Array(bars).fill(0);
+  let eq = 1e4;
+  const tradeByBar = /* @__PURE__ */ new Map();
+  tradeRs.forEach((tr) => tradeByBar.set(tr.exitBar, tr.r));
+  for (let i2 = 0; i2 < bars; i2++) {
+    const r2 = tradeByBar.get(i2);
+    if (r2 !== void 0) {
+      const pct = r2 * 1.25;
+      barRet[i2] = pct;
+      eq *= 1 + pct / 100;
+    }
+    eqCurve[i2] = eq;
+  }
+  const fakeShadow = {
+    meta: {
+      strategyId: "synthetic_test_strategy",
+      strategyName: "\u0627\u0633\u062A\u0631\u0627\u062A\u0698\u06CC \u0622\u0632\u0645\u0627\u06CC\u0634 \u06A9\u0646\u062A\u0631\u0644\u200C\u0634\u062F\u0647 (Synthetic)",
+      family: "trend_staged",
+      archetypeLabelFa: "\u0622\u0632\u0645\u0627\u06CC\u0634\u06AF\u0627\u0647 \u0632\u0648\u0627\u0644 \u0645\u0635\u0646\u0648\u0639\u06CC",
+      regimeAffinity: {
+        quiet_trend: 0.5,
+        strong_volatile_trend: 0.5,
+        calm_range: 0.5,
+        choppy_high_vol: 0.5,
+        transition_uncertainty: 0.5
+      },
+      transitionVulnerability: 0.5,
+      feeBpsPerSide: 4,
+      slippageBpsPerSide: 2
+    },
+    barDirection: new Int8Array(bars),
+    barNotionalRatio: new Array(bars).fill(0.4),
+    barNetReturnPct: barRet,
+    equityCurve: eqCurve,
+    trades: tradeRs.map((tr, idx) => ({
+      id: `syn_${idx}`,
+      strategyId: "synthetic_test_strategy",
+      direction: "long",
+      signalBarIndex: tr.exitBar - 3,
+      entryBarIndex: tr.exitBar - 2,
+      exitBarIndex: tr.exitBar,
+      signalTimeMs: candles[tr.exitBar - 3].closeTime,
+      entryTimeMs: candles[tr.exitBar - 2].openTime,
+      exitTimeMs: candles[tr.exitBar].closeTime,
+      entryPrice: 100,
+      exitPrice: 100 + tr.r,
+      tpPrice: 102,
+      slPrice: 99,
+      exitReason: tr.r > 0 ? "tp" : "sl",
+      grossPnlPct: tr.r * 1.3,
+      costPct: 0.05,
+      netPnlPct: tr.r * 1.25,
+      rMultiple: tr.r,
+      notionalRatio: 0.4
+    })),
+    summary: {}
+  };
+  const res = runStrategyHealthMonitor([fakeShadow], candles, config);
+  const evs = res.events;
+  const normalStreakFalsePauses = evs.filter(
+    (e2) => e2.toStatus === "paused" && e2.barIndex < 90
+  ).length;
+  const pauseEvent = evs.find((e2) => e2.toStatus === "paused" && e2.barIndex >= 90);
+  const tradesToPauseAfterDecayStart = pauseEvent ? tradeRs.filter((tr) => tr.exitBar >= 90 && tr.exitBar <= pauseEvent.barIndex).length : null;
+  const recoverEvent = evs.find((e2) => e2.toStatus === "healthy" && e2.barIndex >= 175);
+  const tradesToRecover = recoverEvent ? tradeRs.filter((tr) => tr.exitBar >= 175 && tr.exitBar <= recoverEvent.barIndex).length : null;
+  return {
+    testMode: "synthetic_controlled",
+    disclaimerFa: "\u0622\u0632\u0645\u0627\u06CC\u0634 \u0622\u0632\u0645\u0627\u06CC\u0634\u06AF\u0627\u0647\u06CC \u06A9\u0646\u062A\u0631\u0644\u200C\u0634\u062F\u0647 (Synthetic Controlled) \u2014 \u0635\u0631\u0641\u0627\u064B \u0628\u0631\u0627\u06CC \u0627\u0639\u062A\u0628\u0627\u0631\u0633\u0646\u062C\u06CC \u0648\u0627\u06A9\u0646\u0634 Health Monitor \u0648 \u06A9\u0627\u0645\u0644\u0627\u064B \u0645\u062C\u0632\u0627 \u0627\u0632 \u0646\u062A\u0627\u06CC\u062C \u0648\u0627\u0642\u0639\u06CC \u0628\u0627\u0632\u0627\u0631.",
+    normalStreakFalsePauses,
+    degradationDetected: Boolean(pauseEvent),
+    tradesToPauseAfterDecayStart,
+    recoveredAfterPositivePhase: Boolean(recoverEvent),
+    tradesToRecover,
+    events: evs
+  };
+}
+function summarizeRunForMultiSymbol(run) {
+  const ewEval = run.detectorEvaluations.find((d) => d.detectorId === "ensemble");
+  return {
+    datasetId: run.summary.datasetId,
+    symbol: run.summary.symbol,
+    timeframe: run.summary.timeframe,
+    dataTier: run.summary.dataTier,
+    barsCount: run.summary.barsAnalyzed,
+    hybridReturnPct: run.summary.portfolioMetrics.netReturnPct,
+    hybridSharpe: run.summary.portfolioMetrics.sharpeRatio,
+    hybridMaxDdPct: run.summary.portfolioMetrics.maxDrawdownPct,
+    equalWeightReturnPct: run.summary.equalWeightMetrics.netReturnPct,
+    bestStandaloneReturnPct: run.summary.bestStandaloneMetrics.netReturnPct,
+    ewBestF1: ewEval?.f1Score ?? 0,
+    ewMeanDelayBars: ewEval?.meanDetectionDelayBars ?? null,
+    healthFalsePauseCount: run.healthEvents.filter((e2) => e2.toStatus === "paused").length
+  };
+}
+function makeAuxiliaryFeaturesForPipeline(auxDatasets) {
+  return auxDatasets.map((d) => ({
+    datasetId: d.datasetId,
+    symbol: d.symbol,
+    timeframe: d.timeframe,
+    candles: d.candles
+  }));
+}
+
+// src/core/adaptive/replay/decisionReplay.ts
+function buildDecisionReplaySnapshot(input) {
+  const closed = input.candles.filter((c2) => c2.status !== "forming");
+  const maxIdx = Math.max(0, Math.min(closed.length - 1, input.run.earlyWarningSeries.length - 1));
+  const idx = Math.max(0, Math.min(maxIdx, Math.round(input.barIndex)));
+  const c = closed[idx];
+  const features = buildAdaptiveFeatureSeries({
+    datasetId: input.run.dataQuality.datasetId,
+    symbol: input.run.dataQuality.symbol,
+    exchange: input.run.dataQuality.exchange,
+    marketType: input.run.dataQuality.marketType,
+    timeframe: input.run.dataQuality.timeframe,
+    rawCandles: closed.slice(0, idx + 1),
+    useOrderflowIfAvailable: input.run.config.earlyWarning.useOrderflowIfAvailable,
+    useMultiAssetIfAvailable: false
+  });
+  const lastFIdx = Math.max(0, features.candles.length - 1);
+  const bm = features.baseMatrix.values;
+  const causalFeaturesSnapshot = {
+    pathEfficiency24: bm.pathEfficiency24[lastFIdx] !== null ? Number(bm.pathEfficiency24[lastFIdx].toFixed(3)) : null,
+    regimeTrendScore: bm.regimeTrendScore[lastFIdx] !== null ? Number(bm.regimeTrendScore[lastFIdx].toFixed(3)) : null,
+    atrPct: bm.atrPct[lastFIdx] !== null ? Number(bm.atrPct[lastFIdx].toFixed(3)) : null,
+    volTermRatio: bm.volTermRatio[lastFIdx] !== null ? Number(bm.volTermRatio[lastFIdx].toFixed(3)) : null,
+    ewmaVolRatio: features.ewmaVolRatio[lastFIdx] !== null ? Number(features.ewmaVolRatio[lastFIdx].toFixed(3)) : null,
+    volSurpriseZ: features.volSurpriseZ[lastFIdx] !== null ? Number(features.volSurpriseZ[lastFIdx].toFixed(2)) : null,
+    volumeRatio20: bm.volumeRatio20[lastFIdx] !== null ? Number(bm.volumeRatio20[lastFIdx].toFixed(2)) : null,
+    cvdZ20: features.cvdZ20[lastFIdx] !== null ? Number(features.cvdZ20[lastFIdx].toFixed(2)) : null
+  };
+  const ew = input.run.earlyWarningSeries[idx];
+  const rd = input.run.routerSeries[idx];
+  const healthStates = input.run.strategyPool.map((m2) => input.run.healthTimeline[m2.strategyId]?.[idx]).filter((h2) => Boolean(h2));
+  const portPt = input.run.portfolioEquityCurve[idx];
+  const activePositionsCount = Object.values(rd.weights).filter((w) => w >= 0.02).length;
+  const nextClose = idx + 1 < closed.length ? closed[idx + 1].close : null;
+  const fwd5Close = idx + 5 < closed.length ? closed[idx + 5].close : null;
+  return {
+    barIndex: idx,
+    openTimeMs: c.openTime,
+    closeTimeMs: c.closeTime,
+    availableAtMs: c.closeTime,
+    candle: {
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      volume: c.volume
+    },
+    causalFeaturesSnapshot,
+    earlyWarning: ew,
+    healthStates,
+    routerDecision: rd,
+    portfolioState: {
+      equity: portPt?.equity ?? input.run.config.initialCapital,
+      drawdownPct: portPt?.drawdownPct ?? 0,
+      activePositionsCount
+    },
+    offlineFutureAuditOnly: {
+      nextBarReturnPct: nextClose !== null && c.close > 0 ? Number(((nextClose - c.close) / c.close * 100).toFixed(3)) : null,
+      forward5BarReturnPct: fwd5Close !== null && c.close > 0 ? Number(((fwd5Close - c.close) / c.close * 100).toFixed(3)) : null,
+      noteFa: "\u0645\u0631\u062C\u0639 \u067E\u0633\u200C\u0646\u06AF\u0631 \u0622\u0641\u0644\u0627\u06CC\u0646 \u0628\u0631\u0627\u06CC \u0645\u0645\u06CC\u0632\u06CC \u2014 \u0627\u06CC\u0646 \u062F\u0627\u062F\u0647 \u062F\u0631 \u0632\u0645\u0627\u0646 \u062A\u0635\u0645\u06CC\u0645\u200C\u06AF\u06CC\u0631\u06CC \u06A9\u0646\u062F\u0644 t \u0628\u0647 \u0647\u06CC\u0686 \u0648\u062C\u0647 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0645\u0648\u062A\u0648\u0631\u0647\u0627 \u0646\u0628\u0648\u062F\u0647 \u0627\u0633\u062A."
+    }
+  };
+}
+
+// server/adaptiveRoutes.ts
+function loadSeriesForDataset(datasetId, targetTf) {
+  const ds = getDataset(datasetId);
+  if (!ds) {
+    throw new Error(`\u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 ${datasetId} \u06CC\u0627\u0641\u062A \u0646\u0634\u062F.`);
+  }
+  const effectiveTf = isTimeframeCompatible(ds.baseTimeframe, targetTf) ? targetTf : ds.baseTimeframe;
+  const baseCandles = loadCandles(ds.id);
+  const candles = effectiveTf === ds.baseTimeframe ? baseCandles : aggregateCandles(baseCandles, ds.baseTimeframe, effectiveTf);
+  return { dataset: ds, timeframe: effectiveTf, candles };
+}
+function loadAuxDatasets(auxDatasetIds, primaryId, targetTf) {
+  const auxList = [];
+  for (const id of auxDatasetIds) {
+    if (!id || id === primaryId) continue;
+    const ds = getDataset(id);
+    if (!ds) continue;
+    const tf = isTimeframeCompatible(ds.baseTimeframe, targetTf) ? targetTf : ds.baseTimeframe;
+    const base = loadCandles(ds.id);
+    const candles = tf === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, tf);
+    auxList.push({ datasetId: ds.id, symbol: ds.symbol, timeframe: tf, candles });
+  }
+  return makeAuxiliaryFeaturesForPipeline(auxList);
+}
+function registerAdaptiveRoutes(app) {
+  app.get("/api/adaptive/runs", (_req, res) => {
+    try {
+      res.json({ runs: listAdaptiveRuns(40) });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u062E\u0648\u0627\u0646\u062F\u0646 \u0627\u062C\u0631\u0627\u0647\u0627\u06CC \u0633\u06CC\u0633\u062A\u0645 \u062A\u0637\u0628\u06CC\u0642\u06CC" });
+    }
+  });
+  app.get("/api/adaptive/runs/:id", (req, res) => {
+    try {
+      const run = getAdaptiveRun(req.params.id);
+      if (!run) {
+        res.status(404).json({ error: "\u0627\u062C\u0631\u0627\u06CC \u062A\u0637\u0628\u06CC\u0642\u06CC \u06CC\u0627\u0641\u062A \u0646\u0634\u062F." });
+        return;
+      }
+      res.json({ run, chartOverlay: buildAdaptiveChartOverlayData(run) });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u062E\u0648\u0627\u0646\u062F\u0646 \u062C\u0632\u0626\u06CC\u0627\u062A \u0627\u062C\u0631\u0627" });
+    }
+  });
+  app.delete("/api/adaptive/runs/:id", (req, res) => {
+    try {
+      deleteAdaptiveRun(req.params.id);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u062D\u0630\u0641 \u0627\u062C\u0631\u0627" });
+    }
+  });
+  app.post("/api/adaptive/runs/execute", (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const datasetId = String(body.config?.datasetId ?? "").trim();
+      if (!datasetId) {
+        res.status(400).json({ error: "\u0627\u0646\u062A\u062E\u0627\u0628 \u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
+        return;
+      }
+      const defaults = createDefaultAdaptiveConfig(datasetId);
+      const mergedConfig = {
+        ...defaults,
+        ...body.config ?? {},
+        datasetId,
+        earlyWarning: {
+          ...defaults.earlyWarning,
+          ...body.config?.earlyWarning ?? {},
+          featureWeights: {
+            ...defaults.earlyWarning.featureWeights,
+            ...body.config?.earlyWarning?.featureWeights ?? {}
+          }
+        },
+        router: {
+          ...defaults.router,
+          ...body.config?.router ?? {}
+        },
+        healthMonitor: {
+          ...defaults.healthMonitor,
+          ...body.config?.healthMonitor ?? {}
+        },
+        riskGovernor: {
+          ...defaults.riskGovernor,
+          ...body.config?.riskGovernor ?? {}
+        }
+      };
+      if (mergedConfig.splitSegment === "holdout" && !body.confirmHoldoutEvaluation) {
+        res.status(400).json({
+          error: "\u0627\u0631\u0632\u06CC\u0627\u0628\u06CC \u0628\u062E\u0634 Frozen Holdout \u062A\u0646\u0647\u0627 \u0628\u0627 \u062A\u0623\u06CC\u06CC\u062F \u0635\u0631\u06CC\u062D \u06A9\u0627\u0631\u0628\u0631 \u067E\u0633 \u0627\u0632 \u0627\u062A\u0645\u0627\u0645 \u0637\u0631\u0627\u062D\u06CC \u0645\u062C\u0627\u0632 \u0627\u0633\u062A."
+        });
+        return;
+      }
+      const loaded = loadSeriesForDataset(datasetId, mergedConfig.timeframe);
+      mergedConfig.timeframe = loaded.timeframe;
+      const promoted = listPromotedStrategies();
+      syncPromotedStrategies(promoted);
+      const auxAssets = loadAuxDatasets(mergedConfig.auxDatasetIds, datasetId, loaded.timeframe);
+      const run = executeAdaptivePipeline({
+        datasetId: loaded.dataset.id,
+        symbol: loaded.dataset.symbol,
+        exchange: loaded.dataset.exchange,
+        marketType: loaded.dataset.marketType ?? "spot",
+        timeframe: loaded.timeframe,
+        rawCandles: loaded.candles,
+        auxAssets,
+        promotedStrategies: promoted,
+        config: mergedConfig,
+        runName: body.runName
+      });
+      saveAdaptiveRun(run);
+      res.status(201).json({
+        run,
+        chartOverlay: buildAdaptiveChartOverlayData(run)
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0627\u062C\u0631\u0627\u06CC \u0633\u06CC\u0633\u062A\u0645 \u062A\u0637\u0628\u06CC\u0642\u06CC" });
+    }
+  });
+  app.post("/api/adaptive/runs/:id/replay", (req, res) => {
+    try {
+      const run = getAdaptiveRun(req.params.id);
+      if (!run) {
+        res.status(404).json({ error: "\u0627\u062C\u0631\u0627\u06CC \u062A\u0637\u0628\u06CC\u0642\u06CC \u06CC\u0627\u0641\u062A \u0646\u0634\u062F." });
+        return;
+      }
+      const barIndex = Number(req.body?.barIndex ?? 0);
+      const loaded = loadSeriesForDataset(run.config.datasetId, run.config.timeframe);
+      const slice = sliceCandlesForAdaptiveSplit(
+        loaded.candles,
+        run.config.splitSegment,
+        run.config.purgeBars
+      );
+      const snapshot = buildDecisionReplaySnapshot({
+        run,
+        candles: slice.candles,
+        barIndex
+      });
+      res.json({ snapshot });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0628\u0627\u0632\u0633\u0627\u0632\u06CC Decision Replay" });
+    }
+  });
+  app.post("/api/adaptive/optimize", (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const datasetId = String(body.config?.datasetId ?? "").trim();
+      if (!datasetId) {
+        res.status(400).json({ error: "\u0627\u0646\u062A\u062E\u0627\u0628 \u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u0628\u0631\u0627\u06CC \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632 \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
+        return;
+      }
+      const scope = body.scope === "early_warning" || body.scope === "router" || body.scope === "health_monitor" || body.scope === "joint" ? body.scope : "joint";
+      const defaults = createDefaultAdaptiveConfig(datasetId);
+      const baseConfig = {
+        ...defaults,
+        ...body.config ?? {},
+        datasetId,
+        earlyWarning: {
+          ...defaults.earlyWarning,
+          ...body.config?.earlyWarning ?? {},
+          featureWeights: {
+            ...defaults.earlyWarning.featureWeights,
+            ...body.config?.earlyWarning?.featureWeights ?? {}
+          }
+        },
+        router: {
+          ...defaults.router,
+          ...body.config?.router ?? {}
+        },
+        healthMonitor: {
+          ...defaults.healthMonitor,
+          ...body.config?.healthMonitor ?? {}
+        },
+        riskGovernor: {
+          ...defaults.riskGovernor,
+          ...body.config?.riskGovernor ?? {}
+        }
+      };
+      const loaded = loadSeriesForDataset(datasetId, baseConfig.timeframe);
+      baseConfig.timeframe = loaded.timeframe;
+      const promoted = listPromotedStrategies();
+      syncPromotedStrategies(promoted);
+      const auxAssets = loadAuxDatasets(baseConfig.auxDatasetIds, datasetId, loaded.timeframe);
+      const optimization = runAdaptiveSystemOptimizer({
+        datasetId: loaded.dataset.id,
+        symbol: loaded.dataset.symbol,
+        exchange: loaded.dataset.exchange,
+        marketType: loaded.dataset.marketType ?? "spot",
+        timeframe: loaded.timeframe,
+        rawCandles: loaded.candles,
+        auxAssets,
+        promotedStrategies: promoted,
+        baseConfig,
+        scope,
+        trialsCount: body.trialsCount ?? 16,
+        seed: body.seed ?? baseConfig.randomSeed
+      });
+      saveAdaptiveOptimization(optimization);
+      res.status(201).json({ optimization });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0627\u062C\u0631\u0627\u06CC \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632 \u062A\u0637\u0628\u06CC\u0642\u06CC" });
+    }
+  });
+  app.get("/api/adaptive/optimizations", (_req, res) => {
+    try {
+      res.json({ optimizations: listAdaptiveOptimizations(30) });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u062E\u0648\u0627\u0646\u062F\u0646 \u062A\u0627\u0631\u06CC\u062E\u0686\u0647 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632" });
+    }
+  });
+  app.delete("/api/adaptive/optimizations/:id", (req, res) => {
+    try {
+      deleteAdaptiveOptimization(req.params.id);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u062D\u0630\u0641 \u0646\u062A\u06CC\u062C\u0647 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC" });
+    }
+  });
+  app.post("/api/adaptive/multi-symbol", (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const ids = Array.isArray(body.datasetIds) ? body.datasetIds.filter((s2) => typeof s2 === "string" && s2.trim()) : [];
+      if (ids.length === 0) {
+        res.status(400).json({ error: "\u062D\u062F\u0627\u0642\u0644 \u06CC\u06A9 \u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u0628\u0627\u06CC\u062F \u0628\u0631\u0627\u06CC \u0627\u0631\u0632\u06CC\u0627\u0628\u06CC \u0686\u0646\u062F\u0646\u0645\u0627\u062F\u06CC \u0627\u0646\u062A\u062E\u0627\u0628 \u0634\u0648\u062F." });
+        return;
+      }
+      const promoted = listPromotedStrategies();
+      syncPromotedStrategies(promoted);
+      const entries = [];
+      for (const id of ids.slice(0, 6)) {
+        const defaults = createDefaultAdaptiveConfig(id);
+        const cfg = {
+          ...defaults,
+          ...body.config ?? {},
+          datasetId: id,
+          // Multi-symbol sweep strictly blocks Frozen Holdout consumption!
+          splitSegment: body.config?.splitSegment === "discovery" || body.config?.splitSegment === "validation" ? body.config.splitSegment : "discovery_plus_validation",
+          earlyWarning: {
+            ...defaults.earlyWarning,
+            ...body.config?.earlyWarning ?? {},
+            featureWeights: {
+              ...defaults.earlyWarning.featureWeights,
+              ...body.config?.earlyWarning?.featureWeights ?? {}
+            }
+          },
+          router: { ...defaults.router, ...body.config?.router ?? {} },
+          healthMonitor: { ...defaults.healthMonitor, ...body.config?.healthMonitor ?? {} },
+          riskGovernor: { ...defaults.riskGovernor, ...body.config?.riskGovernor ?? {} }
+        };
+        const loaded = loadSeriesForDataset(id, cfg.timeframe);
+        cfg.timeframe = loaded.timeframe;
+        const run = executeAdaptivePipeline({
+          datasetId: loaded.dataset.id,
+          symbol: loaded.dataset.symbol,
+          exchange: loaded.dataset.exchange,
+          marketType: loaded.dataset.marketType ?? "spot",
+          timeframe: loaded.timeframe,
+          rawCandles: loaded.candles,
+          promotedStrategies: promoted,
+          config: cfg
+        });
+        entries.push(summarizeRunForMultiSymbol(run));
+      }
+      res.json({ entries });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0627\u0639\u062A\u0628\u0627\u0631\u0633\u0646\u062C\u06CC \u0686\u0646\u062F\u0646\u0645\u0627\u062F\u06CC" });
+    }
+  });
+  app.post("/api/adaptive/synthetic-health-test", (req, res) => {
+    try {
+      const defaults = createDefaultAdaptiveConfig("synthetic");
+      const healthConfig = {
+        ...defaults.healthMonitor,
+        ...req.body?.healthMonitor ?? {}
+      };
+      const report = runSyntheticControlledHealthTest(healthConfig);
+      res.json({ report });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0622\u0632\u0645\u0627\u06CC\u0634 \u06A9\u0646\u062A\u0631\u0644\u200C\u0634\u062F\u0647 \u0633\u0644\u0627\u0645\u062A" });
+    }
+  });
+}
+
 // server/ingestion.ts
 var activeRunners = /* @__PURE__ */ new Map();
 var activeDatasetJobs = /* @__PURE__ */ new Map();
@@ -89977,6 +93863,8 @@ async function startServer() {
         presets: listStrategyPresets(),
         pinnedRuns: listPinnedStrategyRuns(),
         optimizationRuns: listOptimizationRuns(void 0, 30),
+        adaptiveRuns: listAdaptiveRuns(30),
+        adaptiveOptimizations: listAdaptiveOptimizations(20),
         drawingsByDataset: listAllDrawingsByDataset(),
         warnings: getMigrationWarnings()
       });
@@ -90251,6 +94139,7 @@ async function startServer() {
   });
   registerResearchRoutes(app);
   registerDiscoveryRoutes(app);
+  registerAdaptiveRoutes(app);
   app.use("/api", (err, _req, res, _next) => {
     handleRouteError(res, err, "\u062E\u0637\u0627\u06CC \u062F\u0627\u062E\u0644\u06CC \u0633\u0631\u0648\u0631", 500);
   });
