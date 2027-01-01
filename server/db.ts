@@ -27,7 +27,7 @@ export class StorageError extends Error {
   }
 }
 
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 7;
 
 let overrideDataDir: string | null = null;
 let overrideBackupsDir: string | null = null;
@@ -778,6 +778,78 @@ function applySchemaMigrations(db: DatabaseSync): void {
           evaluated_at INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_tf_metrics_model ON trend_model_metrics(model_id, model_version, evaluated_at DESC);
+      `);
+
+      setMetaRaw(db, 'schema_version', '6');
+      db.exec('PRAGMA user_version = 6');
+    }
+
+    if (currentVersion < 7) {
+      const safeAddColumn = (table: string, colDef: string) => {
+        const colName = colDef.trim().split(/\s+/)[0];
+        const info = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+        if (!info.some((c) => c.name === colName)) {
+          db.exec(`ALTER TABLE ${table} ADD COLUMN ${colDef}`);
+        }
+      };
+
+      // Extend holdout_access_logs with rich audit metadata (preserving all existing rows)
+      safeAddColumn('holdout_access_logs', 'scope TEXT');
+      safeAddColumn('holdout_access_logs', 'action TEXT');
+      safeAddColumn('holdout_access_logs', 'allowed INTEGER NOT NULL DEFAULT 1');
+      safeAddColumn('holdout_access_logs', 'reason_fa TEXT');
+      safeAddColumn('holdout_access_logs', 'model_id TEXT');
+      safeAddColumn('holdout_access_logs', 'model_version INTEGER');
+      safeAddColumn('holdout_access_logs', 'model_fingerprint TEXT');
+
+      // Extend trend_predictions for fast server-side scope filtering
+      safeAddColumn('trend_predictions', 'evaluation_scope TEXT');
+      safeAddColumn('trend_predictions', 'is_same_symbol INTEGER NOT NULL DEFAULT 0');
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_tf_predictions_scope ON trend_predictions(evaluation_scope, dataset_id, trigger_time_ms DESC);
+      `);
+
+      // Immutable single final Holdout evaluations per frozen model version & split
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS trend_final_holdout_evaluations (
+          id TEXT PRIMARY KEY,
+          split_id TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          model_id TEXT NOT NULL,
+          model_version INTEGER NOT NULL,
+          model_fingerprint TEXT NOT NULL,
+          config_hash TEXT NOT NULL,
+          threshold REAL NOT NULL,
+          calibration_method TEXT NOT NULL,
+          predictions_count INTEGER NOT NULL DEFAULT 0,
+          resolved_count INTEGER NOT NULL DEFAULT 0,
+          audit_log_id TEXT NOT NULL,
+          is_immutable INTEGER NOT NULL DEFAULT 1,
+          payload_json TEXT NOT NULL,
+          evaluated_at INTEGER NOT NULL,
+          UNIQUE(split_id, model_id, model_version)
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_final_holdout_dataset ON trend_final_holdout_evaluations(dataset_id, timeframe, evaluated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_tf_final_holdout_model ON trend_final_holdout_evaluations(model_id, model_version);
+
+        CREATE TABLE IF NOT EXISTS trend_job_checkpoints (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          stage_name TEXT NOT NULL,
+          stage_index INTEGER NOT NULL,
+          total_stages INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          fingerprint TEXT NOT NULL,
+          payload_json TEXT,
+          started_at INTEGER NOT NULL,
+          completed_at INTEGER,
+          error_message TEXT,
+          UNIQUE(run_id, stage_name),
+          FOREIGN KEY (run_id) REFERENCES trend_forensics_runs(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_checkpoints_run ON trend_job_checkpoints(run_id, stage_index ASC);
       `);
 
       setMetaRaw(db, 'schema_version', String(CURRENT_SCHEMA_VERSION));

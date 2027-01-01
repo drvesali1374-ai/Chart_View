@@ -1,6 +1,7 @@
 import type { Candle, ExchangeId, MarketType, TimeframeId } from '../../types/market';
 import type {
   DataTier,
+  NullMarketStatus,
   TrendEvent,
   TrendFeatureSnapshot,
   TrendFeatureStat,
@@ -11,7 +12,6 @@ import type {
   TrendForensicsSummary,
   TrendGenome,
   TrendHypothesis,
-  TrendMotifOrDiscord,
   TrendNullMarketReport,
   TrendPatternRecord,
   TrendPrediction,
@@ -20,17 +20,18 @@ import type {
   TrendShapelet,
 } from '../../types/trendForensics';
 import { generateNullMarketCandles } from '../research/nullMarket';
-import { normalizeConfig, stableFingerprint } from './defaults';
+import { finiteMean, finiteStd, normalizeConfig, stableFingerprint } from './defaults';
 import { buildForensicsFeatureMatrix, type ForensicsAuxSeries } from './features/forensicsFeatures';
 import { runTrendSegmentation } from './segmentation/trendSegmentation';
 import { buildTrendStageSnapshots } from './snapshots/anatomy';
 import { buildMatchedControls } from './controls/matchedControls';
 import { computeTrendFeatureStatistics } from './statistics/discoveryStats';
 import {
-  computeMatrixProfileMotifs,
+  computeMatrixProfileMotifsWithCoverage,
   discoverTrendGenomes,
   extractDiscriminativeShapelets,
 } from './clustering/genomeEngine';
+import type { SplitTimeline } from './timeline/splitTimeline';
 
 export interface ForensicsPipelineOutput {
   run: TrendForensicsRun;
@@ -48,90 +49,144 @@ export interface ForensicsProgressCallback {
   (progressPct: number, stepFa: string): void;
 }
 
-/** Deterministic Null-Market sanity check reusing `generateNullMarketCandles`. */
+/**
+ * Deterministic multi-seed Null-Market sanity check with honest 3-state verdict:
+ * - `PASS`: realFdrSurvivors > 0 AND real beats upper bound of null false discoveries meaningfully
+ * - `FAIL`: null false discoveries rival or exceed real discoveries
+ * - `INCONCLUSIVE`: real == 0 AND null == 0 (or too few succeeded seeds / insufficient signal!) — NEVER faked as PASS!
+ */
 export function runTrendNullMarketSanityCheck(params: {
   timeframe: TimeframeId;
   bars: number;
   config: TrendForensicsConfig;
   realFdrSurvivorsCount: number;
+  seedsPerMode?: number;
 }): TrendNullMarketReport {
   const { timeframe, config, realFdrSurvivorsCount } = params;
   const bars = Math.max(220, Math.min(700, params.bars));
   const modes: Array<'random_walk' | 'volatility_clustered_rw'> = ['random_walk', 'volatility_clustered_rw'];
+  const seedsPerMode = Math.max(1, Math.min(5, params.seedsPerMode ?? 3));
   const nullCounts: number[] = [];
+  let succeededSeeds = 0;
+  let failedSeeds = 0;
 
-  for (let i = 0; i < modes.length; i++) {
-    const nullCandles = generateNullMarketCandles({
-      seed: config.seed + 5000 + i * 97,
-      mode: modes[i],
-      bars,
-      timeframe,
-    });
-    const dEnd = Math.floor(nullCandles.length * 0.72);
-    const seg = runTrendSegmentation({
-      runId: `null_${i}`,
-      datasetId: `null_${modes[i]}`,
-      symbol: `NULL_${modes[i].toUpperCase()}`,
-      timeframe,
-      candles: nullCandles,
-      config: { ...config.segmentation, consensusMinAgreement: Math.min(2, config.segmentation.enabledMethods.length) },
-      dataTier: 'ohlcv_only',
-      isSyntheticData: true,
-      discoveryEndIdx: dEnd,
-      validationEndIdx: nullCandles.length - 1,
-    });
-    if (seg.events.length < 4) {
-      nullCounts.push(0);
-      continue;
+  for (let mIdx = 0; mIdx < modes.length; mIdx++) {
+    for (let sIdx = 0; sIdx < seedsPerMode; sIdx++) {
+      try {
+        const seed = config.seed + 5000 + mIdx * 97 + sIdx * 313;
+        const nullCandles = generateNullMarketCandles({
+          seed,
+          mode: modes[mIdx],
+          bars,
+          timeframe,
+        });
+        const dEnd = Math.floor(nullCandles.length * 0.72);
+        const seg = runTrendSegmentation({
+          runId: `null_${mIdx}_${sIdx}`,
+          datasetId: `null_${modes[mIdx]}`,
+          symbol: `NULL_${modes[mIdx].toUpperCase()}`,
+          timeframe,
+          candles: nullCandles,
+          config: { ...config.segmentation, consensusMinAgreement: Math.min(2, config.segmentation.enabledMethods.length) },
+          dataTier: 'ohlcv_only',
+          isSyntheticData: true,
+          discoveryEndIdx: dEnd,
+          validationEndIdx: nullCandles.length - 1,
+        });
+        if (seg.events.length < 4) {
+          nullCounts.push(0);
+          succeededSeeds++;
+          continue;
+        }
+        const fm = buildForensicsFeatureMatrix({
+          candles: nullCandles,
+          timeframe,
+          dataTier: 'ohlcv_only',
+        });
+        const snaps = buildTrendStageSnapshots({
+          runId: `null_${mIdx}_${sIdx}`,
+          events: seg.events,
+          candles: nullCandles,
+          featureRows: fm.rows,
+          preTrendOffsets: [-1],
+        });
+        const { controlSnapshots } = buildMatchedControls({
+          runId: `null_${mIdx}_${sIdx}`,
+          events: seg.events,
+          candles: nullCandles,
+          featureRows: fm.rows,
+          atrSeries: seg.atrSeries,
+          discoveryEndIdx: dEnd,
+          validationEndIdx: nullCandles.length - 1,
+        });
+        const st = computeTrendFeatureStatistics({
+          catalog: fm.catalog,
+          trendSnapshots: snaps,
+          controlSnapshots,
+          preTrendOffsets: [-1],
+          fdrAlpha: config.fdrAlpha,
+          bootstrapResamples: 60,
+          seed: seed + 700,
+        });
+        nullCounts.push(st.fdrSurvivorsCount);
+        succeededSeeds++;
+      } catch {
+        failedSeeds++;
+      }
     }
-    const fm = buildForensicsFeatureMatrix({
-      candles: nullCandles,
-      timeframe,
-      dataTier: 'ohlcv_only',
-    });
-    const snaps = buildTrendStageSnapshots({
-      runId: `null_${i}`,
-      events: seg.events,
-      candles: nullCandles,
-      featureRows: fm.rows,
-      preTrendOffsets: [-1],
-    });
-    const { controlSnapshots } = buildMatchedControls({
-      runId: `null_${i}`,
-      events: seg.events,
-      candles: nullCandles,
-      featureRows: fm.rows,
-      atrSeries: seg.atrSeries,
-      discoveryEndIdx: dEnd,
-      validationEndIdx: nullCandles.length - 1,
-    });
-    const st = computeTrendFeatureStatistics({
-      catalog: fm.catalog,
-      trendSnapshots: snaps,
-      controlSnapshots,
-      preTrendOffsets: [-1],
-      fdrAlpha: config.fdrAlpha,
-      bootstrapResamples: 40,
-      seed: config.seed + 700 + i,
-    });
-    nullCounts.push(st.fdrSurvivorsCount);
   }
 
-  const avgNull = nullCounts.length > 0 ? nullCounts.reduce((a, b) => a + b, 0) / nullCounts.length : 0;
+  const totalSeeds = modes.length * seedsPerMode;
+  const avgNull = finiteMean(nullCounts) ?? 0;
+  const stdNull = finiteStd(nullCounts, avgNull);
+  const se = stdNull !== null && succeededSeeds > 1 ? stdNull / Math.sqrt(succeededSeeds) : 0;
+  const ciLow = Number(Math.max(0, avgNull - 1.96 * se).toFixed(2));
+  const ciHigh = Number((avgNull + 1.96 * se).toFixed(2));
   const fdrPct =
     realFdrSurvivorsCount > 0 ? Number(((avgNull / Math.max(1, realFdrSurvivorsCount + avgNull)) * 100).toFixed(1)) : 0;
-  const passed = avgNull <= Math.max(3, realFdrSurvivorsCount * 0.65);
+
+  let status: NullMarketStatus;
+  let reasonFa: string;
+  if (succeededSeeds < 2) {
+    status = 'INCONCLUSIVE';
+    reasonFa = `تعداد اجراهای موفق Null-Market (${succeededSeeds}/${totalSeeds}) برای تصمیم‌گیری کافی نیست.`;
+  } else if (realFdrSurvivorsCount === 0 && avgNull === 0) {
+    status = 'INCONCLUSIVE';
+    reasonFa = 'هم داده واقعی و هم بازار تصادفی هر دو ۰ یافته FDR داشتند؛ آزمون قدرت تفکیک ندارد و نامشخص (INCONCLUSIVE) گزارش می‌شود.';
+  } else if (realFdrSurvivorsCount === 0 && avgNull > 0) {
+    status = 'FAIL';
+    reasonFa = `داده واقعی ۰ یافته FDR داشت ولی بازار تصادفی به‌طور میانگین ${avgNull.toFixed(1)} یافته تولید کرد.`;
+  } else if (realFdrSurvivorsCount > 0 && realFdrSurvivorsCount > Math.max(ciHigh, avgNull * 1.5)) {
+    status = 'PASS';
+    reasonFa = `تعداد یافته‌های واقعی (${realFdrSurvivorsCount}) به‌طور معناداری بیشتر از کران بالای کشف کاذب تصادفی (CI بالا=${ciHigh}) است.`;
+  } else {
+    status = 'FAIL';
+    reasonFa = `تعداد یافته‌های تصادفی (میانگین ${avgNull.toFixed(1)}، CI بالا=${ciHigh}) نزدیک یا بیشتر از یافته‌های واقعی (${realFdrSurvivorsCount}) است.`;
+  }
 
   return {
-    runsCount: modes.length,
+    status,
+    runsCount: totalSeeds,
+    seedsCount: totalSeeds,
+    succeededSeeds,
+    failedSeeds,
     models: modes,
+    nullCountsPerSeed: nullCounts,
     realFdrSurvivorsCount,
-    nullAvgFdrSurvivorsCount: Number(avgNull.toFixed(1)),
+    nullAvgFdrSurvivorsCount: Number(avgNull.toFixed(2)),
+    nullStdDev: stdNull !== null ? Number(stdNull.toFixed(2)) : null,
+    nullCiLow: ciLow,
+    nullCiHigh: ciHigh,
     nullFalseDiscoveryRatePct: fdrPct,
-    passedSanityCheck: passed,
-    summaryFa: passed
-      ? `آزمون بازار تصادفی (Null-Market) موفق بود: میانگین یافته‌های کاذب ${avgNull.toFixed(1)} در برابر ${realFdrSurvivorsCount} یافته واقعی.`
-      : `هشدار Null-Market: تعداد یافته‌های تصادفی (${avgNull.toFixed(1)}) نزدیک یا بیشتر از داده واقعی (${realFdrSurvivorsCount}) است؛ یافته‌ها باید با احتیاط زیاد بررسی شوند.`,
+    passedSanityCheck: status === 'PASS',
+    comparisonMethodFa: 'مقایسه تعداد بازماندگان BH-FDR واقعی با میانگین و بازه اطمینان ۹۵٪ شبیه‌سازی چندبذر (RW + Volatility-Clustered RW)',
+    reasonFa,
+    summaryFa:
+      status === 'PASS'
+        ? `آزمون Null-Market موفق (PASS): ${reasonFa}`
+        : status === 'INCONCLUSIVE'
+          ? `آزمون Null-Market نامشخص (INCONCLUSIVE): ${reasonFa}`
+          : `آزمون Null-Market ناموفق (FAIL): ${reasonFa}`,
   };
 }
 
@@ -168,7 +223,7 @@ export function generateOfflineHypotheses(params: {
         suggestedConditions: cond,
         rationaleFa: `Cohen's d = ${fs.cohensD} | Cliff's Δ = ${fs.cliffsDelta} | q-value (BH-FDR) = ${fs.fdrQValue ?? '—'} | پایداری بلوک‌های زمانی = ${fs.blockStabilityPct}%`,
         expectedMechanismFa: 'همبستگی مشاهده‌شده پیش از شروع روند (Association) — نیازمند اعتبارسنجی برون‌نمونه و بدون ادعای علیّت قطعی.',
-        status: fs.fdrSignificant && fs.blockStabilityPct >= 60 ? 'tested_supported' : 'inconclusive',
+        status: fs.fdrSignificant && fs.blockStabilityPct >= 60 ? 'supported' : 'inconclusive',
         testResultSummary: {
           rawN: fs.rawN,
           effectiveN: fs.effectiveN,
@@ -197,7 +252,7 @@ export function generateOfflineHypotheses(params: {
       suggestedConditions: [],
       rationaleFa: `میانگین حرکت ${g.discoveryStats.avgMovePct}% (${g.discoveryStats.avgMoveAtr} ATR) در Discovery.`,
       expectedMechanismFa: 'تست‌پذیر به‌صورت Zero-Shot روی سایر نمادها یا ذخیره به‌عنوان مدل الگو.',
-      status: g.validityStatus === 'validated' ? 'tested_supported' : 'proposed',
+      status: g.validityStatus === 'validated' ? 'supported' : 'not_tested',
       testResultSummary: null,
       createdAt: now,
     });
@@ -208,8 +263,7 @@ export function generateOfflineHypotheses(params: {
 
 /**
  * Full deterministic Trend Forensics & Discovery pipeline.
- * Strictly respects closed candles, separates retrospectiveStartTime vs firstKnownAt,
- * locks Holdout out of discovery/clustering/optimization, and preserves exact missing rates.
+ * Consumes SplitTimeline (NO hidden 72/28 split or concatenation across Purge Gap!).
  */
 export function executeTrendForensicsPipeline(params: {
   runId?: string;
@@ -221,8 +275,8 @@ export function executeTrendForensicsPipeline(params: {
   timeframe: TimeframeId;
   dataTier: DataTier;
   isSyntheticData: boolean;
-  /** Candles already sliced cleanly to respect split lock (NO Holdout when splitSegment != 'full'). */
   candles: Candle[];
+  timeline?: SplitTimeline;
   holdoutLockedBars?: number;
   auxSeries?: ForensicsAuxSeries[];
   rawConfig?: Partial<TrendForensicsConfig>;
@@ -234,21 +288,26 @@ export function executeTrendForensicsPipeline(params: {
   const runId = params.runId ?? `tfr_${Date.now()}_${stableFingerprint(params.datasetId + startedAt).slice(0, 6)}`;
   const report = (pct: number, step: string) => params.onProgress?.(pct, step);
 
-  report(8, 'پالایش کندل‌های بسته‌شده و آماده‌سازی سری زمانی...');
-  const closedCandles = params.candles
-    .filter((c) => c.status !== 'forming' && Number.isFinite(c.close) && c.close > 0)
-    .sort((a, b) => a.openTime - b.openTime);
+  report(8, 'پالایش کندل‌های بسته‌شده و آماده‌سازی SplitTimeline...');
+  const closedCandles = params.timeline
+    ? params.timeline.bars.map((b) => b.candle)
+    : params.candles
+        .filter((c) => c.status !== 'forming' && Number.isFinite(c.close) && c.close > 0)
+        .sort((a, b) => a.openTime - b.openTime);
   const formingExcluded = Math.max(0, params.candles.length - closedCandles.length);
 
   if (closedCandles.length < 40) {
     throw new Error('حداقل ۴۰ کندل بسته‌شده برای تحلیل روند لازم است.');
   }
 
-  // Chronological Discovery / Validation split (Holdout already locked by caller)
-  const discoveryEndIdx = Math.floor(closedCandles.length * 0.72);
-  const validationEndIdx = closedCandles.length - 1;
+  const discoveryEndIdx = params.timeline
+    ? params.timeline.meta.discoveryRange[1]
+    : Math.floor(closedCandles.length * 0.72);
+  const validationEndIdx = params.timeline
+    ? params.timeline.meta.validationRange[1]
+    : closedCandles.length - 1;
 
-  report(20, 'تشخیص چندروشی روندها (Trend Scanning, DC, Change Point, Triple Barrier)...');
+  report(20, 'تشخیص چندروشی روندها (تفکیک روش علّی DC از روش‌های Label-Only)...');
   const seg = runTrendSegmentation({
     runId,
     datasetId: params.datasetId,
@@ -260,6 +319,7 @@ export function executeTrendForensicsPipeline(params: {
     isSyntheticData: params.isSyntheticData,
     discoveryEndIdx,
     validationEndIdx,
+    timeline: params.timeline,
   });
 
   report(36, 'ساخت ماتریس جامع ویژگی‌های علّی (بدون نگاه به آینده)...');
@@ -274,7 +334,7 @@ export function executeTrendForensicsPipeline(params: {
     auxSeries: params.auxSeries,
   });
 
-  report(50, 'استخراج تصاویر ۶ مرحله‌ای روندها و ساخت نمونه‌های کنترل هم‌تراز...');
+  report(50, 'استخراج تصاویر ۶ مرحله‌ای و کنترل‌های هم‌تراز غیرهم‌پوشان...');
   const trendSnapshots = buildTrendStageSnapshots({
     runId,
     events: seg.events,
@@ -282,7 +342,7 @@ export function executeTrendForensicsPipeline(params: {
     featureRows: featMatrix.rows,
     preTrendOffsets: config.preTrendOffsets,
   });
-  const { controls, controlSnapshots } = buildMatchedControls({
+  const { controls, controlSnapshots, quality: controlsQuality } = buildMatchedControls({
     runId,
     events: seg.events,
     candles: closedCandles,
@@ -290,10 +350,12 @@ export function executeTrendForensicsPipeline(params: {
     atrSeries: seg.atrSeries,
     discoveryEndIdx,
     validationEndIdx,
+    timeline: params.timeline,
+    labelHorizonBars: Math.max(...config.segmentation.trendScanningHorizons),
     cooldownBars: Math.max(5, config.cooldownBars),
   });
 
-  report(64, 'تحلیل آماری، Cohen’s d، Cliff’s Delta و اصلاح چندآزمونی BH-FDR...');
+  report(64, 'تحلیل آماری، Welch Student-t با N_eff، Block Bootstrap و BH-FDR...');
   const stats = computeTrendFeatureStatistics({
     catalog: featMatrix.catalog,
     trendSnapshots,
@@ -304,7 +366,7 @@ export function executeTrendForensicsPipeline(params: {
     seed: config.seed,
   });
 
-  report(76, 'کشف ژنوم‌های روند، موتیف‌ها، دیسکوردها و شپلت‌ها...');
+  report(76, 'کشف ژنوم‌های روند و اسکن کامل تاریخچه Matrix Profile...');
   const genomeRes = discoverTrendGenomes({
     runId,
     candles: closedCandles,
@@ -317,15 +379,15 @@ export function executeTrendForensicsPipeline(params: {
     seed: config.seed,
   });
 
-  // Annotate events with assigned genomeId
   for (const ev of seg.events) {
     ev.genomeId = genomeRes.assignedGenomeByEventId[ev.id] ?? null;
   }
 
-  const motifsAndDiscords: TrendMotifOrDiscord[] = computeMatrixProfileMotifs({
+  const mpRes = computeMatrixProfileMotifsWithCoverage({
     candles: closedCandles,
     motifLengths: config.motifLengths,
-    maxBars: 360,
+    chunkSize: 320,
+    maxChunks: 24,
   });
   const shapelets: TrendShapelet[] = extractDiscriminativeShapelets({
     candles: closedCandles,
@@ -336,12 +398,13 @@ export function executeTrendForensicsPipeline(params: {
 
   let nullMarketReport: TrendNullMarketReport | null = null;
   if (config.runNullMarketCheck) {
-    report(88, 'اجرای آزمون کنترلی بازار تصادفی (Null-Market)...');
+    report(88, 'اجرای آزمون چندبذر بازار تصادفی (Null-Market)...');
     nullMarketReport = runTrendNullMarketSanityCheck({
       timeframe: params.timeframe,
       bars: Math.min(480, closedCandles.length),
       config,
       realFdrSurvivorsCount: stats.fdrSurvivorsCount,
+      seedsPerMode: 3,
     });
   }
 
@@ -380,7 +443,7 @@ export function executeTrendForensicsPipeline(params: {
     seg.events.length > 0
       ? Number((seg.events.reduce((a, e) => a + e.agreementCount, 0) / seg.events.length).toFixed(2))
       : 0;
-  const totalTrialsLogged = (params.priorTrialsCount ?? 0) + stats.featureStats.filter((f) => f.pValue !== null).length;
+  const totalTrialsLogged = (params.priorTrialsCount ?? 0) + stats.hypothesesTestedInFamily;
 
   const warningsFa: string[] = [];
   if (params.isSyntheticData) {
@@ -396,10 +459,13 @@ export function executeTrendForensicsPipeline(params: {
   if (seg.events.length < 10) {
     warningsFa.push('تعداد روندهای اجماعی کم است؛ برای اعتبار آماری بالاتر بازه تاریخی طولانی‌تر دریافت کنید.');
   }
+  if (controlsQuality.droppedCount > 0 && controlsQuality.reasonDroppedFa) {
+    warningsFa.push(controlsQuality.reasonDroppedFa);
+  }
   if (totalTrialsLogged > 120) {
     warningsFa.push('هشدار آزمون‌های متعدد (Multiple Testing): تعداد کل آزمون‌ها بالا است؛ تنها یافته‌های تاییدشده در FDR و Validation قابل تکیه‌اند.');
   }
-  if (nullMarketReport && !nullMarketReport.passedSanityCheck) {
+  if (nullMarketReport && nullMarketReport.status !== 'PASS') {
     warningsFa.push(nullMarketReport.summaryFa);
   }
 
@@ -416,19 +482,30 @@ export function executeTrendForensicsPipeline(params: {
     bullishEventsCount: bullCount,
     bearishEventsCount: bearCount,
     totalConsensusEvents: seg.events.length,
+    censoredEventsCount: seg.events.filter((e) => e.censored).length,
+    causalEventsCount: seg.events.filter((e) => e.hasCausalDetection).length,
     avgAgreementCount: avgAgree,
     discoveryEventsCount: seg.events.filter((e) => e.splitSegment === 'discovery').length,
     validationEventsCount: seg.events.filter((e) => e.splitSegment === 'validation').length,
     holdoutLockedBars: params.holdoutLockedBars ?? 0,
+    purgedBarsCount: params.timeline?.purgedIndices.length ?? 0,
+    embargoBarsCount: params.timeline?.embargoIndices.length ?? 0,
+    splitTimeline: params.timeline?.meta,
+    matchedControlsQuality: controlsQuality,
     featuresEvaluatedCount: featMatrix.catalog.length,
+    fdrFamily: stats.fdrFamily,
+    hypothesesTestedInFamily: stats.hypothesesTestedInFamily,
+    preFdrSignificantCount: stats.preFdrSignificantCount,
     fdrSurvivorsCount: stats.fdrSurvivorsCount,
     totalTrialsLogged,
     multipleTestingWarning: totalTrialsLogged > 120,
     genomesCount: genomeRes.genomes.length,
-    motifsCount: motifsAndDiscords.filter((m) => m.kind === 'motif').length,
-    discordsCount: motifsAndDiscords.filter((m) => m.kind === 'discord').length,
+    motifsCount: mpRes.coverage.motifsCount,
+    discordsCount: mpRes.coverage.discordsCount,
     shapeletsCount: shapelets.length,
-    nullMarketPassed: nullMarketReport ? nullMarketReport.passedSanityCheck : null,
+    matrixProfileCoverage: mpRes.coverage,
+    nullMarketStatus: nullMarketReport ? nullMarketReport.status ?? null : null,
+    nullMarketPassed: nullMarketReport ? (nullMarketReport.status === 'PASS' ? true : nullMarketReport.status === 'INCONCLUSIVE' ? null : false) : null,
     durationMs: Date.now() - startedAt,
     warningsFa,
   };
@@ -447,7 +524,7 @@ export function executeTrendForensicsPipeline(params: {
     summary,
     anatomies: stats.anatomies,
     featureStats: stats.featureStats,
-    motifsAndDiscords,
+    motifsAndDiscords: mpRes.items,
     shapelets,
     nullMarketReport,
     errorMessage: null,
@@ -470,7 +547,7 @@ export function executeTrendForensicsPipeline(params: {
   };
 }
 
-/** Build independent Chart Forecast Overlay Data (separate from Strategy & Adaptive Overlays). */
+/** Build independent Chart Forecast Overlay Data distinguishing event, detection, prediction, target/stop, outcome, and scope. */
 export function buildTrendForecastOverlayData(params: {
   runId?: string | null;
   labelFa: string;
@@ -481,6 +558,8 @@ export function buildTrendForecastOverlayData(params: {
   outcomesByPredictionId: Map<string, TrendPredictionOutcome>;
   events?: TrendEvent[];
   genomes?: TrendGenome[];
+  focusedMarkerId?: string | null;
+  focusedGenomeId?: string | null;
 }): TrendForecastOverlayData {
   const markers: TrendForecastChartMarker[] = [];
   const modelsMap = new Map<string, string>();
@@ -492,13 +571,17 @@ export function buildTrendForecastOverlayData(params: {
     markers.push({
       id: `mk_pred_${p.id}`,
       predictionId: p.id,
+      genomeId: p.matchedGenomeId,
       kind: 'prediction',
       direction: p.direction,
       status,
+      evaluationScope: p.evaluationScope,
       firstKnownAtMs: p.triggerTimeMs,
       retrospectiveStartTimeMs: out?.retrospectiveStartTime ?? null,
       endTimeMs: out?.resolvedTimeMs ?? p.expiresAtMs,
       price: p.triggerPrice,
+      targetPrice: p.targetAtrPrice,
+      stopPrice: p.invalidationPrice,
       modelId: p.modelId,
       modelName: p.modelName,
       modelVersion: p.modelVersion,
@@ -513,20 +596,27 @@ export function buildTrendForecastOverlayData(params: {
   }
 
   for (const ev of params.events ?? []) {
+    const markerTime = ev.firstKnownAt ?? ev.retrospectiveStartTime;
     markers.push({
       id: `mk_ev_${ev.id}`,
-      kind: 'trend_event',
+      eventId: ev.id,
+      genomeId: ev.genomeId ?? null,
+      kind: ev.firstKnownAt !== null ? 'detection' : 'trend_event',
       direction: ev.direction,
       status: 'real_trend',
-      firstKnownAtMs: ev.firstKnownAt,
+      firstKnownAtMs: markerTime,
       retrospectiveStartTimeMs: ev.retrospectiveStartTime,
+      labelKnownAtMs: ev.labelKnownAt ?? null,
       endTimeMs: ev.retrospectiveEndTime,
-      price: ev.firstKnownPrice,
+      price: ev.firstKnownPrice ?? ev.startPrice,
       rawScore: ev.consensusConfidence,
       calibratedProbability: null,
-      titleFa: `روند واقعی ${ev.direction === 'bullish' ? 'صعودی' : 'نزولی'} (${ev.movePct}%)`,
-      detailFa: `اجماع ${ev.agreementCount}/${ev.totalMethodsEvaluated} روش · تاخیر تایید: ${ev.confirmationLagBars} کندل`,
-      leadTimeBars: -ev.confirmationLagBars,
+      titleFa: `${ev.firstKnownAt !== null ? 'تشخیص علّی روند' : 'رویداد تاریخی (Label-Only)'} ${ev.direction === 'bullish' ? 'صعودی' : 'نزولی'} (${ev.movePct}%)`,
+      detailFa:
+        ev.firstKnownAt !== null
+          ? `اجماع ${ev.agreementCount}/${ev.totalMethodsEvaluated} روش · تاخیر تایید علّی: ${ev.confirmationLagBars} کندل`
+          : `اجماع ${ev.agreementCount}/${ev.totalMethodsEvaluated} روش · بدون تشخیص زنده علّی (Label-Only)`,
+      leadTimeBars: ev.confirmationLagBars !== null ? -ev.confirmationLagBars : null,
       mfeAtr: ev.mfeAtr,
       maeAtr: ev.maeAtr,
     });
@@ -551,6 +641,8 @@ export function buildTrendForecastOverlayData(params: {
     symbol: params.symbol,
     timeframe: params.timeframe,
     isSyntheticData: params.isSyntheticData,
+    focusedMarkerId: params.focusedMarkerId ?? null,
+    focusedGenomeId: params.focusedGenomeId ?? null,
     markers: markers.sort((a, b) => a.firstKnownAtMs - b.firstKnownAtMs),
     genomeSpans,
     availableModels: Array.from(modelsMap.entries()).map(([id, name]) => ({ id, name })),

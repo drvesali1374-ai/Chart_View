@@ -1,7 +1,10 @@
-import type { TimeframeId } from '../../../types/market';
-import type { Candle } from '../../../types/market';
+import type { Candle, TimeframeId } from '../../../types/market';
 import type {
+  TrendAlertLevelMetrics,
+  TrendAmbiguousBarPolicy,
+  TrendCalibrationMetrics,
   TrendEvent,
+  TrendEventLevelMetrics,
   TrendModelMetrics,
   TrendPrediction,
   TrendPredictionOutcome,
@@ -15,21 +18,23 @@ import { clamp, finiteMean, medianOf } from '../defaults';
  * Pure, IDEMPOTENT Outcome Resolver.
  * - Never modifies an already-resolved prediction.
  * - Evaluates strictly future closed candles after prediction triggerTimeMs.
- * - Computes dual Lead Time (relative to retrospectiveStartTime AND causal firstKnownAt).
- * - Preserves FAILED, NEUTRAL, EXPIRED, and INVALIDATED honestly alongside SUCCESS.
+ * - Handles same-bar TP+SL transparently via policy (`AMBIGUOUS` or `conservative_stop_first`) — NEVER guesses by close!
+ * - Computes dual Lead Time (relative to retrospectiveStartTime AND causal firstKnownAt when available).
  */
 export function resolveSinglePrediction(params: {
   prediction: TrendPrediction;
   existingOutcome?: TrendPredictionOutcome | null;
   candles: Candle[];
   realEvents?: TrendEvent[];
+  ambiguousPolicy?: TrendAmbiguousBarPolicy;
 }): TrendPredictionOutcome | null {
   const { prediction, existingOutcome, candles, realEvents = [] } = params;
-  // Idempotency guarantee: NEVER overwrite an already-resolved prediction!
   if (existingOutcome) return existingOutcome;
   if (prediction.status !== 'PENDING') return null;
 
-  // Locate trigger bar causally by closeTime
+  const policy: TrendAmbiguousBarPolicy =
+    params.ambiguousPolicy ?? prediction.ambiguousPolicy ?? 'AMBIGUOUS';
+
   let startIdx = -1;
   for (let i = 0; i < candles.length; i++) {
     if (candles[i].status === 'forming') continue;
@@ -52,6 +57,7 @@ export function resolveSinglePrediction(params: {
   let maeAbs = 0;
   let resolvedStatus: Exclude<TrendPredictionStatus, 'PENDING'> | null = null;
   let resolvedIdx = maxIdx;
+  let ambiguousSameBar = false;
   let reasonFa = '';
 
   for (let i = startIdx + 1; i <= maxIdx; i++) {
@@ -64,9 +70,15 @@ export function resolveSinglePrediction(params: {
       const hitTarget = c.high >= prediction.targetAtrPrice;
       const hitStop = c.low <= prediction.invalidationPrice;
       if (hitTarget && hitStop) {
-        resolvedStatus = c.close >= entry ? 'SUCCESS' : 'FAILED';
+        ambiguousSameBar = true;
         resolvedIdx = i;
-        reasonFa = 'برخورد همزمان به هدف و حد ابطال در یک کندل (تفکیک با قیمت بسته شدن)';
+        if (policy === 'conservative_stop_first') {
+          resolvedStatus = 'FAILED';
+          reasonFa = 'برخورد همزمان به هدف و حد ابطال در یک کندل (سیاست محافظه‌کارانه: حد ابطال اول)';
+        } else {
+          resolvedStatus = 'AMBIGUOUS';
+          reasonFa = 'برخورد همزمان به هدف و حد ابطال در یک کندل (مبهم — بدون حدس‌زدن از روی قیمت بسته شدن)';
+        }
         break;
       }
       if (hitTarget) {
@@ -87,9 +99,15 @@ export function resolveSinglePrediction(params: {
       const hitTarget = c.low <= prediction.targetAtrPrice;
       const hitStop = c.high >= prediction.invalidationPrice;
       if (hitTarget && hitStop) {
-        resolvedStatus = c.close <= entry ? 'SUCCESS' : 'FAILED';
+        ambiguousSameBar = true;
         resolvedIdx = i;
-        reasonFa = 'برخورد همزمان به هدف و حد ابطال در یک کندل (تفکیک با قیمت بسته شدن)';
+        if (policy === 'conservative_stop_first') {
+          resolvedStatus = 'FAILED';
+          reasonFa = 'برخورد همزمان به هدف و حد ابطال در یک کندل (سیاست محافظه‌کارانه: حد ابطال اول)';
+        } else {
+          resolvedStatus = 'AMBIGUOUS';
+          reasonFa = 'برخورد همزمان به هدف و حد ابطال در یک کندل (مبهم — بدون حدس‌زدن از روی قیمت بسته شدن)';
+        }
         break;
       }
       if (hitTarget) {
@@ -107,7 +125,6 @@ export function resolveSinglePrediction(params: {
     }
   }
 
-  // Not yet resolved and horizon not elapsed yet -> remain PENDING
   if (!resolvedStatus && availableBars < prediction.horizonBars) {
     return null;
   }
@@ -130,13 +147,14 @@ export function resolveSinglePrediction(params: {
     }
   }
 
-  // Match against nearest same-direction real consensus trend event for dual Lead Time
+  // Match against nearest same-direction real event for lead-time reference
   const barMs = startIdx > 0 ? Math.max(60_000, candles[startIdx].openTime - candles[startIdx - 1].openTime) : 300_000;
   let matchedEvent: TrendEvent | null = null;
   let bestDelta = Infinity;
   for (const ev of realEvents) {
     if (ev.direction !== prediction.direction) continue;
-    const dMs = Math.abs(ev.firstKnownAt - prediction.triggerTimeMs);
+    const refTime = ev.firstKnownAt ?? ev.retrospectiveStartTime;
+    const dMs = Math.abs(refTime - prediction.triggerTimeMs);
     if (dMs <= barMs * prediction.horizonBars * 1.2 && dMs < bestDelta) {
       bestDelta = dMs;
       matchedEvent = ev;
@@ -146,9 +164,10 @@ export function resolveSinglePrediction(params: {
   const leadRetro = matchedEvent
     ? Number(((matchedEvent.retrospectiveStartTime - prediction.triggerTimeMs) / barMs).toFixed(2))
     : null;
-  const leadFirstKnown = matchedEvent
-    ? Number(((matchedEvent.firstKnownAt - prediction.triggerTimeMs) / barMs).toFixed(2))
-    : null;
+  const leadFirstKnown =
+    matchedEvent && matchedEvent.firstKnownAt !== null
+      ? Number(((matchedEvent.firstKnownAt - prediction.triggerTimeMs) / barMs).toFixed(2))
+      : null;
 
   return {
     id: `out_${prediction.id}`,
@@ -168,49 +187,18 @@ export function resolveSinglePrediction(params: {
     maeAtr: Number((maeAbs / atr).toFixed(3)),
     finalMovePct: Number(finalMovePct.toFixed(3)),
     finalMoveAtr: Number(finalMoveAtr.toFixed(3)),
+    ambiguousSameBar,
     resolutionReasonFa: reasonFa,
     resolvedAt: Date.now(),
   };
 }
 
-/** Approximate ROC-AUC via Mann-Whitney rank statistic. */
-function computeRocAuc(scores: number[], labels: number[]): number | null {
-  const pos = scores.filter((_, i) => labels[i] === 1);
-  const neg = scores.filter((_, i) => labels[i] === 0);
-  if (pos.length < 2 || neg.length < 2) return null;
-  let win = 0;
-  for (const p of pos) {
-    for (const n of neg) {
-      if (p > n) win += 1;
-      else if (p === n) win += 0.5;
-    }
-  }
-  return Number((win / (pos.length * neg.length)).toFixed(4));
-}
-
-/** Approximate PR-AUC across score thresholds. */
-function computePrAuc(scores: number[], labels: number[]): number | null {
-  const totalPos = labels.reduce((a, b) => a + b, 0);
-  if (totalPos < 2 || scores.length < 4) return null;
-  const pairs = scores.map((s, i) => ({ s, y: labels[i] })).sort((a, b) => b.s - a.s);
-  let tp = 0;
-  let fp = 0;
-  let prevRec = 0;
-  let auc = 0;
-  for (const p of pairs) {
-    if (p.y === 1) tp++;
-    else fp++;
-    const rec = tp / totalPos;
-    const prec = tp / Math.max(1, tp + fp);
-    auc += (rec - prevRec) * prec;
-    prevRec = rec;
-  }
-  return Number(clamp(auc, 0, 1).toFixed(4));
-}
-
 /**
- * Computes separated Prediction Quality metrics (Precision, Recall, F1, PR-AUC, ROC-AUC,
- * Brier, LogLoss, ECE, FPR, false alarms/1000 bars, true trend recall, dual Lead Time).
+ * Computes strictly separated metric families:
+ * 1. Alert-Level Metrics (`alertHitRate`, `failedAlertRatio`, `duplicateAlertRate`, `alertsPer1kEligibleBars`)
+ * 2. Event-Level Metrics (1-to-1 greedy matching: `matchedEvents`, `unmatchedRealEvents`, `unmatchedAlerts`, `duplicateMatches`, `eventRecall`, `missedEventRate`)
+ * 3. Calibration Metrics (strictly on calibrated probabilities — NEVER mixes rawScore!)
+ * 4. Standard Precision/Recall/F1/AUC set honestly to null when no full eligible decision-point confusion matrix exists.
  */
 export function computePredictionMetrics(params: {
   modelId: string;
@@ -220,6 +208,8 @@ export function computePredictionMetrics(params: {
   timeframe: TimeframeId;
   splitSegment: TrendModelMetrics['splitSegment'];
   transferMode: TrendTransferMode | 'in_sample';
+  isSameSymbolReproduction?: boolean;
+  ambiguousPolicy?: TrendAmbiguousBarPolicy;
   predictions: TrendPrediction[];
   outcomesByPredictionId: Map<string, TrendPredictionOutcome>;
   realEvents?: TrendEvent[];
@@ -246,17 +236,16 @@ export function computePredictionMetrics(params: {
     NEUTRAL: 0,
     EXPIRED: 0,
     INVALIDATED: 0,
+    AMBIGUOUS: 0,
   };
 
-  const scores: number[] = [];
   const calProbs: number[] = [];
-  const labels: number[] = [];
+  const calLabels: number[] = [];
   const leadFirstKnown: number[] = [];
   const leadRetro: number[] = [];
   const mfeAtrs: number[] = [];
   const maeAtrs: number[] = [];
   const directedMoves: number[] = [];
-  const matchedEventIds = new Set<string>();
 
   for (const p of predictions) {
     const out = outcomesByPredictionId.get(p.id);
@@ -269,60 +258,166 @@ export function computePredictionMetrics(params: {
     directedMoves.push(out.finalMovePct);
     if (out.leadTimeFromFirstKnownBars !== null) leadFirstKnown.push(out.leadTimeFromFirstKnownBars);
     if (out.leadTimeFromRetroBars !== null) leadRetro.push(out.leadTimeFromRetroBars);
-    if (out.matchedEventId && out.resolvedStatus === 'SUCCESS') matchedEventIds.add(out.matchedEventId);
 
-    if (out.resolvedStatus === 'SUCCESS' || out.resolvedStatus === 'FAILED') {
-      const y = out.resolvedStatus === 'SUCCESS' ? 1 : 0;
-      labels.push(y);
-      scores.push(p.rawScore);
-      calProbs.push(p.calibratedProbability ?? p.rawScore);
+    // Strictly calibrated subset ONLY — NEVER mix rawScore into probability calibration metrics!
+    if (
+      p.calibratedProbability !== null &&
+      Number.isFinite(p.calibratedProbability) &&
+      (out.resolvedStatus === 'SUCCESS' || out.resolvedStatus === 'FAILED')
+    ) {
+      calProbs.push(p.calibratedProbability);
+      calLabels.push(out.resolvedStatus === 'SUCCESS' ? 1 : 0);
     }
   }
 
   const tp = statusBreakdown.SUCCESS;
   const fp = statusBreakdown.FAILED;
-  const evaluated = tp + fp;
-  const precision = evaluated > 0 ? Number((tp / evaluated).toFixed(4)) : null;
+  const amb = statusBreakdown.AMBIGUOUS;
+  const resolvedDecisive = tp + fp;
+  const resolvedTotal = tp + fp + statusBreakdown.NEUTRAL + amb + statusBreakdown.EXPIRED + statusBreakdown.INVALIDATED;
+
+  // 1-to-1 greedy Event-Level matching (sorted by closest absolute time delta)
+  const usedEvents = new Set<string>();
+  const usedPreds = new Set<string>();
+  let duplicateMatches = 0;
+  const eventCountsByPred = new Map<string, number>();
+
+  const candidatePairs: Array<{ predId: string; evId: string; absMs: number; delayBars: number | null }> = [];
+  const fallbackBarMs = 900_000;
+  for (const p of predictions) {
+    const out = outcomesByPredictionId.get(p.id);
+    if (!out?.matchedEventId) continue;
+    const ev = realEvents.find((e) => e.id === out.matchedEventId);
+    if (!ev) continue;
+    const refMs = ev.firstKnownAt ?? ev.retrospectiveStartTime;
+    candidatePairs.push({
+      predId: p.id,
+      evId: ev.id,
+      absMs: Math.abs(refMs - p.triggerTimeMs),
+      delayBars: out.leadTimeFromFirstKnownBars !== null ? -out.leadTimeFromFirstKnownBars : null,
+    });
+    eventCountsByPred.set(ev.id, (eventCountsByPred.get(ev.id) ?? 0) + 1);
+  }
+  for (const cnt of eventCountsByPred.values()) {
+    if (cnt > 1) duplicateMatches += cnt - 1;
+  }
+
+  candidatePairs.sort((a, b) => a.absMs - b.absMs);
+  const delays: number[] = [];
+  for (const pair of candidatePairs) {
+    if (usedEvents.has(pair.evId) || usedPreds.has(pair.predId)) continue;
+    usedEvents.add(pair.evId);
+    usedPreds.add(pair.predId);
+    if (pair.delayBars !== null && Number.isFinite(pair.delayBars)) delays.push(pair.delayBars);
+  }
 
   const totalReal = realEvents.length;
-  const trueTrendRecall = totalReal > 0 ? Number((matchedEventIds.size / totalReal).toFixed(4)) : null;
-  const recall = trueTrendRecall ?? (predictions.length > 0 ? Number((tp / Math.max(1, predictions.length)).toFixed(4)) : null);
-  const f1 =
-    precision !== null && recall !== null && precision + recall > 0
-      ? Number(((2 * precision * recall) / (precision + recall)).toFixed(4))
-      : null;
+  const matchedEvents = usedEvents.size;
+  const unmatchedRealEvents = Math.max(0, totalReal - matchedEvents);
+  const unmatchedAlerts = Math.max(0, predictions.length - usedPreds.size);
+  const eventRecall = totalReal > 0 ? Number((matchedEvents / totalReal).toFixed(4)) : null;
+  const missedEventRate = totalReal > 0 ? Number((unmatchedRealEvents / totalReal).toFixed(4)) : null;
 
-  const falseAlarmsPer1000Bars =
-    totalBarsInWindow > 0 ? Number(((fp / totalBarsInWindow) * 1000).toFixed(2)) : null;
+  const eligibleBars = Math.max(0, totalBarsInWindow);
+  const duplicateAlertRate =
+    predictions.length > 0 ? Number((duplicateMatches / predictions.length).toFixed(4)) : null;
 
+  const alertLevelMetrics: TrendAlertLevelMetrics = {
+    totalAlerts: predictions.length,
+    resolvedAlerts: resolvedTotal,
+    alertHitRate: resolvedDecisive > 0 ? Number((tp / resolvedDecisive).toFixed(4)) : null,
+    failedAlertRatio: resolvedDecisive > 0 ? Number((fp / resolvedDecisive).toFixed(4)) : null,
+    neutralAlertRatio: resolvedTotal > 0 ? Number((statusBreakdown.NEUTRAL / resolvedTotal).toFixed(4)) : null,
+    ambiguousAlertRatio: resolvedTotal > 0 ? Number((amb / resolvedTotal).toFixed(4)) : null,
+    duplicateAlertRate,
+    alertsPer1kEligibleBars: eligibleBars > 0 ? Number(((predictions.length / eligibleBars) * 1000).toFixed(2)) : null,
+    falseAlarmsPer1kEligibleBars: eligibleBars > 0 ? Number(((fp / eligibleBars) * 1000).toFixed(2)) : null,
+    meanLeadTimeBars: finiteMean(leadFirstKnown) !== null ? Number(finiteMean(leadFirstKnown)!.toFixed(2)) : null,
+    medianLeadTimeBars: medianOf(leadFirstKnown) !== null ? Number(medianOf(leadFirstKnown)!.toFixed(2)) : null,
+    meanRetroLeadTimeBars: finiteMean(leadRetro) !== null ? Number(finiteMean(leadRetro)!.toFixed(2)) : null,
+  };
+
+  const eventLevelMetrics: TrendEventLevelMetrics = {
+    totalRealEvents: totalReal,
+    matchedEvents,
+    unmatchedRealEvents,
+    unmatchedAlerts,
+    duplicateMatches,
+    eventRecall,
+    missedEventRate,
+    meanDetectionDelayBars: finiteMean(delays) !== null ? Number(finiteMean(delays)!.toFixed(2)) : null,
+    medianDetectionDelayBars: medianOf(delays) !== null ? Number(medianOf(delays)!.toFixed(2)) : null,
+  };
+
+  // Strict Calibration Metrics — NEVER mix rawScore!
+  let calibrationMetrics: TrendCalibrationMetrics;
   let brierScore: number | null = null;
   let logLoss: number | null = null;
   let ece: number | null = null;
-  if (calProbs.length >= 4 && predictions.some((p) => p.calibratedProbability !== null)) {
+
+  if (calProbs.length === 0) {
+    calibrationMetrics = {
+      status: 'uncalibrated_raw_only',
+      calibratedSampleCount: 0,
+      brierScore: null,
+      logLoss: null,
+      ece: null,
+      curve: [],
+      noteFa: 'این پیش‌بینی‌ها فاقد احتمال کالیبره‌شده هستند (فقط rawScore ثبت شده و وارد Brier/LogLoss/ECE نمی‌شود).',
+    };
+  } else if (calProbs.length < 15) {
+    calibrationMetrics = {
+      status: 'insufficient_sample',
+      calibratedSampleCount: calProbs.length,
+      brierScore: null,
+      logLoss: null,
+      ece: null,
+      curve: [],
+      noteFa: `نمونه کالیبره‌شده (${calProbs.length}) برای محاسبه پایدار Brier/LogLoss/ECE کافی نیست (حداقل ۱۵ نمونه).`,
+    };
+  } else {
     let bSum = 0;
     let llSum = 0;
     for (let i = 0; i < calProbs.length; i++) {
       const pr = clamp(calProbs[i], 0.005, 0.995);
-      const y = labels[i];
+      const y = calLabels[i];
       bSum += (pr - y) * (pr - y);
       llSum += -(y * Math.log(pr) + (1 - y) * Math.log(1 - pr));
     }
     brierScore = Number((bSum / calProbs.length).toFixed(4));
     logLoss = Number((llSum / calProbs.length).toFixed(4));
-    // 4-bin ECE
+
+    const edges = [0, 0.25, 0.5, 0.75, 1.01];
+    const curve: TrendCalibrationMetrics['curve'] = [];
     let eSum = 0;
-    const edges = [0, 0.4, 0.6, 0.8, 1.01];
     for (let b = 0; b < edges.length - 1; b++) {
-      const idxs = calProbs.map((v, idx) => (v >= edges[b] && v < edges[b + 1] ? idx : -1)).filter((i) => i >= 0);
+      const idxs = calProbs
+        .map((v, idx) => (v >= edges[b] && v < edges[b + 1] ? idx : -1))
+        .filter((i) => i >= 0);
       if (idxs.length === 0) continue;
       const avgP = idxs.reduce((a, i) => a + calProbs[i], 0) / idxs.length;
-      const avgY = idxs.reduce((a, i) => a + labels[i], 0) / idxs.length;
+      const avgY = idxs.reduce((a, i) => a + calLabels[i], 0) / idxs.length;
       eSum += (idxs.length / calProbs.length) * Math.abs(avgP - avgY);
+      curve.push({
+        binCenter: Number(((edges[b] + Math.min(1, edges[b + 1])) / 2).toFixed(2)),
+        meanPredicted: Number(avgP.toFixed(4)),
+        empiricalRate: Number(avgY.toFixed(4)),
+        count: idxs.length,
+      });
     }
     ece = Number(eSum.toFixed(4));
+    calibrationMetrics = {
+      status: 'calibrated_evaluated',
+      calibratedSampleCount: calProbs.length,
+      brierScore,
+      logLoss,
+      ece,
+      curve,
+      noteFa: `محاسبه‌شده منحصراً روی ${calProbs.length} احتمال کالیبره‌شده (بدون ترکیب با rawScore).`,
+    };
   }
 
-  // Chronological block stability of precision
+  // Chronological block stability of alert hit rate
   let blockStabilityPct: number | null = null;
   const resolvedPreds = predictions
     .filter((p) => {
@@ -349,6 +444,16 @@ export function computePredictionMetrics(params: {
     Math.max(4, predictions[0]?.horizonBars ?? 12)
   );
 
+  // Full confusion matrix over ALL eligible bars does not exist for sparse alert lists.
+  // Keep precision = alertHitRate & recall = eventRecall ONLY when realEvents exist; ROC/PR-AUC/FPR remain null!
+  const precision = alertLevelMetrics.alertHitRate;
+  const recall = eventLevelMetrics.eventRecall;
+  const f1 =
+    precision !== null && recall !== null && precision + recall > 0
+      ? Number(((2 * precision * recall) / (precision + recall)).toFixed(4))
+      : null;
+
+  void fallbackBarMs;
   return {
     id: `met_${modelId}_v${modelVersion}_${datasetId}_${splitSegment}`,
     modelId,
@@ -358,24 +463,30 @@ export function computePredictionMetrics(params: {
     timeframe,
     splitSegment,
     transferMode,
+    isSameSymbolReproduction: params.isSameSymbolReproduction,
+    ambiguousPolicy: params.ambiguousPolicy ?? 'AMBIGUOUS',
     sampleCount: predictions.length,
     effectiveSampleSize: nEff,
     statusBreakdown,
+    alertLevelMetrics,
+    eventLevelMetrics,
+    calibrationMetrics,
+    hasFullConfusionMatrix: false,
     predictionMetrics: {
       precision,
       recall,
       f1,
-      prAuc: computePrAuc(scores, labels),
-      rocAuc: computeRocAuc(scores, labels),
+      prAuc: null, // Requires full eligible decision-point confusion matrix
+      rocAuc: null, // Requires full eligible decision-point confusion matrix
       brierScore,
       logLoss,
       calibrationErrorEce: ece,
-      falsePositiveRate: evaluated > 0 ? Number((fp / evaluated).toFixed(4)) : null,
-      falseAlarmsPer1000Bars,
-      trueTrendRecall,
-      meanLeadTimeBars: finiteMean(leadFirstKnown) !== null ? Number(finiteMean(leadFirstKnown)!.toFixed(2)) : null,
-      medianLeadTimeBars: medianOf(leadFirstKnown) !== null ? Number(medianOf(leadFirstKnown)!.toFixed(2)) : null,
-      meanRetroLeadTimeBars: finiteMean(leadRetro) !== null ? Number(finiteMean(leadRetro)!.toFixed(2)) : null,
+      falsePositiveRate: null, // True negatives across all eligible bars are not enumerated in alert-only mode
+      falseAlarmsPer1000Bars: alertLevelMetrics.falseAlarmsPer1kEligibleBars,
+      trueTrendRecall: eventLevelMetrics.eventRecall,
+      meanLeadTimeBars: alertLevelMetrics.meanLeadTimeBars,
+      medianLeadTimeBars: alertLevelMetrics.medianLeadTimeBars,
+      meanRetroLeadTimeBars: alertLevelMetrics.meanRetroLeadTimeBars,
       blockStabilityPct,
       avgMfeAtr: finiteMean(mfeAtrs) !== null ? Number(finiteMean(mfeAtrs)!.toFixed(3)) : null,
       avgMaeAtr: finiteMean(maeAtrs) !== null ? Number(finiteMean(maeAtrs)!.toFixed(3)) : null,

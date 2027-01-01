@@ -1,15 +1,58 @@
 import type {
+  NullMarketStatus,
   TrendClusteringMethodId,
   TrendForensicsConfig,
   TrendModelAlgorithmId,
   TrendModelStatus,
   TrendPredictionStatus,
   TrendSegmentationMethodId,
+  TrendSegmentationMethodMeta,
   TrendStageId,
+  TrendTransferMode,
 } from '../../types/trendForensics';
 
-export const TREND_FORENSICS_SCHEMA_VERSION = 1;
-export const TREND_FORENSICS_ALGORITHM_VERSION = 'trend-forensics-v14';
+export const TREND_FORENSICS_SCHEMA_VERSION = 2;
+export const TREND_SCALER_VERSION = 'robust-iqr-v2';
+export const TREND_FORENSICS_ALGORITHM_VERSION = 'trend-forensics-v14.1';
+
+export const SEGMENTATION_METHOD_META: Record<TrendSegmentationMethodId, TrendSegmentationMethodMeta> = {
+  directional_change: {
+    method: 'directional_change',
+    labelFa: 'تغییر جهت (Directional Change)',
+    causalDetection: true,
+    historicalLabelOnly: false,
+    requiresFutureBars: false,
+    outcomeResolutionMethod: false,
+    algorithmNoteFa: 'تنها روش علّی در تشخیص زنده: لحظه عبور قیمت از آستانه معکوس‌شدن ATR به‌عنوان firstDetectionAt ثبت می‌شود.',
+  },
+  trend_scanning: {
+    method: 'trend_scanning',
+    labelFa: 'Trend Scanning (OLS t-stat)',
+    causalDetection: false,
+    historicalLabelOnly: true,
+    requiresFutureBars: true,
+    outcomeResolutionMethod: false,
+    algorithmNoteFa: 'برچسب‌گذار گذشته‌نگر (Label-Only): از تمام افق‌های آینده برای انتخاب بیشترین |t-stat| استفاده می‌کند و هرگز firstDetectionAt تنظیم نمی‌کند.',
+  },
+  change_point: {
+    method: 'change_point',
+    labelFa: 'نقطه تغییر (Binary Segmentation)',
+    causalDetection: false,
+    historicalLabelOnly: true,
+    requiresFutureBars: true,
+    outcomeResolutionMethod: false,
+    algorithmNoteFa: 'تقسیم‌بندی دودویی گذشته‌نگر (Binary Segmentation) روی بازدهی لگاریتمی؛ PELT کامل نیست و فقط برای برچسب‌گذاری تاریخی به کار می‌رود.',
+  },
+  triple_barrier: {
+    method: 'triple_barrier',
+    labelFa: 'سد سه‌گانه (Triple Barrier)',
+    causalDetection: false,
+    historicalLabelOnly: true,
+    requiresFutureBars: true,
+    outcomeResolutionMethod: true,
+    algorithmNoteFa: 'روش برچسب‌گذاری نتیجه با افق آینده (Label-Only): برای ارزیابی پیامد تاریخی به کار می‌رود و هرگز سیگنال ورود علّی تولید نمی‌کند.',
+  },
+};
 
 export const DEFAULT_TREND_FORENSICS_CONFIG: TrendForensicsConfig = {
   segmentation: {
@@ -42,6 +85,7 @@ export const DEFAULT_TREND_FORENSICS_CONFIG: TrendForensicsConfig = {
   forecastHorizonBars: 24,
   successAtrTarget: 1.8,
   failureAtrStop: 1.2,
+  ambiguousBarPolicy: 'AMBIGUOUS',
   bootstrapResamples: 200,
   fdrAlpha: 0.1,
   seed: 421337,
@@ -79,10 +123,10 @@ export const TREND_STAGE_LABELS_FA: Record<TrendStageId, { label: string; desc: 
 };
 
 export const SEGMENTATION_METHOD_LABELS_FA: Record<TrendSegmentationMethodId, string> = {
-  trend_scanning: 'Trend Scanning (OLS t-stat)',
-  directional_change: 'تغییر جهت (Directional Change)',
-  change_point: 'نقطه تغییر (Change Point)',
-  triple_barrier: 'سد سه‌گانه (Triple Barrier)',
+  trend_scanning: 'Trend Scanning (OLS t-stat · Label-Only)',
+  directional_change: 'تغییر جهت (Directional Change · علّی)',
+  change_point: 'نقطه تغییر (Binary Segmentation · Label-Only)',
+  triple_barrier: 'سد سه‌گانه (Triple Barrier · Label-Only)',
 };
 
 export const CLUSTERING_METHOD_LABELS_FA: Record<TrendClusteringMethodId, string> = {
@@ -117,6 +161,26 @@ export const PREDICTION_STATUS_LABELS_FA: Record<TrendPredictionStatus, string> 
   NEUTRAL: 'خنثی',
   EXPIRED: 'منقضی',
   INVALIDATED: 'باطل‌شده',
+  AMBIGUOUS: 'مبهم (برخورد همزمان)',
+};
+
+export const NULL_MARKET_STATUS_LABELS_FA: Record<NullMarketStatus, string> = {
+  PASS: 'موفق (عبور از کنترل)',
+  FAIL: 'ناموفق (هشدار کشف کاذب)',
+  INCONCLUSIVE: 'نامشخص (غیرقابل‌نتیجه‌گیری)',
+};
+
+export function normalizeTransferMode(mode: string | undefined): TrendTransferMode {
+  if (mode === 'target_threshold_adaptation' || mode === 'target_calibrated') {
+    return 'target_threshold_adaptation';
+  }
+  return 'zero_shot';
+}
+
+export const TRANSFER_MODE_LABELS_FA: Record<TrendTransferMode, string> = {
+  zero_shot: 'انتقال مستقیم (Zero-Shot)',
+  target_threshold_adaptation: 'انطباق آستانه روی مقصد (بدون کالیبراسیون احتمال)',
+  target_calibrated: 'انطباق آستانه روی مقصد (نسخه قدیمی)',
 };
 
 export const VALIDATED_MODEL_STATUSES: ReadonlySet<TrendModelStatus> = new Set([

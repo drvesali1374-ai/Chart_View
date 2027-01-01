@@ -8,10 +8,12 @@ import { runTrendSegmentation } from './segmentation/trendSegmentation';
 import { buildForensicsFeatureMatrix } from './features/forensicsFeatures';
 import { buildTrendStageSnapshots } from './snapshots/anatomy';
 import { buildMatchedControls } from './controls/matchedControls';
-import { applyBenjaminiHochbergFdr, computeTrendFeatureStatistics } from './statistics/discoveryStats';
+import { applyBenjaminiHochbergFdr, computeTrendFeatureStatistics, estimateAutocorrEffectiveN, studentTTwoSidedPValue } from './statistics/discoveryStats';
 import {
   applyScaler,
+  assertScalerCompatible,
   computeMatrixProfileMotifs,
+  computeMatrixProfileMotifsWithCoverage,
   dtwDistanceSakoeChiba,
   fitDiscoveryScaler,
   missingAwareDistance,
@@ -20,13 +22,18 @@ import {
   applyCalibration,
   buildModelArtifactFromGenome,
   checkModelCompatibility,
+  fitIsotonicPav,
   fitModelCalibration,
+  fitPlattScaling,
   generateModelPredictions,
+  validateModelArtifact,
 } from './models/patternModels';
 import { computePredictionMetrics, resolveSinglePrediction } from './resolver/outcomeResolver';
 import { runTrendForensicsOptimizer } from './optimizer/forensicsOptimizer';
 import { buildTrendKnowledgeSignals } from './adapter/knowledgeAdapter';
-import { executeTrendForensicsPipeline } from './orchestrator';
+import { executeTrendForensicsPipeline, runTrendNullMarketSanityCheck } from './orchestrator';
+import { buildSplitTimeline, doesHorizonLeakSplit } from './timeline/splitTimeline';
+import { detectChangePoints, detectDirectionalChange, detectTrendScanning, detectTripleBarrierEvents } from './segmentation/trendSegmentation';
 
 function makeTrendingCandles(count = 260, seed = 101): Candle[] {
   const rng = createMulberry32(seed);
@@ -83,7 +90,9 @@ describe('Trend Forensics & Discovery Lab (v14)', () => {
     assert.ok(res.events.some((e) => e.direction === 'bullish'), 'Expected bullish event');
     assert.ok(res.events.some((e) => e.direction === 'bearish'), 'Expected bearish event');
     for (const ev of res.events) {
-      assert.ok(ev.firstKnownAt >= ev.retrospectiveStartTime, 'firstKnownAt must be >= retrospectiveStartTime');
+      if (ev.firstKnownAt !== null) {
+        assert.ok(ev.firstKnownAt >= ev.retrospectiveStartTime, 'firstKnownAt must be >= retrospectiveStartTime');
+      }
       assert.ok(ev.agreementCount >= DEFAULT_TREND_FORENSICS_CONFIG.segmentation.consensusMinAgreement);
       assert.ok(ev.mfePct >= 0 && ev.maePct >= 0);
     }
@@ -399,5 +408,211 @@ describe('Trend Forensics & Discovery Lab (v14)', () => {
     });
     assert.ok(stats.anatomies.length === 12); // 6 stages x 2 directions
     assert.ok(controls.length >= 0);
+  });
+
+  it('v14.1: keeps label-only detectors strictly non-causal (firstDetectionAt = null) and DC causal', () => {
+    const candles = makeTrendingCandles(220, 4242);
+    const atrSeries = candles.map((c) => c.high - c.low);
+    const cfg = DEFAULT_TREND_FORENSICS_CONFIG.segmentation;
+
+    const ts = detectTrendScanning(candles, cfg);
+    const cp = detectChangePoints(candles, cfg);
+    const tb = detectTripleBarrierEvents(candles, atrSeries, cfg);
+    const dc = detectDirectionalChange(candles, atrSeries, cfg);
+
+    for (const ev of [...ts, ...cp, ...tb]) {
+      assert.equal(ev.firstDetectionAt, null, `${ev.method} must be strictly label-only`);
+      assert.equal(ev.firstKnownAt, null, `${ev.method} must keep firstKnownAt null`);
+      assert.equal(ev.firstKnownIdx, null, `${ev.method} must keep firstKnownIdx null`);
+    }
+    const closedDc = dc.filter((e) => !e.censored);
+    assert.ok(closedDc.length > 0, 'Expected causal DC detections');
+    for (const ev of closedDc) {
+      assert.ok(
+        ev.firstDetectionAt != null &&
+          ev.eventStartAt != null &&
+          ev.firstDetectionAt >= ev.eventStartAt
+      );
+    }
+  });
+
+  it('v14.1: SplitTimeline never concatenates across Purge Gap and blocks leaking horizons', () => {
+    const candles = makeTrendingCandles(300, 919);
+    const split = {
+      id: 'sp_test',
+      datasetId: 'syn',
+      timeframe: '15m' as const,
+      discoveryStartMs: candles[0].openTime,
+      discoveryEndMs: candles[179].openTime,
+      validationStartMs: candles[180].openTime,
+      validationEndMs: candles[239].openTime,
+      holdoutStartMs: candles[240].openTime,
+      holdoutEndMs: candles[299].openTime,
+      discoveryBars: 180,
+      validationBars: 60,
+      holdoutBars: 60,
+      purgeBars: 5,
+      holdoutConsumed: false,
+      consumedAt: null,
+      createdAt: Date.now(),
+    };
+
+    const tl = buildSplitTimeline({
+      allCandles: candles,
+      split,
+      labelHorizonBars: 16,
+      featureWindowBars: 40,
+      sequenceWindowBars: 16,
+      includeHoldout: false,
+    });
+
+    assert.equal(tl.meta.hasHoldoutInMemory, false);
+    assert.ok(tl.purgedIndices.length >= 16, 'Dynamic purge must honor labelHorizonBars');
+    assert.ok(tl.embargoIndices.length >= 2, 'Embargo bars must exist');
+    const lastDisc = tl.discoveryIndices[tl.discoveryIndices.length - 1];
+    const firstVal = tl.validationIndices[0];
+    assert.ok(firstVal - lastDisc > 16, 'Discovery and Validation must NOT be concatenated');
+    assert.equal(doesHorizonLeakSplit(tl, lastDisc, 10, 'discovery'), true);
+  });
+
+  it('v14.1: computes exact Student-t p-values, N_eff, chunked full-history Matrix Profile, and strict scaler check', () => {
+    const pLargeT = studentTTwoSidedPValue(4.0, 20);
+    assert.ok(pLargeT < 0.002 && pLargeT > 0, `Expected tiny exact p-value, got ${pLargeT}`);
+    const pZeroT = studentTTwoSidedPValue(0, 20);
+    assert.ok(Math.abs(pZeroT - 1) < 1e-6);
+
+    const flatAutocorr = estimateAutocorrEffectiveN(
+      Array.from({ length: 8 }, (_, i) => ({ barIdx: i * 10, val: 1 }))
+    );
+    assert.ok(flatAutocorr.effectiveN <= 8 && flatAutocorr.effectiveN >= 1);
+
+    const longCandles = makeTrendingCandles(650, 777);
+    const mp = computeMatrixProfileMotifsWithCoverage({
+      candles: longCandles,
+      motifLengths: [10],
+      chunkSize: 220,
+      maxChunks: 12,
+    });
+    assert.ok(mp.coverage.processedBars > 500, 'Chunked Matrix Profile must scan beyond old 360-bar cap');
+    assert.ok(mp.coverage.chunkCount >= 3);
+
+    const scaler = fitDiscoveryScaler(['f1', 'f2'], [{ f1: 1, f2: 2 }, { f1: 3, f2: 4 }, { f1: 5, f2: 6 }]);
+    assert.throws(() =>
+      assertScalerCompatible({ ...scaler, featureOrdering: ['f2', 'f1'] }, ['f1', 'f2'])
+    );
+    assert.throws(() =>
+      assertScalerCompatible({ ...scaler, scalerVersion: 'legacy-v0' }, ['f1', 'f2'])
+    );
+  });
+
+  it('v14.1: enforces Platt/PAV calibration, AMBIGUOUS same-bar TP+SL policy, and honest Null-Market INCONCLUSIVE', () => {
+    const scores = [0.1, 0.2, 0.25, 0.35, 0.45, 0.55, 0.65, 0.72, 0.81, 0.9, 0.92, 0.95];
+    const labels = [0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1];
+    const platt = fitPlattScaling(scores, labels);
+    assert.ok(platt !== null && Number.isFinite(platt.a) && Number.isFinite(platt.b));
+    const pav = fitIsotonicPav(scores, labels);
+    assert.ok(pav.length >= 2);
+    for (let i = 1; i < pav.length; i++) {
+      assert.ok(pav[i].y >= pav[i - 1].y - 1e-9, 'PAV isotonic probabilities must be non-decreasing');
+    }
+
+    // Same-bar TP & SL touch must resolve to AMBIGUOUS under default policy, FAILED under conservative_stop_first
+    const candles = makeTrendingCandles(30, 321);
+    const entryCandle = candles[5];
+    const targetPrice = entryCandle.close + 2;
+    const stopPrice = entryCandle.close - 2;
+    const bothHitCandles = candles.map((c, idx) =>
+      idx === 6 ? { ...c, high: targetPrice + 5, low: stopPrice - 5 } : c
+    );
+    const pred = {
+      id: 'p_amb',
+      deploymentId: null,
+      modelId: 'm_amb',
+      modelName: 'Amb',
+      modelVersion: 1,
+      datasetId: 'syn',
+      symbol: 'SYNUSDT',
+      timeframe: '15m' as const,
+      direction: 'bullish' as const,
+      transferMode: 'zero_shot' as const,
+      triggerBarIdx: 5,
+      triggerTimeMs: entryCandle.openTime,
+      observedCloseTimeMs: entryCandle.closeTime,
+      horizonBars: 10,
+      expiresAtMs: bothHitCandles[15].closeTime,
+      triggerPrice: entryCandle.close,
+      atrAtTrigger: 2,
+      targetAtrPrice: targetPrice,
+      invalidationPrice: stopPrice,
+      rawScore: 0.78,
+      calibratedProbability: null,
+      status: 'PENDING' as const,
+      matchedGenomeId: null,
+      triggerReasonFa: 'test',
+      featureSnapshot: {},
+      similarInstances: [],
+      dataTier: 'ohlcv_only' as const,
+      isSyntheticData: true,
+      createdAt: entryCandle.closeTime,
+      updatedAt: entryCandle.closeTime,
+    };
+
+    const ambOut = resolveSinglePrediction({ prediction: pred, candles: bothHitCandles, ambiguousPolicy: 'AMBIGUOUS' });
+    assert.equal(ambOut?.resolvedStatus, 'AMBIGUOUS');
+    const stopOut = resolveSinglePrediction({ prediction: pred, candles: bothHitCandles, ambiguousPolicy: 'conservative_stop_first' });
+    assert.equal(stopOut?.resolvedStatus, 'FAILED');
+
+    const met = computePredictionMetrics({
+      modelId: 'm_amb',
+      modelVersion: 1,
+      datasetId: 'syn',
+      symbol: 'SYNUSDT',
+      timeframe: '15m',
+      splitSegment: 'validation',
+      transferMode: 'zero_shot',
+      predictions: [pred],
+      outcomesByPredictionId: new Map(ambOut ? [[pred.id, ambOut]] : []),
+      realEvents: [],
+      totalBarsInWindow: 30,
+    });
+    assert.equal(met.hasFullConfusionMatrix, false);
+    assert.equal(met.predictionMetrics.rocAuc, null);
+    assert.equal(met.predictionMetrics.prAuc, null);
+
+    // 0 vs 0 Null-Market MUST return INCONCLUSIVE (NEVER PASS!)
+    const nm = runTrendNullMarketSanityCheck({
+      timeframe: '15m',
+      bars: 260,
+      config: DEFAULT_TREND_FORENSICS_CONFIG,
+      realFdrSurvivorsCount: 0,
+      seedsPerMode: 2,
+    });
+    if (nm.nullAvgFdrSurvivorsCount === 0) {
+      assert.equal(nm.status, 'INCONCLUSIVE');
+      assert.equal(nm.passedSanityCheck, false);
+    }
+
+    // validateModelArtifact accepts valid artifact built from pipeline
+    const pipe = executeTrendForensicsPipeline({
+      datasetId: 'syn_val',
+      symbol: 'SYNUSDT',
+      timeframe: '15m',
+      dataTier: 'ohlcv_only',
+      isSyntheticData: true,
+      candles: makeTrendingCandles(380, 2027),
+      rawConfig: { runNullMarketCheck: false, bootstrapResamples: 30 },
+    });
+    if (pipe.genomes.length > 0 && pipe.controlIndices.length >= 2) {
+      const art = buildModelArtifactFromGenome({
+        genome: pipe.genomes[0],
+        algorithm: 'prototype_matching',
+        candles: makeTrendingCandles(380, 2027),
+        featureRows: pipe.featureRows,
+        events: pipe.events,
+        controlIndices: pipe.controlIndices,
+        sequenceWindowBars: 12,
+      });
+      assert.doesNotThrow(() => validateModelArtifact(art));
+    }
   });
 });

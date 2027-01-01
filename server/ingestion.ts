@@ -650,7 +650,7 @@ export async function runJobLoop(jobId: string, options: RunJobOptions = {}): Pr
             );
           });
           try {
-            resolvePendingTrendPredictionsForDataset(job.datasetId);
+            resolvePendingTrendPredictionsForDataset({ datasetId: job.datasetId, scope: 'live_forward' });
           } catch {
             // Resolver errors must never interrupt candle ingestion
           }

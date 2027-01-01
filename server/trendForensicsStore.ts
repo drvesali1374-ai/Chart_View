@@ -2,9 +2,11 @@ import type {
   TrendEvent,
   TrendExperiment,
   TrendFeatureSnapshot,
+  TrendFinalHoldoutEvaluation,
   TrendForensicsRun,
   TrendGenome,
   TrendHypothesis,
+  TrendJobCheckpoint,
   TrendModel,
   TrendModelDeployment,
   TrendModelMetrics,
@@ -133,7 +135,7 @@ export function saveTrendForensicsRunArtifacts(params: {
         ev.timeframe,
         ev.direction,
         ev.retrospectiveStartTime,
-        ev.firstKnownAt,
+        ev.firstKnownAt ?? 0,
         ev.retrospectiveEndTime,
         ev.endConfirmedAt,
         ev.movePct,
@@ -354,6 +356,14 @@ export function listTrendHypotheses(limit = 120): TrendHypothesis[] {
   return rows.map((r) => parseJsonColumn<TrendHypothesis>(r.payload_json, 'trend_hypotheses'));
 }
 
+export function getTrendHypothesis(id: string): TrendHypothesis | null {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT payload_json FROM trend_hypotheses WHERE id = ?')
+    .get(id) as { payload_json: string } | undefined;
+  return row ? parseJsonColumn<TrendHypothesis>(row.payload_json, 'trend_hypotheses') : null;
+}
+
 export function upsertTrendHypotheses(hyps: TrendHypothesis[]): void {
   if (hyps.length === 0) return;
   runInTransaction((db) => {
@@ -368,6 +378,33 @@ export function upsertTrendHypotheses(hyps: TrendHypothesis[]): void {
     );
     for (const h of hyps) {
       stmt.run(h.id, h.runId, h.source, h.direction, h.stage, h.status, h.titleFa, JSON.stringify(h), h.createdAt);
+    }
+  });
+}
+
+export function appendTrendExperiments(experiments: TrendExperiment[]): void {
+  if (experiments.length === 0) return;
+  runInTransaction((db) => {
+    const stmt = db.prepare(
+      `INSERT OR IGNORE INTO trend_experiments (
+        id, run_id, hypothesis_id, trial_index, dataset_id, symbol, timeframe,
+        config_hash, outcome, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const ex of experiments) {
+      stmt.run(
+        ex.id,
+        ex.runId,
+        ex.hypothesisId,
+        ex.trialIndex,
+        ex.datasetId,
+        ex.symbol,
+        ex.timeframe,
+        ex.configHash,
+        ex.outcome,
+        JSON.stringify(ex),
+        ex.createdAt
+      );
     }
   });
 }
@@ -539,8 +576,10 @@ export function insertTrendPredictions(preds: TrendPrediction[]): number {
       `INSERT OR IGNORE INTO trend_predictions (
         id, deployment_id, model_id, model_version, dataset_id, symbol, timeframe,
         direction, transfer_mode, trigger_bar_idx, trigger_time_ms, status,
-        raw_score, calibrated_probability, is_synthetic_data, payload_json, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        raw_score, calibrated_probability, is_synthetic_data,
+        evaluation_scope, is_same_symbol,
+        payload_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     for (const p of preds) {
       const res = stmt.run(
@@ -559,6 +598,8 @@ export function insertTrendPredictions(preds: TrendPrediction[]): number {
         p.rawScore,
         p.calibratedProbability,
         p.isSyntheticData ? 1 : 0,
+        p.evaluationScope ?? null,
+        p.isSameSymbolReproduction ? 1 : 0,
         JSON.stringify(p),
         p.createdAt,
         p.updatedAt
@@ -569,13 +610,15 @@ export function insertTrendPredictions(preds: TrendPrediction[]): number {
   return inserted;
 }
 
-export function listTrendPredictions(params: {
+function buildPredictionWhere(params: {
   datasetId?: string;
   modelId?: string;
   status?: string;
-  limit?: number;
-}): TrendPrediction[] {
-  const db = getDb();
+  direction?: string;
+  evaluationScope?: string;
+  transferMode?: string;
+  search?: string;
+}): { where: string; args: Array<string | number> } {
   const clauses: string[] = [];
   const args: Array<string | number> = [];
   if (params.datasetId) {
@@ -586,16 +629,133 @@ export function listTrendPredictions(params: {
     clauses.push('model_id = ?');
     args.push(params.modelId);
   }
-  if (params.status) {
+  if (params.status && params.status !== 'ALL') {
     clauses.push('status = ?');
     args.push(params.status);
   }
-  const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-  const limit = Math.min(500, Math.max(1, params.limit ?? 200));
+  if (params.direction && params.direction !== 'ALL') {
+    clauses.push('direction = ?');
+    args.push(params.direction);
+  }
+  if (params.evaluationScope && params.evaluationScope !== 'ALL') {
+    clauses.push('evaluation_scope = ?');
+    args.push(params.evaluationScope);
+  }
+  if (params.transferMode && params.transferMode !== 'ALL') {
+    clauses.push('transfer_mode = ?');
+    args.push(params.transferMode);
+  }
+  if (params.search && params.search.trim()) {
+    const q = `%${params.search.trim().toLowerCase()}%`;
+    clauses.push('(LOWER(symbol) LIKE ? OR LOWER(id) LIKE ? OR LOWER(model_id) LIKE ?)');
+    args.push(q, q, q);
+  }
+  return {
+    where: clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '',
+    args,
+  };
+}
+
+export function countTrendPredictions(params: {
+  datasetId?: string;
+  modelId?: string;
+  status?: string;
+  direction?: string;
+  evaluationScope?: string;
+  transferMode?: string;
+  search?: string;
+} = {}): number {
+  const db = getDb();
+  const { where, args } = buildPredictionWhere(params);
+  const row = db
+    .prepare(`SELECT COUNT(*) AS cnt FROM trend_predictions ${where}`)
+    .get(...args) as { cnt: number };
+  return Number(row?.cnt ?? 0);
+}
+
+export function listTrendPredictions(params: {
+  datasetId?: string;
+  modelId?: string;
+  status?: string;
+  direction?: string;
+  evaluationScope?: string;
+  transferMode?: string;
+  limit?: number;
+}): TrendPrediction[] {
+  const db = getDb();
+  const { where, args } = buildPredictionWhere(params);
+  const limit = Math.min(2000, Math.max(1, params.limit ?? 200));
   const rows = db
     .prepare(`SELECT payload_json FROM trend_predictions ${where} ORDER BY trigger_time_ms DESC LIMIT ?`)
     .all(...args, limit) as Array<{ payload_json: string }>;
   return rows.map((r) => parseJsonColumn<TrendPrediction>(r.payload_json, 'trend_predictions'));
+}
+
+export function listTrendPredictionsPaginated(params: {
+  datasetId?: string;
+  modelId?: string;
+  status?: string;
+  direction?: string;
+  evaluationScope?: string;
+  transferMode?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}): {
+  predictions: TrendPrediction[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+} {
+  const db = getDb();
+  const { where, args } = buildPredictionWhere(params);
+  const pageSize = Math.min(200, Math.max(5, Math.floor(params.pageSize ?? 50)));
+  const countRow = db
+    .prepare(`SELECT COUNT(*) AS cnt FROM trend_predictions ${where}`)
+    .get(...args) as { cnt: number };
+  const total = Number(countRow?.cnt ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(totalPages, Math.max(1, Math.floor(params.page ?? 1)));
+  const offset = (page - 1) * pageSize;
+
+  const rows = db
+    .prepare(`SELECT payload_json FROM trend_predictions ${where} ORDER BY trigger_time_ms DESC LIMIT ? OFFSET ?`)
+    .all(...args, pageSize, offset) as Array<{ payload_json: string }>;
+  return {
+    predictions: rows.map((r) => parseJsonColumn<TrendPrediction>(r.payload_json, 'trend_predictions')),
+    total,
+    page,
+    pageSize,
+    totalPages,
+  };
+}
+
+/** Batched cursor/offset scan across ALL pending predictions (no silent 500-row cap!). */
+export function listAllPendingTrendPredictions(datasetId?: string, batchSize = 500): TrendPrediction[] {
+  const db = getDb();
+  const out: TrendPrediction[] = [];
+  const step = Math.max(50, Math.min(1000, batchSize));
+  let offset = 0;
+  const where = datasetId ? "WHERE status = 'PENDING' AND dataset_id = ?" : "WHERE status = 'PENDING'";
+  while (true) {
+    const rows = (
+      datasetId
+        ? db
+            .prepare(`SELECT payload_json FROM trend_predictions ${where} ORDER BY trigger_time_ms ASC, id ASC LIMIT ? OFFSET ?`)
+            .all(datasetId, step, offset)
+        : db
+            .prepare(`SELECT payload_json FROM trend_predictions ${where} ORDER BY trigger_time_ms ASC, id ASC LIMIT ? OFFSET ?`)
+            .all(step, offset)
+    ) as Array<{ payload_json: string }>;
+    if (rows.length === 0) break;
+    for (const r of rows) {
+      out.push(parseJsonColumn<TrendPrediction>(r.payload_json, 'trend_predictions'));
+    }
+    if (rows.length < step) break;
+    offset += rows.length;
+  }
+  return out;
 }
 
 export function listTrendOutcomes(predictionIds?: string[]): TrendPredictionOutcome[] {
@@ -686,6 +846,163 @@ export function listTrendModelMetrics(modelId?: string): TrendModelMetrics[] {
   return rows.map((r) => parseJsonColumn<TrendModelMetrics>(r.payload_json, 'trend_model_metrics'));
 }
 
+// ── v14.1 Job Checkpoints CRUD ─────────────────────────────────────────────
+export function upsertJobCheckpoint(cp: TrendJobCheckpoint & { stagePayload?: unknown }): void {
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT INTO trend_job_checkpoints (
+        id, run_id, stage_name, stage_index, total_stages, status,
+        fingerprint, payload_json, started_at, completed_at, error_message
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(run_id, stage_name) DO UPDATE SET
+        status = excluded.status,
+        fingerprint = excluded.fingerprint,
+        payload_json = excluded.payload_json,
+        completed_at = excluded.completed_at,
+        error_message = excluded.error_message`
+    ).run(
+      cp.id,
+      cp.runId,
+      cp.stageName,
+      cp.stageIndex,
+      cp.totalStages,
+      cp.status,
+      cp.fingerprint,
+      cp.stagePayload !== undefined ? JSON.stringify(cp.stagePayload) : null,
+      cp.startedAt,
+      cp.completedAt,
+      cp.errorMessage
+    );
+  });
+}
+
+export function listJobCheckpoints(runId: string): TrendJobCheckpoint[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT id, run_id, stage_name, stage_index, total_stages, status,
+              fingerprint, started_at, completed_at, error_message
+       FROM trend_job_checkpoints
+       WHERE run_id = ?
+       ORDER BY stage_index ASC`
+    )
+    .all(runId) as Array<Record<string, unknown>>;
+  return rows.map((r) => ({
+    id: String(r.id),
+    runId: String(r.run_id),
+    stageName: String(r.stage_name),
+    stageIndex: Number(r.stage_index),
+    totalStages: Number(r.total_stages),
+    status: String(r.status) as TrendJobCheckpoint['status'],
+    fingerprint: String(r.fingerprint),
+    startedAt: Number(r.started_at),
+    completedAt: r.completed_at !== null && r.completed_at !== undefined ? Number(r.completed_at) : null,
+    errorMessage: r.error_message ? String(r.error_message) : null,
+  }));
+}
+
+export function getJobCheckpointPayload<T>(runId: string, stageName: string, expectedFingerprint: string): T | null {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT status, fingerprint, payload_json
+       FROM trend_job_checkpoints
+       WHERE run_id = ? AND stage_name = ?`
+    )
+    .get(runId, stageName) as { status: string; fingerprint: string; payload_json: string | null } | undefined;
+  if (!row || row.status !== 'completed' || row.fingerprint !== expectedFingerprint || !row.payload_json) {
+    return null;
+  }
+  return parseJsonColumn<T>(row.payload_json, `trend_job_checkpoints:${stageName}`);
+}
+
+export function deleteJobCheckpointsForRun(runId: string): void {
+  runInTransaction((db) => {
+    db.prepare('DELETE FROM trend_job_checkpoints WHERE run_id = ?').run(runId);
+  });
+}
+
+// ── v14.1 Immutable Final Holdout Evaluations CRUD ─────────────────────────
+export function getFinalHoldoutEvaluation(
+  splitId: string,
+  modelId: string,
+  modelVersion: number
+): TrendFinalHoldoutEvaluation | null {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT payload_json FROM trend_final_holdout_evaluations
+       WHERE split_id = ? AND model_id = ? AND model_version = ?`
+    )
+    .get(splitId, modelId, modelVersion) as { payload_json: string } | undefined;
+  return row ? parseJsonColumn<TrendFinalHoldoutEvaluation>(row.payload_json, 'trend_final_holdout_evaluations') : null;
+}
+
+/** Immutable insert: NEVER overwrites an existing Final Holdout evaluation for the same split/model/version. */
+export function saveFinalHoldoutEvaluation(
+  ev: TrendFinalHoldoutEvaluation
+): { inserted: boolean; record: TrendFinalHoldoutEvaluation } {
+  const existing = getFinalHoldoutEvaluation(ev.splitId, ev.modelId, ev.modelVersion);
+  if (existing) {
+    return { inserted: false, record: existing };
+  }
+  let inserted = false;
+  runInTransaction((db) => {
+    const res = db
+      .prepare(
+        `INSERT OR IGNORE INTO trend_final_holdout_evaluations (
+          id, split_id, dataset_id, symbol, timeframe, model_id, model_version,
+          model_fingerprint, config_hash, threshold, calibration_method,
+          predictions_count, resolved_count, audit_log_id, is_immutable,
+          payload_json, evaluated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+      )
+      .run(
+        ev.id,
+        ev.splitId,
+        ev.datasetId,
+        ev.symbol,
+        ev.timeframe,
+        ev.modelId,
+        ev.modelVersion,
+        ev.modelFingerprint,
+        ev.configHash,
+        ev.threshold,
+        ev.calibrationMethod,
+        ev.predictionsCount,
+        ev.resolvedCount,
+        ev.auditLogId,
+        JSON.stringify(ev),
+        ev.evaluatedAt
+      );
+    inserted = Number(res.changes ?? 0) > 0;
+  });
+  const record = inserted ? ev : getFinalHoldoutEvaluation(ev.splitId, ev.modelId, ev.modelVersion) ?? ev;
+  return { inserted, record };
+}
+
+export function listFinalHoldoutEvaluations(filters?: {
+  modelId?: string;
+  datasetId?: string;
+}): TrendFinalHoldoutEvaluation[] {
+  const db = getDb();
+  const clauses: string[] = [];
+  const args: string[] = [];
+  if (filters?.modelId) {
+    clauses.push('model_id = ?');
+    args.push(filters.modelId);
+  }
+  if (filters?.datasetId) {
+    clauses.push('dataset_id = ?');
+    args.push(filters.datasetId);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  const rows = db
+    .prepare(`SELECT payload_json FROM trend_final_holdout_evaluations ${where} ORDER BY evaluated_at DESC LIMIT 200`)
+    .all(...args) as Array<{ payload_json: string }>;
+  return rows.map((r) => parseJsonColumn<TrendFinalHoldoutEvaluation>(r.payload_json, 'trend_final_holdout_evaluations'));
+}
+
 export interface TrendForensicsBackupSlice {
   runs: TrendForensicsRun[];
   events: TrendEvent[];
@@ -699,6 +1016,8 @@ export interface TrendForensicsBackupSlice {
   predictions: TrendPrediction[];
   outcomes: TrendPredictionOutcome[];
   metrics: TrendModelMetrics[];
+  finalHoldoutEvaluations?: TrendFinalHoldoutEvaluation[];
+  jobCheckpoints?: TrendJobCheckpoint[];
 }
 
 export function exportTrendForensicsBackupSlice(): TrendForensicsBackupSlice {
@@ -707,6 +1026,26 @@ export function exportTrendForensicsBackupSlice(): TrendForensicsBackupSlice {
     const rows = db.prepare(sql).all() as Array<{ payload_json: string }>;
     return rows.map((r) => parseJsonColumn<T>(r.payload_json, ctx));
   };
+  const cpRows = db
+    .prepare(
+      `SELECT id, run_id, stage_name, stage_index, total_stages, status,
+              fingerprint, started_at, completed_at, error_message
+       FROM trend_job_checkpoints`
+    )
+    .all() as Array<Record<string, unknown>>;
+  const jobCheckpoints: TrendJobCheckpoint[] = cpRows.map((r) => ({
+    id: String(r.id),
+    runId: String(r.run_id),
+    stageName: String(r.stage_name),
+    stageIndex: Number(r.stage_index),
+    totalStages: Number(r.total_stages),
+    status: String(r.status) as TrendJobCheckpoint['status'],
+    fingerprint: String(r.fingerprint),
+    startedAt: Number(r.started_at),
+    completedAt: r.completed_at !== null && r.completed_at !== undefined ? Number(r.completed_at) : null,
+    errorMessage: r.error_message ? String(r.error_message) : null,
+  }));
+
   return {
     runs: grab<TrendForensicsRun>('SELECT payload_json FROM trend_forensics_runs', 'trend_forensics_runs'),
     events: grab<TrendEvent>('SELECT payload_json FROM trend_events', 'trend_events'),
@@ -720,6 +1059,11 @@ export function exportTrendForensicsBackupSlice(): TrendForensicsBackupSlice {
     predictions: grab<TrendPrediction>('SELECT payload_json FROM trend_predictions', 'trend_predictions'),
     outcomes: grab<TrendPredictionOutcome>('SELECT payload_json FROM trend_prediction_outcomes', 'trend_prediction_outcomes'),
     metrics: grab<TrendModelMetrics>('SELECT payload_json FROM trend_model_metrics', 'trend_model_metrics'),
+    finalHoldoutEvaluations: grab<TrendFinalHoldoutEvaluation>(
+      'SELECT payload_json FROM trend_final_holdout_evaluations',
+      'trend_final_holdout_evaluations'
+    ),
+    jobCheckpoints,
   };
 }
 
@@ -737,7 +1081,9 @@ export function clearTrendForensicsTablesForReplace(): void {
     db.prepare('DELETE FROM trend_genomes').run();
     db.prepare('DELETE FROM trend_feature_snapshots').run();
     db.prepare('DELETE FROM trend_events').run();
+    db.prepare('DELETE FROM trend_job_checkpoints').run();
     db.prepare('DELETE FROM trend_forensics_runs').run();
+    // Preserve trend_final_holdout_evaluations & holdout_access_logs monotonically — NEVER erase immutable audit records!
   });
 }
 
@@ -755,6 +1101,8 @@ export function restoreTrendForensicsBackupSlice(slice: TrendForensicsBackupSlic
   if (slice.predictions?.length) insertTrendPredictions(slice.predictions);
   if (slice.outcomes?.length) commitResolvedOutcomes(slice.outcomes);
   for (const met of slice.metrics ?? []) saveTrendModelMetrics(met);
+  for (const ev of slice.finalHoldoutEvaluations ?? []) saveFinalHoldoutEvaluation(ev);
+  for (const cp of slice.jobCheckpoints ?? []) upsertJobCheckpoint(cp);
   runInTransaction((db) => {
     const insEv = db.prepare(
       `INSERT OR IGNORE INTO trend_events (
@@ -767,7 +1115,7 @@ export function restoreTrendForensicsBackupSlice(slice: TrendForensicsBackupSlic
     for (const ev of slice.events ?? []) {
       insEv.run(
         ev.id, ev.runId, ev.datasetId, ev.symbol, ev.timeframe, ev.direction,
-        ev.retrospectiveStartTime, ev.firstKnownAt, ev.retrospectiveEndTime, ev.endConfirmedAt,
+        ev.retrospectiveStartTime, ev.firstKnownAt ?? 0, ev.retrospectiveEndTime, ev.endConfirmedAt,
         ev.movePct, ev.moveAtr, ev.agreementCount, ev.consensusConfidence, ev.splitSegment,
         ev.genomeId ?? null, JSON.stringify(ev)
       );

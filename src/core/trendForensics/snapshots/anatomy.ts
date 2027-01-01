@@ -71,9 +71,11 @@ export function buildTrendStageSnapshots(params: {
     }
 
     const dur = Math.max(1, ev.retrospectiveEndIdx - ev.retrospectiveStartIdx);
-    // 2. Early trigger (at causal firstKnownIdx)
-    const earlySnap = makeSnap(ev, 'early_trigger', ev.firstKnownIdx - ev.retrospectiveStartIdx, ev.firstKnownIdx);
-    if (earlySnap) snapshots.push(earlySnap);
+    // 2. Early trigger (STRICTLY at causal firstKnownIdx — skipped for label-only events!)
+    if (ev.firstKnownIdx !== null) {
+      const earlySnap = makeSnap(ev, 'early_trigger', ev.firstKnownIdx - ev.retrospectiveStartIdx, ev.firstKnownIdx);
+      if (earlySnap) snapshots.push(earlySnap);
+    }
 
     // 3. Initial impulse (~25% of trend)
     const impIdx = Math.min(ev.retrospectiveEndIdx, ev.retrospectiveStartIdx + Math.max(1, Math.round(dur * 0.25)));

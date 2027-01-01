@@ -90,8 +90,18 @@ export function TrendEventExplorer({ events, onOpenEventOnChart }: TrendEventExp
                       </span>
                     </td>
                     <td className="px-3 py-2 text-slate-300 tabular-nums">{formatFaTime(ev.retrospectiveStartTime)}</td>
-                    <td className="px-3 py-2 text-sky-300 tabular-nums">{formatFaTime(ev.firstKnownAt)}</td>
-                    <td className="px-3 py-2 tabular-nums text-slate-300">{ev.confirmationLagBars} کندل</td>
+                    <td className="px-3 py-2 tabular-nums">
+                      {ev.firstKnownAt !== null ? (
+                        <span className="text-sky-300">{formatFaTime(ev.firstKnownAt)}</span>
+                      ) : (
+                        <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-400">
+                          Label-Only
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 tabular-nums text-slate-300">
+                      {ev.confirmationLagBars !== null ? `${ev.confirmationLagBars} کندل` : '—'}
+                    </td>
                     <td className="px-3 py-2 tabular-nums text-slate-200">{ev.movePct.toFixed(2)}% ({ev.moveAtr.toFixed(1)} ATR)</td>
                     <td className="px-3 py-2 tabular-nums text-slate-300">{ev.durationBars}</td>
                     <td className="px-3 py-2 tabular-nums text-slate-300">

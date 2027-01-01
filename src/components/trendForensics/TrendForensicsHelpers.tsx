@@ -65,12 +65,39 @@ export function PredictionStatusBadge({ status }: { status: TrendPredictionStatu
         ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
         : status === 'PENDING'
           ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
-          : 'bg-slate-700/40 text-slate-300 border-slate-600/40';
+          : status === 'AMBIGUOUS'
+            ? 'bg-violet-500/15 text-violet-300 border-violet-500/35'
+            : 'bg-slate-700/40 text-slate-300 border-slate-600/40';
   return (
     <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${cls}`}>
       {PREDICTION_STATUS_LABELS_FA[status] ?? status}
     </span>
   );
+}
+
+export function NullMarketBadge({ status }: { status?: 'PASS' | 'FAIL' | 'INCONCLUSIVE' | null }) {
+  if (status === 'PASS') {
+    return (
+      <span className="inline-flex items-center rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300">
+        موفق (PASS)
+      </span>
+    );
+  }
+  if (status === 'FAIL') {
+    return (
+      <span className="inline-flex items-center rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-300">
+        ناموفق (FAIL)
+      </span>
+    );
+  }
+  if (status === 'INCONCLUSIVE') {
+    return (
+      <span className="inline-flex items-center rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-200">
+        نامشخص (INCONCLUSIVE)
+      </span>
+    );
+  }
+  return <span className="text-slate-400 text-xs">اجرانشده</span>;
 }
 
 export function ModelStatusBadge({ status }: { status: TrendModelStatus }) {

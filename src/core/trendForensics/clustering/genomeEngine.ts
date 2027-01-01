@@ -1,5 +1,6 @@
 import type { Candle } from '../../../types/market';
 import type {
+  MatrixProfileCoverage,
   TrendClusteringMethodId,
   TrendDirection,
   TrendEvent,
@@ -16,6 +17,7 @@ import { computeEffectiveSampleSize } from '../../research/eventStudy';
 import { createMulberry32 } from '../../research/nullMarket';
 import {
   TREND_FORENSICS_SCHEMA_VERSION,
+  TREND_SCALER_VERSION,
   clamp,
   finiteMean,
   finiteStd,
@@ -69,7 +71,10 @@ export function fitDiscoveryScaler(
 
   return {
     method,
-    featureIds,
+    scalerVersion: TREND_SCALER_VERSION,
+    featureIds: [...featureIds],
+    featureOrdering: [...featureIds],
+    missingValueHandling: 'preserve_null_missing_aware',
     centers,
     scales,
     missingRatePct,
@@ -78,13 +83,35 @@ export function fitDiscoveryScaler(
   };
 }
 
+/** Validate scaler schema & feature ordering lock (throws instead of silent mismatch). */
+export function assertScalerCompatible(scaler: TrendScalerParams, expectedFeatureIds?: string[]): void {
+  if (!scaler || !Array.isArray(scaler.featureIds)) {
+    throw new Error('اسکیلر مدل نامعتبر است (featureIds یافت نشد).');
+  }
+  if (scaler.scalerVersion !== undefined && scaler.scalerVersion !== TREND_SCALER_VERSION) {
+    throw new Error(`عدم تطابق نسخه اسکیلر (${scaler.scalerVersion} ≠ ${TREND_SCALER_VERSION}).`);
+  }
+  const ordering = scaler.featureOrdering ?? scaler.featureIds;
+  if (expectedFeatureIds) {
+    if (ordering.length !== expectedFeatureIds.length) {
+      throw new Error(`عدم تطابق تعداد ویژگی‌های اسکیلر (${ordering.length} در برابر ${expectedFeatureIds.length}).`);
+    }
+    for (let i = 0; i < ordering.length; i++) {
+      if (ordering[i] !== expectedFeatureIds[i]) {
+        throw new Error(`عدم تطابق ترتیب ویژگی‌های اسکیلر در اندیس ${i}: ${ordering[i]} ≠ ${expectedFeatureIds[i]}`);
+      }
+    }
+  }
+}
+
 /** Transform a single feature vector using a pre-fit scaler (NO refitting, preserves nulls). */
 export function applyScaler(
   row: Record<string, number | null>,
   scaler: TrendScalerParams
 ): Record<string, number | null> {
+  const ordering = scaler.featureOrdering ?? scaler.featureIds;
   const out: Record<string, number | null> = {};
-  for (const fid of scaler.featureIds) {
+  for (const fid of ordering) {
     const v = row[fid];
     if (v === null || v === undefined || !Number.isFinite(v)) {
       out[fid] = null;
@@ -179,102 +206,194 @@ export function extractCausalCloseSequence(candles: Candle[], endIdxInclusive: n
   return zNormalizeSequence(raw);
 }
 
-/** Multi-length Matrix Profile (simplified exact Euclidean distance profile for motifs & discords). */
+/**
+ * Chunked full-history sliding-window Matrix Profile with overlap matching subsequence length
+ * so boundary motifs/discords are NOT missed, with explicit coverage metadata.
+ */
+export function computeMatrixProfileMotifsWithCoverage(params: {
+  candles: Candle[];
+  motifLengths: number[];
+  chunkSize?: number;
+  maxChunks?: number;
+}): { items: TrendMotifOrDiscord[]; coverage: MatrixProfileCoverage } {
+  const { candles, motifLengths } = params;
+  const totalBars = candles.length;
+  const maxLen = motifLengths.length > 0 ? Math.max(...motifLengths) : 16;
+  const chunkSize = Math.max(180, Math.min(480, params.chunkSize ?? 320));
+  const overlapBars = Math.max(maxLen, 16);
+  const maxChunks = Math.max(1, params.maxChunks ?? 24);
+  const items: TrendMotifOrDiscord[] = [];
+
+  if (totalBars < 30 || motifLengths.length === 0) {
+    return {
+      items,
+      coverage: {
+        totalBars,
+        processedBars: 0,
+        processedTimeRange: null,
+        chunkCount: 0,
+        chunkSize,
+        overlapBars,
+        motifsCount: 0,
+        discordsCount: 0,
+        skippedDueToLimits: false,
+        noteFa: 'تعداد کندل‌ها برای محاسبه Matrix Profile کافی نیست.',
+      },
+    };
+  }
+
+  const step = Math.max(chunkSize - overlapBars, overlapBars * 2);
+  let start = 0;
+  let chunkCount = 0;
+  let skippedDueToLimits = false;
+  let lastCoveredEnd = 0;
+
+  // Keep globally best motif (min distance) & best discord (max nearest-neighbor distance) per length
+  const bestMotifByLen = new Map<number, { dist: number; item: TrendMotifOrDiscord }>();
+  const bestDiscordByLen = new Map<number, { dist: number; item: TrendMotifOrDiscord }>();
+
+  while (start < totalBars) {
+    if (chunkCount >= maxChunks) {
+      skippedDueToLimits = true;
+      break;
+    }
+    const end = Math.min(totalBars, start + chunkSize);
+    const sub = candles.slice(start, end);
+    chunkCount++;
+    lastCoveredEnd = Math.max(lastCoveredEnd, end);
+
+    for (const len of motifLengths) {
+      if (sub.length < len * 3) continue;
+      const stride = sub.length > 260 ? 2 : 1;
+      const seqs: Array<{ idx: number; norm: number[] }> = [];
+      for (let i = 0; i <= sub.length - len; i += stride) {
+        const raw = new Array<number>(len);
+        for (let k = 0; k < len; k++) raw[k] = sub[i + k].close;
+        seqs.push({ idx: i, norm: zNormalizeSequence(raw) });
+      }
+      if (seqs.length < 6) continue;
+
+      let chunkMotifDist = Infinity;
+      let chunkMotifPair: [number, number] = [0, 1];
+      let chunkDiscordDist = -1;
+      let chunkDiscordIdx = 0;
+
+      for (let i = 0; i < seqs.length; i++) {
+        let nearest = Infinity;
+        let nearestJ = -1;
+        for (let j = 0; j < seqs.length; j++) {
+          if (Math.abs(seqs[i].idx - seqs[j].idx) < len) continue;
+          let sq = 0;
+          for (let k = 0; k < len; k++) {
+            const d = seqs[i].norm[k] - seqs[j].norm[k];
+            sq += d * d;
+          }
+          const dist = Math.sqrt(sq / len);
+          if (dist < nearest) {
+            nearest = dist;
+            nearestJ = j;
+          }
+        }
+        if (nearestJ >= 0) {
+          if (nearest < chunkMotifDist) {
+            chunkMotifDist = nearest;
+            chunkMotifPair = [i, nearestJ];
+          }
+          if (nearest > chunkDiscordDist) {
+            chunkDiscordDist = nearest;
+            chunkDiscordIdx = i;
+          }
+        }
+      }
+
+      const mA = seqs[chunkMotifPair[0]];
+      const mB = seqs[chunkMotifPair[1]];
+      if (mA && mB && Number.isFinite(chunkMotifDist)) {
+        const prev = bestMotifByLen.get(len);
+        if (!prev || chunkMotifDist < prev.dist) {
+          const delta = mA.norm[len - 1] - mA.norm[0];
+          bestMotifByLen.set(len, {
+            dist: chunkMotifDist,
+            item: {
+              id: `motif_${len}_${start + mA.idx}`,
+              kind: 'motif',
+              lengthBars: len,
+              primaryStartIdx: start + mA.idx,
+              primaryStartTimeMs: candles[start + mA.idx].openTime,
+              matchStartIdx: start + mB.idx,
+              matchStartTimeMs: candles[start + mB.idx].openTime,
+              distance: Number(chunkMotifDist.toFixed(4)),
+              directionHint: delta > 0.4 ? 'bullish' : delta < -0.4 ? 'bearish' : 'neutral',
+              normalizedPattern: mA.norm.map((v) => Number(v.toFixed(3))),
+              descriptionFa: `موتیف تکرارشونده ${len} کندلی (فاصله نرمال‌شده ${chunkMotifDist.toFixed(2)}، پوشش کل تاریخچه)`,
+            },
+          });
+        }
+      }
+
+      const disc = seqs[chunkDiscordIdx];
+      if (disc && chunkDiscordDist > 0) {
+        const prev = bestDiscordByLen.get(len);
+        if (!prev || chunkDiscordDist > prev.dist) {
+          const delta = disc.norm[len - 1] - disc.norm[0];
+          bestDiscordByLen.set(len, {
+            dist: chunkDiscordDist,
+            item: {
+              id: `discord_${len}_${start + disc.idx}`,
+              kind: 'discord',
+              lengthBars: len,
+              primaryStartIdx: start + disc.idx,
+              primaryStartTimeMs: candles[start + disc.idx].openTime,
+              matchStartIdx: null,
+              matchStartTimeMs: null,
+              distance: Number(chunkDiscordDist.toFixed(4)),
+              directionHint: delta > 0.4 ? 'bullish' : delta < -0.4 ? 'bearish' : 'neutral',
+              normalizedPattern: disc.norm.map((v) => Number(v.toFixed(3))),
+              descriptionFa: `الگوی نادر/دیسکورد ${len} کندلی (بیشترین فاصله تا همسایه نزدیک در چانک: ${chunkDiscordDist.toFixed(2)})`,
+            },
+          });
+        }
+      }
+    }
+
+    if (end >= totalBars) break;
+    start += step;
+  }
+
+  for (const m of bestMotifByLen.values()) items.push(m.item);
+  for (const d of bestDiscordByLen.values()) items.push(d.item);
+
+  return {
+    items,
+    coverage: {
+      totalBars,
+      processedBars: lastCoveredEnd,
+      processedTimeRange:
+        lastCoveredEnd > 0 ? [candles[0].openTime, candles[Math.min(totalBars - 1, lastCoveredEnd - 1)].closeTime] : null,
+      chunkCount,
+      chunkSize,
+      overlapBars,
+      motifsCount: bestMotifByLen.size,
+      discordsCount: bestDiscordByLen.size,
+      skippedDueToLimits,
+      noteFa: skippedDueToLimits
+        ? `به دلیل سقف تعداد چانک‌ها (${maxChunks})، ${lastCoveredEnd} از ${totalBars} کندل پردازش شد.`
+        : `تمام ${totalBars} کندل در ${chunkCount} چانک با هم‌پوشانی ${overlapBars} کندلی پردازش شد.`,
+    },
+  };
+}
+
+/** Backwards-compatible helper returning motif/discord items directly. */
 export function computeMatrixProfileMotifs(params: {
   candles: Candle[];
   motifLengths: number[];
   maxBars?: number;
 }): TrendMotifOrDiscord[] {
-  const { candles, motifLengths } = params;
-  const limit = Math.min(candles.length, params.maxBars ?? 420);
-  const startOffset = Math.max(0, candles.length - limit);
-  const sub = candles.slice(startOffset);
-  const results: TrendMotifOrDiscord[] = [];
-  if (sub.length < 30) return results;
-
-  for (const len of motifLengths) {
-    if (sub.length < len * 3) continue;
-    const stride = sub.length > 260 ? 2 : 1;
-    const seqs: Array<{ idx: number; norm: number[] }> = [];
-    for (let i = 0; i <= sub.length - len; i += stride) {
-      const raw = new Array<number>(len);
-      for (let k = 0; k < len; k++) raw[k] = sub[i + k].close;
-      seqs.push({ idx: i, norm: zNormalizeSequence(raw) });
-    }
-    if (seqs.length < 6) continue;
-
-    let bestMotifDist = Infinity;
-    let bestMotifPair: [number, number] = [0, 1];
-    let bestDiscordDist = -1;
-    let bestDiscordIdx = 0;
-
-    for (let i = 0; i < seqs.length; i++) {
-      let nearest = Infinity;
-      let nearestJ = -1;
-      for (let j = 0; j < seqs.length; j++) {
-        if (Math.abs(seqs[i].idx - seqs[j].idx) < len) continue;
-        let sq = 0;
-        for (let k = 0; k < len; k++) {
-          const d = seqs[i].norm[k] - seqs[j].norm[k];
-          sq += d * d;
-        }
-        const dist = Math.sqrt(sq / len);
-        if (dist < nearest) {
-          nearest = dist;
-          nearestJ = j;
-        }
-      }
-      if (nearestJ >= 0) {
-        if (nearest < bestMotifDist) {
-          bestMotifDist = nearest;
-          bestMotifPair = [i, nearestJ];
-        }
-        if (nearest > bestDiscordDist) {
-          bestDiscordDist = nearest;
-          bestDiscordIdx = i;
-        }
-      }
-    }
-
-    const mA = seqs[bestMotifPair[0]];
-    const mB = seqs[bestMotifPair[1]];
-    if (mA && mB && Number.isFinite(bestMotifDist)) {
-      const delta = mA.norm[len - 1] - mA.norm[0];
-      results.push({
-        id: `motif_${len}_${startOffset + mA.idx}`,
-        kind: 'motif',
-        lengthBars: len,
-        primaryStartIdx: startOffset + mA.idx,
-        primaryStartTimeMs: candles[startOffset + mA.idx].openTime,
-        matchStartIdx: startOffset + mB.idx,
-        matchStartTimeMs: candles[startOffset + mB.idx].openTime,
-        distance: Number(bestMotifDist.toFixed(4)),
-        directionHint: delta > 0.4 ? 'bullish' : delta < -0.4 ? 'bearish' : 'neutral',
-        normalizedPattern: mA.norm.map((v) => Number(v.toFixed(3))),
-        descriptionFa: `موتیف تکرارشونده ${len} کندلی (فاصله نرمال‌شده ${bestMotifDist.toFixed(2)})`,
-      });
-    }
-
-    const disc = seqs[bestDiscordIdx];
-    if (disc && bestDiscordDist > 0) {
-      const delta = disc.norm[len - 1] - disc.norm[0];
-      results.push({
-        id: `discord_${len}_${startOffset + disc.idx}`,
-        kind: 'discord',
-        lengthBars: len,
-        primaryStartIdx: startOffset + disc.idx,
-        primaryStartTimeMs: candles[startOffset + disc.idx].openTime,
-        matchStartIdx: null,
-        matchStartTimeMs: null,
-        distance: Number(bestDiscordDist.toFixed(4)),
-        directionHint: delta > 0.4 ? 'bullish' : delta < -0.4 ? 'bearish' : 'neutral',
-        normalizedPattern: disc.norm.map((v) => Number(v.toFixed(3))),
-        descriptionFa: `الگوی نادر/دیسکورد ${len} کندلی (بیشترین فاصله تا سایر بخش‌ها: ${bestDiscordDist.toFixed(2)})`,
-      });
-    }
-  }
-
-  return results;
+  return computeMatrixProfileMotifsWithCoverage({
+    candles: params.candles,
+    motifLengths: params.motifLengths,
+    chunkSize: params.maxBars ? Math.max(180, Math.min(480, params.maxBars)) : 320,
+  }).items;
 }
 
 /** Discriminative Shapelet extractor separating pre-trend sequences from matched controls. */
@@ -618,23 +737,39 @@ export function discoverTrendGenomes(params: {
       const topLabel = candidateFeats[0]?.labelFa ?? 'ساختار بازار';
       const fingerprint = stableFingerprint({ direction, featureIds, repVector, repSeq });
 
+      // Compute REAL lifecycle distribution strictly from existing snapshots of member events (NO equal/dummy fill!)
+      const memberIdSet = new Set(memberEvents.map((e) => e.id));
       const lifecycleDistribution: Record<TrendStageId, number> = {
-        pre_trend: memberEvents.length,
-        early_trigger: memberEvents.length,
-        initial_impulse: memberEvents.length,
-        trend_development: memberEvents.length,
-        maturity_exhaustion: memberEvents.length,
-        termination_reversal: memberEvents.length,
+        pre_trend: 0,
+        early_trigger: 0,
+        initial_impulse: 0,
+        trend_development: 0,
+        maturity_exhaustion: 0,
+        termination_reversal: 0,
       };
+      const stageSeenEvent = new Map<TrendStageId, Set<string>>();
+      for (const snap of trendSnapshots) {
+        if (!snap.eventId || !memberIdSet.has(snap.eventId)) continue;
+        let set = stageSeenEvent.get(snap.stage);
+        if (!set) {
+          set = new Set<string>();
+          stageSeenEvent.set(snap.stage, set);
+        }
+        set.add(snap.eventId);
+      }
+      for (const [st, set] of stageSeenEvent.entries()) {
+        lifecycleDistribution[st] = set.size;
+      }
 
       dirGenomes.push({
         id: gid,
         runId,
         name: `خانواده ${direction === 'bullish' ? 'صعودی' : 'نزولی'} #${cIdx + 1}`,
         direction,
-        descriptionFa: `الگوی پیش‌روند ${direction === 'bullish' ? 'صعودی' : 'نزولی'} مبتنی بر ${topLabel} و ${featureIds.length} ویژگی علّی (${memberEvents.length} نمونه در Discovery)`,
+        descriptionFa: `الگوی پیش‌روند ${direction === 'bullish' ? 'صعودی' : 'نزولی'} مبتنی بر ${topLabel} و ${featureIds.length} ویژگی علّی (${memberEvents.length} نمونه عضو در Discovery)`,
         clusteringMethod,
         memberCount: memberEvents.length,
+        memberEventIds: memberEvents.map((e) => e.id),
         effectiveSampleSize: effN,
         medoidEventId: medoidEv.id,
         featureIds,
@@ -642,6 +777,12 @@ export function discoverTrendGenomes(params: {
         representativeSequence: repSeq,
         featureRanges: featRanges,
         avgInternalSimilarity: avgSim,
+        clusterCohesion: avgSim,
+        directionConsistencyPct: 100, // Discovery cluster members are grouped by direction
+        outcomeConsistencyPct: 0,
+        blockStabilityPct: 0,
+        structurallyConsistent: avgSim >= 0.4 && memberEvents.length >= 4,
+        validationEvidenceSummaryFa: 'هنوز شواهد مستقل Validation ارزیابی نشده است.',
         symbols: Array.from(new Set(memberEvents.map((e) => e.symbol))),
         timeframes: Array.from(new Set(memberEvents.map((e) => e.timeframe))),
         lifecycleDistribution,
@@ -702,20 +843,72 @@ export function discoverTrendGenomes(params: {
       if (vList.length > 0) {
         const vMove = finiteMean(vList.map((v) => v.movePct)) ?? 0;
         const vAtr = finiteMean(vList.map((v) => v.moveAtr)) ?? 0;
-        const consistency = Math.min(100, Math.round((vList.filter((v) => v.similarityToMedoid >= 0.38).length / vList.length) * 100));
+        const clusterCohesion = Number((finiteMean(vList.map((v) => v.similarityToMedoid)) ?? 0).toFixed(3));
+        const directionConsistency = Math.min(
+          100,
+          Math.round((vList.filter((v) => v.similarityToMedoid >= 0.38).length / vList.length) * 100)
+        );
+        // Outcome consistency: fraction of Validation instances reaching meaningful move (>= 1.0 ATR)
+        const outcomeConsistency = Math.min(
+          100,
+          Math.round((vList.filter((v) => v.moveAtr >= 1.0).length / vList.length) * 100)
+        );
+
+        // REAL independent temporal block stability over chronologically ordered validation instances
+        const ordered = [...vList].sort((a, b) => a.retrospectiveStartTime - b.retrospectiveStartTime);
+        let blocksCount = 0;
+        let stableBlocks = 0;
+        if (ordered.length >= 4) {
+          blocksCount = ordered.length >= 9 ? 3 : 2;
+          for (let b = 0; b < blocksCount; b++) {
+            const lo = Math.floor((b * ordered.length) / blocksCount);
+            const hi = Math.floor(((b + 1) * ordered.length) / blocksCount);
+            const sl = ordered.slice(lo, hi);
+            if (sl.length === 0) continue;
+            const blockMeanAtr = finiteMean(sl.map((x) => x.moveAtr)) ?? 0;
+            const blockMeanSim = finiteMean(sl.map((x) => x.similarityToMedoid)) ?? 0;
+            if (blockMeanAtr >= 1.0 && blockMeanSim >= 0.35) stableBlocks++;
+          }
+        }
+        const blockStabilityPct =
+          blocksCount > 0 ? Number(((stableBlocks / blocksCount) * 100).toFixed(1)) : 0;
+        const hasIndependentEvidence =
+          vList.length >= 5 &&
+          blocksCount >= 2 &&
+          blockStabilityPct >= 66 &&
+          outcomeConsistency >= 60 &&
+          (g.discoveryStats.bestFdrQValue ?? 1) <= 0.1;
+
+        g.clusterCohesion = clusterCohesion;
+        g.directionConsistencyPct = directionConsistency;
+        g.outcomeConsistencyPct = outcomeConsistency;
+        g.blockStabilityPct = blockStabilityPct;
+        g.structurallyConsistent = directionConsistency >= 55 && clusterCohesion >= 0.4;
         g.validationStats = {
           eventCount: vList.length,
           avgMovePct: Number(vMove.toFixed(3)),
           avgMoveAtr: Number(vAtr.toFixed(3)),
-          directionConsistencyPct: consistency,
-          blockStabilityPct: consistency,
+          directionConsistencyPct: directionConsistency,
+          outcomeConsistencyPct: outcomeConsistency,
+          clusterCohesion,
+          blockStabilityPct,
+          blocksCount,
+          hasIndependentEvidence,
         };
-        g.validityStatus =
-          vList.length >= 3 && consistency >= 55 && (g.discoveryStats.bestFdrQValue ?? 1) <= 0.15
-            ? 'validated'
-            : vList.length >= 2 && consistency >= 40
-              ? 'candidate'
-              : 'weak';
+
+        if (hasIndependentEvidence) {
+          g.validityStatus = 'validated';
+          g.validationEvidenceSummaryFa = `تاییدشده با شواهد مستقل Validation: ${vList.length} نمونه در ${blocksCount} بلوک زمانی (پایداری بلوکی ${blockStabilityPct}%، سازگاری پیامد ${outcomeConsistency}%).`;
+        } else if (g.structurallyConsistent && vList.length >= 2) {
+          g.validityStatus = 'structurally_consistent';
+          g.validationEvidenceSummaryFa = `از نظر ساختاری سازگار است (همبستگی خوشه ${clusterCohesion})، اما هنوز شواهد آماری/بلوکی کافی برای وضعیت Validated ندارد.`;
+        } else if (vList.length >= 2 && directionConsistency >= 40) {
+          g.validityStatus = 'candidate';
+          g.validationEvidenceSummaryFa = `کاندید اولیه با ${vList.length} نمونه Validation؛ نیازمند داده بیشتر یا آزمون پایداری.`;
+        } else {
+          g.validityStatus = 'weak';
+          g.validationEvidenceSummaryFa = `شواهد Validation ضعیف است (${vList.length} نمونه، پایداری بلوکی ${blockStabilityPct}%).`;
+        }
       }
       genomes.push(g);
     }

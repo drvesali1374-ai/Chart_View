@@ -122,7 +122,7 @@ async function startServer() {
   recoverOrphanedDiscoverySessions();
   recoverOrphanedTrendForensicsRuns();
   try {
-    resolvePendingTrendPredictionsForDataset();
+    resolvePendingTrendPredictionsForDataset({ scope: 'live_forward' });
   } catch {
     // Keep startup resilient if no pending predictions exist
   }

@@ -1,11 +1,12 @@
-import { Cpu, ShieldCheck, Sparkles } from 'lucide-react';
+import { Cpu, FlaskConical, ShieldCheck, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import type { TrendExperiment, TrendHypothesis, TrendNullMarketReport } from '../../types/trendForensics';
 import {
   proposeTrendHypothesesRemote,
   runTrendNullMarketRemote,
+  testTrendHypothesisRemote,
 } from '../../services/trendForensicsApi';
-import { formatFaTime } from './TrendForensicsHelpers';
+import { NullMarketBadge, formatFaTime } from './TrendForensicsHelpers';
 
 interface TrendAIResearcherProps {
   activeRunId?: string;
@@ -15,6 +16,16 @@ interface TrendAIResearcherProps {
   onRefresh: () => Promise<void>;
 }
 
+const HYP_STATUS_META: Record<string, { label: string; cls: string }> = {
+  not_tested: { label: 'آزمون‌نشده', cls: 'border-slate-700 bg-slate-900 text-slate-400' },
+  hypothesis: { label: 'فرضیه خام', cls: 'border-slate-700 bg-slate-900 text-slate-400' },
+  test_running: { label: 'در حال آزمون', cls: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300' },
+  supported: { label: 'پشتیبانی‌شده (FDR)', cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' },
+  rejected: { label: 'ردشده', cls: 'border-rose-500/40 bg-rose-500/10 text-rose-300' },
+  inconclusive: { label: 'نامشخص', cls: 'border-amber-500/40 bg-amber-500/10 text-amber-200' },
+  draft: { label: 'پیش‌نویس', cls: 'border-slate-700 bg-slate-900 text-slate-400' },
+};
+
 export function TrendAIResearcher({
   activeRunId,
   aiConfigured,
@@ -23,6 +34,7 @@ export function TrendAIResearcher({
   onRefresh,
 }: TrendAIResearcherProps) {
   const [busy, setBusy] = useState<'offline' | 'gemini' | 'null' | null>(null);
+  const [testingId, setTestingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nullReport, setNullReport] = useState<TrendNullMarketReport | null>(null);
 
@@ -52,13 +64,26 @@ export function TrendAIResearcher({
     }
   };
 
+  const handleTestHypothesis = async (hypId: string) => {
+    setTestingId(hypId);
+    setError(null);
+    try {
+      await testTrendHypothesisRemote(hypId);
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطا در اجرای آزمون قطعی فرضیه');
+    } finally {
+      setTestingId(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-slate-800 bg-[#111827] p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="text-sm font-medium text-slate-100">پژوهشگر آفلاین قطعی و Gemini (با طرحواره مشترک فرضیه)</div>
           <p className="text-xs text-slate-400">
-            هوش مصنوعی فقط خلاصه آماری فشرده (Evidence Packet) دریافت می‌کند و اجازه ساخت عدد یا اجرای کد ندارد.
+            فرضیه‌های هوش مصنوعی همواره با وضعیت «آزمون‌نشده» ثبت می‌شوند و تنها با آزمون قطعی به وضعیت نهایی می‌رسند.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -87,32 +112,72 @@ export function TrendAIResearcher({
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs text-slate-200 cursor-pointer"
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            {busy === 'null' ? 'در حال اجرا...' : 'آزمون Null-Market'}
+            {busy === 'null' ? 'در حال اجرا...' : 'آزمون Null-Market (۶ بذر)'}
           </button>
         </div>
       </div>
 
       {error && <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{error}</div>}
       {nullReport && (
-        <div className={`rounded-xl border px-4 py-3 text-xs ${nullReport.passedSanityCheck ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200' : 'border-amber-500/35 bg-amber-500/10 text-amber-200'}`}>
-          {nullReport.summaryFa} (نرخ کشف کاذب تقریبی: {nullReport.nullFalseDiscoveryRatePct}%)
+        <div
+          className={`rounded-xl border px-4 py-3 text-xs space-y-1.5 ${
+            nullReport.status === 'PASS'
+              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+              : nullReport.status === 'INCONCLUSIVE'
+                ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                : 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <NullMarketBadge status={nullReport.status ?? (nullReport.passedSanityCheck ? 'PASS' : 'FAIL')} />
+            <span className="tabular-nums text-[11px] opacity-85">
+              واقعی: {nullReport.realFdrSurvivorsCount} · میانگین تصادفی: {nullReport.nullAvgFdrSurvivorsCount}
+              {nullReport.nullCiHigh !== undefined ? ` (CI بالا=${nullReport.nullCiHigh})` : ''}
+              {nullReport.succeededSeeds !== undefined ? ` · بذرهای موفق: ${nullReport.succeededSeeds}/${nullReport.runsCount}` : ''}
+            </span>
+          </div>
+          <div>{nullReport.summaryFa}</div>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        {hypotheses.map((h) => (
-          <div key={h.id} className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-sm font-semibold text-slate-100">{h.titleFa}</div>
-              <span className={`rounded px-2 py-0.5 text-[10px] whitespace-nowrap ${h.source === 'gemini_ai' ? 'bg-violet-500/20 text-violet-300' : 'bg-sky-500/20 text-sky-300'}`}>
-                {h.source === 'gemini_ai' ? 'Gemini AI' : 'موتور آفلاین'}
-              </span>
+        {hypotheses.map((h) => {
+          const st = HYP_STATUS_META[h.status] ?? HYP_STATUS_META.not_tested;
+          return (
+            <div key={h.id} className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="text-sm font-semibold text-slate-100">{h.titleFa}</div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className={`rounded border px-1.5 py-0.5 text-[10px] whitespace-nowrap ${st.cls}`}>
+                    {st.label}
+                  </span>
+                  <span className={`rounded px-2 py-0.5 text-[10px] whitespace-nowrap ${h.source === 'gemini_ai' ? 'bg-violet-500/20 text-violet-300' : 'bg-sky-500/20 text-sky-300'}`}>
+                    {h.source === 'gemini_ai' ? 'Gemini AI' : 'موتور آفلاین'}
+                  </span>
+                </div>
+              </div>
+              <p className="text-xs text-slate-300 leading-5">{h.statementFa}</p>
+              <div className="text-[11px] text-slate-400">{h.rationaleFa}</div>
+              {h.testResultSummary && (
+                <div className="rounded-lg bg-slate-900/70 border border-slate-800 px-2.5 py-1.5 text-[11px] text-slate-300">
+                  {h.testResultSummary.noteFa}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
+                <div className="text-[10px] text-amber-300/90">{h.expectedMechanismFa}</div>
+                <button
+                  type="button"
+                  disabled={testingId === h.id}
+                  onClick={() => void handleTestHypothesis(h.id)}
+                  className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 disabled:opacity-50 px-2.5 py-1 text-[11px] text-cyan-200 cursor-pointer whitespace-nowrap"
+                >
+                  <FlaskConical className="w-3 h-3" />
+                  {testingId === h.id ? 'در حال آزمون...' : 'اجرای آزمون قطعی'}
+                </button>
+              </div>
             </div>
-            <p className="text-xs text-slate-300 leading-5">{h.statementFa}</p>
-            <div className="text-[11px] text-slate-400">{h.rationaleFa}</div>
-            <div className="text-[10px] text-amber-300/90 pt-1 border-t border-slate-800/80">{h.expectedMechanismFa}</div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {experiments.length > 0 && (
@@ -139,7 +204,9 @@ export function TrendAIResearcher({
                     <td className="px-3 py-2 text-slate-200">{ex.nameFa}</td>
                     <td className="px-3 py-2 tabular-nums text-slate-300">{ex.effectSize ?? '—'}</td>
                     <td className="px-3 py-2 tabular-nums text-slate-300">{ex.fdrQValue ?? '—'}</td>
-                    <td className="px-3 py-2 text-slate-300">{ex.outcome === 'supported' ? 'تایید FDR' : 'غیرقطعی'}</td>
+                    <td className="px-3 py-2 text-slate-300">
+                      {ex.outcome === 'supported' ? 'تایید FDR' : ex.outcome === 'rejected' ? 'ردشده' : 'نامشخص'}
+                    </td>
                     <td className="px-3 py-2 text-slate-400">{formatFaTime(ex.createdAt)}</td>
                   </tr>
                 ))}

@@ -1,14 +1,18 @@
 import type { TimeframeId } from '../types/market';
 import type { DiscoveryAiStatus } from '../types/discovery';
 import type {
+  PaginatedPredictionsResponse,
+  ResearchJourneyState,
   TrendCompatibilityReport,
   TrendEvent,
   TrendExperiment,
+  TrendFinalHoldoutEvaluation,
   TrendForecastOverlayData,
   TrendForensicsConfig,
   TrendForensicsOptimizerResult,
   TrendForensicsRun,
   TrendGenome,
+  TrendHoldoutAuditEntry,
   TrendHypothesis,
   TrendKnowledgeSignal,
   TrendModel,
@@ -18,8 +22,6 @@ import type {
   TrendModelStatus,
   TrendModelVersion,
   TrendNullMarketReport,
-  TrendPrediction,
-  TrendPredictionOutcome,
   TrendTransferMode,
 } from '../types/trendForensics';
 
@@ -36,8 +38,23 @@ export async function fetchTrendForensicsStatusRemote(): Promise<{
   runsCount: number;
   modelsCount: number;
   pendingPredictionsCount: number;
+  finalHoldoutEvaluationsCount?: number;
+  holdoutAuditLogsCount?: number;
+  hasSecondRealSymbol?: boolean;
 }> {
   const res = await fetch('/api/trend-forensics/status');
+  return handleJson(res);
+}
+
+export async function fetchResearchJourneyRemote(params?: {
+  datasetId?: string;
+  timeframe?: TimeframeId;
+}): Promise<ResearchJourneyState> {
+  const sp = new URLSearchParams();
+  if (params?.datasetId) sp.set('datasetId', params.datasetId);
+  if (params?.timeframe) sp.set('timeframe', params.timeframe);
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  const res = await fetch(`/api/trend-forensics/journey${qs}`);
   return handleJson(res);
 }
 
@@ -133,6 +150,17 @@ export async function proposeTrendHypothesesRemote(payload: {
   return handleJson(res);
 }
 
+export async function testTrendHypothesisRemote(hypothesisId: string): Promise<{
+  hypothesis: TrendHypothesis;
+  linkedEventIds: string[];
+  holdoutProtectedBars: number;
+}> {
+  const res = await fetch(`/api/trend-forensics/hypotheses/${encodeURIComponent(hypothesisId)}/test`, {
+    method: 'POST',
+  });
+  return handleJson(res);
+}
+
 export async function runTrendNullMarketRemote(runId?: string): Promise<TrendNullMarketReport> {
   const res = await fetch('/api/trend-forensics/null-market', {
     method: 'POST',
@@ -202,6 +230,10 @@ export async function applyTrendModelRemote(payload: {
   compatibility: TrendCompatibilityReport;
   insertedPredictions: number;
   resolvedCount: number;
+  skippedByHoldoutCount?: number;
+  appliedThreshold?: number;
+  evaluationScope?: string;
+  isSameSymbolReproduction?: boolean;
   metrics: TrendModelMetrics;
   overlay: TrendForecastOverlayData;
 }> {
@@ -220,18 +252,66 @@ export async function fetchTrendDeploymentsRemote(datasetId?: string): Promise<T
   return data.deployments;
 }
 
+export async function evaluateFinalHoldoutRemote(payload: {
+  modelId: string;
+  modelVersion?: number;
+  datasetId: string;
+  timeframe: TimeframeId;
+  confirmHoldoutGate: boolean;
+}): Promise<{
+  alreadyEvaluated: boolean;
+  evaluation: TrendFinalHoldoutEvaluation;
+  messageFa?: string;
+}> {
+  const res = await fetch('/api/trend-forensics/final-holdout-evaluate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function fetchFinalHoldoutEvaluationsRemote(params?: {
+  modelId?: string;
+  datasetId?: string;
+}): Promise<TrendFinalHoldoutEvaluation[]> {
+  const sp = new URLSearchParams();
+  if (params?.modelId) sp.set('modelId', params.modelId);
+  if (params?.datasetId) sp.set('datasetId', params.datasetId);
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  const res = await fetch(`/api/trend-forensics/final-holdout-evaluations${qs}`);
+  const data = await handleJson<{ evaluations: TrendFinalHoldoutEvaluation[] }>(res);
+  return data.evaluations;
+}
+
+export async function fetchHoldoutAuditLogsRemote(datasetId?: string): Promise<TrendHoldoutAuditEntry[]> {
+  const qs = datasetId ? `?datasetId=${encodeURIComponent(datasetId)}` : '';
+  const res = await fetch(`/api/trend-forensics/holdout-audit-logs${qs}`);
+  const data = await handleJson<{ logs: TrendHoldoutAuditEntry[] }>(res);
+  return data.logs;
+}
+
 export async function fetchTrendPredictionsRemote(params: {
   datasetId?: string;
   modelId?: string;
   status?: string;
-}): Promise<{
-  predictions: TrendPrediction[];
-  outcomesByPredictionId: Record<string, TrendPredictionOutcome>;
-}> {
+  direction?: string;
+  evaluationScope?: string;
+  transferMode?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PaginatedPredictionsResponse> {
   const sp = new URLSearchParams();
   if (params.datasetId) sp.set('datasetId', params.datasetId);
   if (params.modelId) sp.set('modelId', params.modelId);
   if (params.status) sp.set('status', params.status);
+  if (params.direction) sp.set('direction', params.direction);
+  if (params.evaluationScope) sp.set('evaluationScope', params.evaluationScope);
+  if (params.transferMode) sp.set('transferMode', params.transferMode);
+  if (params.search) sp.set('search', params.search);
+  if (params.page) sp.set('page', String(params.page));
+  if (params.pageSize) sp.set('pageSize', String(params.pageSize));
   const res = await fetch(`/api/trend-forensics/predictions?${sp.toString()}`);
   return handleJson(res);
 }
@@ -239,12 +319,13 @@ export async function fetchTrendPredictionsRemote(params: {
 export async function resolveTrendPredictionsRemote(datasetId?: string): Promise<{
   checkedCount: number;
   resolvedCount: number;
+  skippedByHoldoutCount?: number;
   updatedModelsCount: number;
 }> {
   const res = await fetch('/api/trend-forensics/resolve', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ datasetId }),
+    body: JSON.stringify({ datasetId, scope: 'discovery_and_validation' }),
   });
   return handleJson(res);
 }
@@ -260,12 +341,18 @@ export async function fetchTrendForecastOverlayRemote(params: {
   datasetId: string;
   timeframe: TimeframeId;
   modelId?: string;
+  runId?: string;
+  focusedMarkerId?: string;
+  focusedGenomeId?: string;
 }): Promise<TrendForecastOverlayData> {
   const sp = new URLSearchParams({
     datasetId: params.datasetId,
     timeframe: params.timeframe,
   });
   if (params.modelId) sp.set('modelId', params.modelId);
+  if (params.runId) sp.set('runId', params.runId);
+  if (params.focusedMarkerId) sp.set('focusedMarkerId', params.focusedMarkerId);
+  if (params.focusedGenomeId) sp.set('focusedGenomeId', params.focusedGenomeId);
   const res = await fetch(`/api/trend-forensics/overlay?${sp.toString()}`);
   const data = await handleJson<{ overlay: TrendForecastOverlayData }>(res);
   return data.overlay;

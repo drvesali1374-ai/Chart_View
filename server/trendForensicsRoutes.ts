@@ -1,11 +1,15 @@
 import type express from 'express';
 import type { TimeframeId } from '../src/types/market';
 import type {
+  ResearchJourneyState,
+  ResearchJourneyStep,
+  TrendFinalHoldoutEvaluation,
+  TrendHypothesis,
   TrendModel,
   TrendModelAlgorithmId,
   TrendModelStatus,
   TrendModelVersion,
-  TrendTransferMode,
+  TrendPredictionOutcome,
 } from '../src/types/trendForensics';
 import {
   aggregateCandles,
@@ -17,9 +21,12 @@ import {
   DEFAULT_TREND_FORENSICS_CONFIG,
   TREND_FORENSICS_SCHEMA_VERSION,
   normalizeConfig,
+  normalizeTransferMode,
   stableFingerprint,
 } from '../src/core/trendForensics/defaults';
 import { buildForensicsFeatureMatrix } from '../src/core/trendForensics/features/forensicsFeatures';
+import { buildMatchedControls } from '../src/core/trendForensics/controls/matchedControls';
+import { buildSplitTimeline } from '../src/core/trendForensics/timeline/splitTimeline';
 import {
   buildModelArtifactFromGenome,
   checkModelCompatibility,
@@ -27,6 +34,7 @@ import {
   fitModelCalibration,
   generateModelPredictions,
   scoreModelAtBar,
+  validateModelArtifact,
 } from '../src/core/trendForensics/models/patternModels';
 import {
   computePredictionMetrics,
@@ -39,17 +47,27 @@ import {
   generateOfflineHypotheses,
   runTrendNullMarketSanityCheck,
 } from '../src/core/trendForensics/orchestrator';
-import { getDataset, loadCandles } from './storage';
-import { createOrResetResearchSplit, sliceCandlesForSplit } from './researchStore';
+import { getDataset, listDatasets, loadCandles } from './storage';
 import { getGeminiAiStatus, proposeTrendForensicsHypothesesWithGemini } from './geminiResearcher';
 import {
+  guardResearchCandlesAccess,
+  listTrendHoldoutAuditLogs,
+} from './researchDataAccessGuard';
+import {
+  appendTrendExperiments,
+  countTotalTrendExperiments,
+  countTrendPredictions,
   deleteTrendForensicsRun,
   deleteTrendModel,
+  getFinalHoldoutEvaluation,
   getTrendForensicsRun,
   getTrendGenome,
+  getTrendHypothesis,
   getTrendModel,
   getTrendModelVersion,
   insertTrendPredictions,
+  listFinalHoldoutEvaluations,
+  listJobCheckpoints,
   listTrendDeployments,
   listTrendEvents,
   listTrendExperiments,
@@ -62,6 +80,8 @@ import {
   listTrendOutcomes,
   listTrendPatterns,
   listTrendPredictions,
+  listTrendPredictionsPaginated,
+  saveFinalHoldoutEvaluation,
   saveTrendModelMetrics,
   updateTrendModelMeta,
   upsertTrendDeployment,
@@ -93,8 +113,30 @@ const ALLOWED_STATUSES = new Set<TrendModelStatus>([
   'rejected',
 ]);
 
+const ORDERFLOW_NATIVE_FEATURES = new Set<string>([
+  'takerImbalance1',
+  'takerImbalance3',
+  'orderflowAbsorption',
+]);
+
 function badReq(res: express.Response, message: string, status = 400): void {
   res.status(status).json({ error: message });
+}
+
+function enrichRun(run: ReturnType<typeof getTrendForensicsRun>) {
+  if (!run) return null;
+  return { ...run, checkpoints: listJobCheckpoints(run.id) };
+}
+
+function computeHasSecondRealSymbol(primaryDatasetId?: string): boolean {
+  const realDatasets = listDatasets().filter((d) => d.exchange !== 'simulator');
+  if (realDatasets.length < 2) return false;
+  if (!primaryDatasetId) {
+    return new Set(realDatasets.map((d) => d.symbol)).size >= 2;
+  }
+  const primary = realDatasets.find((d) => d.id === primaryDatasetId);
+  if (!primary) return new Set(realDatasets.map((d) => d.symbol)).size >= 2;
+  return realDatasets.some((d) => d.id !== primary.id && d.symbol !== primary.symbol);
 }
 
 export function registerTrendForensicsRoutes(app: express.Application): void {
@@ -103,12 +145,323 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
     try {
       res.json({
         aiStatus: getGeminiAiStatus(),
-        runsCount: listTrendForensicsRuns(undefined, 100).length,
+        runsCount: listTrendForensicsRuns(undefined, 200).length,
         modelsCount: listTrendModels(false).length,
-        pendingPredictionsCount: listTrendPredictions({ status: 'PENDING', limit: 500 }).length,
+        pendingPredictionsCount: countTrendPredictions({ status: 'PENDING' }),
+        finalHoldoutEvaluationsCount: listFinalHoldoutEvaluations().length,
+        holdoutAuditLogsCount: listTrendHoldoutAuditLogs(undefined, 500).length,
+        hasSecondRealSymbol: computeHasSecondRealSymbol(),
       });
     } catch (err) {
       badReq(res, err instanceof Error ? err.message : 'خطا در وضعیت تحلیل روند', 500);
+    }
+  });
+
+  // ── Guided 11-Step Research Journey State ────────────────────────────────
+  app.get('/api/trend-forensics/journey', (req, res) => {
+    try {
+      const datasetId = typeof req.query.datasetId === 'string' && req.query.datasetId.trim()
+        ? req.query.datasetId.trim()
+        : null;
+      const timeframeRaw = typeof req.query.timeframe === 'string' && req.query.timeframe.trim()
+        ? (req.query.timeframe.trim() as TimeframeId)
+        : null;
+
+      const datasets = listDatasets();
+      const realDatasets = datasets.filter((d) => d.exchange !== 'simulator');
+      const selectedDs = datasetId ? datasets.find((d) => d.id === datasetId) ?? null : realDatasets[0] ?? datasets[0] ?? null;
+      const hasSecondRealSymbol = computeHasSecondRealSymbol(selectedDs?.id);
+
+      const closedCount = selectedDs ? loadCandles(selectedDs.id).filter((c) => c.status !== 'forming').length : 0;
+      const runs = selectedDs
+        ? listTrendForensicsRuns(selectedDs.id, 30)
+        : listTrendForensicsRuns(undefined, 30);
+      const latestRun = runs[0] ?? null;
+      const completedRun = runs.find((r) => r.status === 'completed') ?? null;
+      const activeRun = runs.find((r) => r.status === 'running') ?? null;
+      const pausedRun = runs.find((r) => r.status === 'paused') ?? null;
+
+      const genomes = completedRun ? listTrendGenomes({ runId: completedRun.id }) : [];
+      const models = listTrendModels(false);
+      const deployments = listTrendDeployments();
+      const totalPreds = countTrendPredictions();
+      const pendingPreds = countTrendPredictions({ status: 'PENDING' });
+      const resolvedPreds = totalPreds - pendingPreds;
+      const finalHoldouts = listFinalHoldoutEvaluations();
+      const hasNullPass = completedRun?.summary?.nullMarketStatus === 'PASS';
+      const hasNullInconclusive = completedRun?.summary?.nullMarketStatus === 'INCONCLUSIVE';
+
+      const prerequisites: ResearchJourneyState['prerequisites'] = [
+        {
+          key: 'dataset_closed_bars',
+          labelFa: 'کندل‌های بسته‌شده واقعی',
+          status: !selectedDs
+            ? 'not_done'
+            : selectedDs.exchange === 'simulator'
+              ? 'needs_review'
+              : closedCount >= 120
+                ? 'ready'
+                : 'insufficient',
+          detailFa: !selectedDs
+            ? 'هیچ دیتاستی انتخاب نشده است.'
+            : `${selectedDs.symbol} (${selectedDs.exchange}) · ${closedCount} کندل بسته‌شده واقعی`,
+        },
+        {
+          key: 'second_real_symbol',
+          labelFa: 'نماد واقعی دوم (تست انتقال)',
+          status: hasSecondRealSymbol ? 'ready' : 'not_done',
+          detailFa: hasSecondRealSymbol
+            ? 'حداقل دو نماد واقعی برای ارزیابی Cross-Symbol موجود است.'
+            : 'تنها یک نماد واقعی موجود است؛ تست انتقال فعلاً بازتولید همان نماد یا شبیه‌ساز خواهد بود.',
+        },
+        {
+          key: 'discovery_run',
+          labelFa: 'اجرای کشف روند (Discovery)',
+          status: completedRun
+            ? 'ready'
+            : activeRun
+              ? 'needs_review'
+              : 'not_done',
+          detailFa: completedRun
+            ? `${completedRun.summary?.totalConsensusEvents ?? 0} رویداد اجماعی · ${completedRun.summary?.fdrSurvivorsCount ?? 0} بازمانده BH-FDR`
+            : 'هنوز اجرای تکمیل‌شده‌ای ثبت نشده است.',
+        },
+        {
+          key: 'null_market_check',
+          labelFa: 'آزمون Null-Market',
+          status: !completedRun
+            ? 'not_done'
+            : hasNullPass
+              ? 'ready'
+              : hasNullInconclusive
+                ? 'needs_review'
+                : 'invalid',
+          detailFa: !completedRun
+            ? 'پس از Discovery اجرا می‌شود.'
+            : completedRun.summary?.nullMarketStatus === 'PASS'
+              ? 'بازماندگان واقعی از بازه تصادفی فراتر رفتند.'
+              : completedRun.summary?.nullMarketStatus === 'INCONCLUSIVE'
+                ? 'نامشخص (۰ در برابر ۰ یا تعداد نمونه ناکافی).'
+                : completedRun.summary?.nullMarketStatus === 'FAIL'
+                  ? 'هشدار: نرخ کشف کاذب در بازار تصادفی بالاست.'
+                  : 'اجرا نشده است.',
+        },
+      ];
+
+      const mapRunStatus = (): ResearchJourneyStep['status'] => {
+        if (activeRun) return 'running';
+        if (pausedRun && !completedRun) return 'paused';
+        if (completedRun) return 'completed';
+        if (latestRun?.status === 'failed') return 'failed';
+        if (latestRun?.status === 'cancelled') return 'cancelled';
+        return closedCount >= 40 ? 'ready' : 'insufficient_data';
+      };
+
+      const steps: ResearchJourneyStep[] = [
+        {
+          id: 'step_data',
+          order: 1,
+          titleFa: 'بررسی داده‌ها',
+          tab: 'overview',
+          status: !selectedDs ? 'insufficient_data' : closedCount >= 120 ? 'completed' : 'ready',
+          detailFa: selectedDs ? `${selectedDs.symbol} · ${closedCount} کندل بسته‌شده` : 'دیتاست انتخاب کنید',
+          prerequisiteOk: Boolean(selectedDs && closedCount >= 40),
+          disabledReasonFa: !selectedDs ? 'ابتدا یک دیتاست دریافت یا انتخاب کنید.' : null,
+        },
+        {
+          id: 'step_discovery',
+          order: 2,
+          titleFa: 'Discovery',
+          tab: 'overview',
+          status: mapRunStatus(),
+          detailFa: completedRun ? `${completedRun.summary?.totalConsensusEvents ?? 0} رویداد` : 'آماده اجرا',
+          prerequisiteOk: Boolean(selectedDs && closedCount >= 40),
+          disabledReasonFa: closedCount < 40 ? 'حداقل ۴۰ کندل بسته‌شده لازم است.' : null,
+        },
+        {
+          id: 'step_features',
+          order: 3,
+          titleFa: 'نتایج و ویژگی‌ها',
+          tab: 'anatomy',
+          status: completedRun
+            ? (completedRun.summary?.fdrSurvivorsCount ?? 0) > 0
+              ? 'completed'
+              : 'inconclusive'
+            : 'not_tested',
+          detailFa: completedRun ? `${completedRun.summary?.fdrSurvivorsCount ?? 0} بازمانده BH-FDR` : 'پس از Discovery',
+          prerequisiteOk: Boolean(completedRun),
+          disabledReasonFa: !completedRun ? 'ابتدا Discovery را کامل کنید.' : null,
+        },
+        {
+          id: 'step_genome',
+          order: 4,
+          titleFa: 'Genome و اعتبارسنجی',
+          tab: 'genomes',
+          status: genomes.some((g) => g.validityStatus === 'validated')
+            ? 'validated'
+            : genomes.length > 0
+              ? 'completed'
+              : 'not_tested',
+          detailFa: genomes.length > 0 ? `${genomes.length} ژنوم شناسایی شد` : 'پس از Discovery',
+          prerequisiteOk: genomes.length > 0,
+          disabledReasonFa: genomes.length === 0 ? 'ژنومی برای بررسی یافت نشد.' : null,
+        },
+        {
+          id: 'step_model',
+          order: 5,
+          titleFa: 'ساخت Model',
+          tab: 'library',
+          status: models.some((m) => m.status === 'validation_passed' || m.status === 'frozen_ready')
+            ? 'validated'
+            : models.length > 0
+              ? 'completed'
+              : genomes.length > 0
+                ? 'ready'
+                : 'not_tested',
+          detailFa: models.length > 0 ? `${models.length} مدل ثبت‌شده` : 'مدل را از یک Genome بسازید',
+          prerequisiteOk: genomes.length > 0 || models.length > 0,
+          disabledReasonFa: genomes.length === 0 && models.length === 0 ? 'ابتدا یک Genome معتبر تولید کنید.' : null,
+        },
+        {
+          id: 'step_compatibility',
+          order: 6,
+          titleFa: 'سازگاری و انتخاب مقصد',
+          tab: 'forecast',
+          status: models.length > 0 ? (hasSecondRealSymbol ? 'ready' : 'inconclusive') : 'not_tested',
+          detailFa: hasSecondRealSymbol ? 'نماد واقعی دوم موجود است' : 'فقط بازتولید همان نماد / شبیه‌ساز',
+          prerequisiteOk: models.length > 0,
+          disabledReasonFa: models.length === 0 ? 'ابتدا یک مدل بسازید.' : null,
+        },
+        {
+          id: 'step_apply',
+          order: 7,
+          titleFa: 'Zero-Shot / Target Adaptation',
+          tab: 'forecast',
+          status: deployments.length > 0 ? 'completed' : models.length > 0 ? 'ready' : 'not_tested',
+          detailFa: deployments.length > 0 ? `${deployments.length} استقرار فعال` : 'اجرا روی نماد مقصد',
+          prerequisiteOk: models.length > 0,
+          disabledReasonFa: models.length === 0 ? 'ابتدا مدل را ایجاد کنید.' : null,
+        },
+        {
+          id: 'step_ledger',
+          order: 8,
+          titleFa: 'Prediction Ledger',
+          tab: 'forecast',
+          status: totalPreds > 0 ? 'completed' : 'not_tested',
+          detailFa: `${totalPreds} پیش‌بینی (${pendingPreds} در انتظار)`,
+          prerequisiteOk: totalPreds > 0,
+          disabledReasonFa: totalPreds === 0 ? 'هنوز پیش‌بینی ثبت نشده است.' : null,
+        },
+        {
+          id: 'step_resolve',
+          order: 9,
+          titleFa: 'حل‌وفصل Outcome',
+          tab: 'forecast',
+          status: resolvedPreds > 0 ? 'completed' : pendingPreds > 0 ? 'pending_eval' : 'not_tested',
+          detailFa: `${resolvedPreds} حل‌وفصل‌شده`,
+          prerequisiteOk: totalPreds > 0,
+          disabledReasonFa: totalPreds === 0 ? 'ابتدا پیش‌بینی بسازید.' : null,
+        },
+        {
+          id: 'step_holdout',
+          order: 10,
+          titleFa: 'Final Holdout Evaluation',
+          tab: 'forecast',
+          status: finalHoldouts.length > 0 ? 'validated' : models.length > 0 ? 'blocked_holdout' : 'not_tested',
+          detailFa: finalHoldouts.length > 0 ? `${finalHoldouts.length} ارزیابی تغییرناپذیر` : 'قفل‌شده (نیازمند تأیید صریح)',
+          prerequisiteOk: models.length > 0,
+          disabledReasonFa: models.length === 0 ? 'ابتدا مدل منجمد داشته باشید.' : null,
+        },
+        {
+          id: 'step_report',
+          order: 11,
+          titleFa: 'گزارش نهایی',
+          tab: 'overview',
+          status: finalHoldouts.length > 0 ? 'validated' : completedRun ? 'ready' : 'not_tested',
+          detailFa: finalHoldouts.length > 0 ? 'آماده جمع‌بندی علمی' : 'پس از ارزیابی نهایی',
+          prerequisiteOk: Boolean(completedRun),
+          disabledReasonFa: !completedRun ? 'ابتدا یک چرخه تحلیل را کامل کنید.' : null,
+        },
+      ];
+
+      let nextAction: ResearchJourneyState['nextAction'] = {
+        stepId: 'step_discovery',
+        labelFa: 'اجرای کشف روند (Discovery)',
+        tab: 'overview',
+        reasonFa: 'با داده‌های بسته‌شده موجود یک اجرای Discovery جدید آغاز کنید.',
+      };
+      if (activeRun) {
+        nextAction = {
+          stepId: 'step_discovery',
+          labelFa: 'پایش اجرای در حال انجام',
+          tab: 'overview',
+          reasonFa: `اجرای «${activeRun.name}» اکنون در حال پردازش است.`,
+        };
+      } else if (pausedRun && !completedRun) {
+        nextAction = {
+          stepId: 'step_discovery',
+          labelFa: 'ادامه اجرای متوقف‌شده',
+          tab: 'overview',
+          reasonFa: 'چک‌پوینت مراحل قبلی ذخیره شده و می‌توانید اجرا را ادامه دهید.',
+        };
+      } else if (completedRun && genomes.length === 0) {
+        nextAction = {
+          stepId: 'step_features',
+          labelFa: 'بررسی نتایج و ویژگی‌های کشف‌شده',
+          tab: 'anatomy',
+          reasonFa: 'آماده تحلیل یافته‌های آماری و بازماندگان BH-FDR هستید.',
+        };
+      } else if (completedRun && genomes.length > 0 && models.length === 0) {
+        nextAction = {
+          stepId: 'step_genome',
+          labelFa: 'بررسی Genome و ساخت اولین Model',
+          tab: 'genomes',
+          reasonFa: `${genomes.length} ژنوم روند آماده تبدیل به مدل الگو است.`,
+        };
+      } else if (models.length > 0 && deployments.length === 0) {
+        nextAction = {
+          stepId: 'step_apply',
+          labelFa: 'بررسی سازگاری و اجرای مدل روی نماد مقصد',
+          tab: 'forecast',
+          reasonFa: 'مدل آماده بررسی سازگاری و ثبت پیش‌بینی در Prediction Ledger است.',
+        };
+      } else if (pendingPreds > 0) {
+        nextAction = {
+          stepId: 'step_resolve',
+          labelFa: 'حل‌وفصل پیش‌بینی‌های در انتظار',
+          tab: 'forecast',
+          reasonFa: `${pendingPreds} پیش‌بینی در انتظار تعیین وضعیت Outcome هستند.`,
+        };
+      } else if (models.length > 0 && finalHoldouts.length === 0) {
+        nextAction = {
+          stepId: 'step_holdout',
+          labelFa: 'بازبینی و اجرای Final Holdout Evaluation',
+          tab: 'forecast',
+          reasonFa: 'مدل را در صورت آمادگی یک‌بار روی Frozen Holdout بسنجید.',
+        };
+      } else if (finalHoldouts.length > 0) {
+        nextAction = {
+          stepId: 'step_report',
+          labelFa: 'مرور گزارش نهایی و شواهد تغییرناپذیر',
+          tab: 'overview',
+          reasonFa: 'ارزیابی نهایی Holdout ثبت شده و قابل بازبینی است.',
+        };
+      }
+
+      const payload: ResearchJourneyState = {
+        datasetId: selectedDs?.id ?? null,
+        timeframe: timeframeRaw ?? selectedDs?.baseTimeframe ?? null,
+        steps,
+        nextAction,
+        prerequisites,
+        holdoutConsumed: finalHoldouts.length > 0,
+        finalHoldoutCount: finalHoldouts.length,
+        hasSecondRealSymbol,
+        updatedAt: Date.now(),
+      };
+      res.json(payload);
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : 'خطا در محاسبه مسیر پژوهش', 500);
     }
   });
 
@@ -116,14 +469,18 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
   app.get('/api/trend-forensics/runs', (req, res) => {
     try {
       const datasetId = typeof req.query.datasetId === 'string' ? req.query.datasetId : undefined;
-      res.json({ runs: listTrendForensicsRuns(datasetId, 50) });
+      const runs = listTrendForensicsRuns(datasetId, 50).map((r) => ({
+        ...r,
+        checkpoints: listJobCheckpoints(r.id),
+      }));
+      res.json({ runs });
     } catch (err) {
       badReq(res, err instanceof Error ? err.message : 'خطا در دریافت لیست اجراها', 500);
     }
   });
 
   app.get('/api/trend-forensics/runs/:id', (req, res) => {
-    const run = getTrendForensicsRun(req.params.id);
+    const run = enrichRun(getTrendForensicsRun(req.params.id));
     if (!run) return badReq(res, 'اجرای تحلیل روند یافت نشد', 404);
     res.json({ run });
   });
@@ -216,7 +573,7 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
     res.json({ patterns: listTrendPatterns(runId) });
   });
 
-  // ── Hypotheses, Offline & Gemini AI Researcher, Null-Market ──────────────
+  // ── Hypotheses, Offline & Gemini AI Researcher, Deterministic Test, Null ─
   app.get('/api/trend-forensics/hypotheses', (_req, res) => {
     res.json({
       hypotheses: listTrendHypotheses(120),
@@ -254,7 +611,7 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         .slice(0, 6)
         .map((f) => ({ id: f.featureId, label: f.labelFa, cohensD: f.cohensD, q: f.fdrQValue, stab: f.blockStabilityPct }));
 
-      const aiHyps = await proposeTrendForensicsHypothesesWithGemini({
+      const rawAiHyps = await proposeTrendForensicsHypothesesWithGemini({
         runId: run.id,
         symbol: run.symbol,
         timeframe: run.timeframe,
@@ -271,10 +628,123 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
           avgMovePct: g.discoveryStats.avgMovePct,
         })),
       });
+      // Enforce strictly unverified status until user runs deterministic test
+      const aiHyps: TrendHypothesis[] = rawAiHyps.map((h) => ({
+        ...h,
+        status: 'not_tested',
+        testResultSummary: null,
+      }));
       upsertTrendHypotheses(aiHyps);
       res.json({ source: 'gemini_ai', hypotheses: aiHyps });
     } catch (err) {
       badReq(res, err instanceof Error ? err.message : 'خطا در تولید فرضیه', 400);
+    }
+  });
+
+  app.post('/api/trend-forensics/hypotheses/:id/test', (req, res) => {
+    try {
+      const hyp = getTrendHypothesis(req.params.id);
+      if (!hyp) return badReq(res, 'فرضیه یافت نشد', 404);
+      const run = hyp.runId ? getTrendForensicsRun(hyp.runId) : listTrendForensicsRuns(undefined, 1)[0];
+      if (!run) return badReq(res, 'اجرای مبنای فرضیه یافت نشد', 404);
+      const ds = getDataset(run.datasetId);
+      if (!ds) return badReq(res, 'دیتاست مبنای فرضیه یافت نشد', 404);
+
+      // Mark test running first
+      upsertTrendHypotheses([{ ...hyp, status: 'test_running' }]);
+
+      // Enforce Holdout isolation via Guard
+      const base = loadCandles(ds.id);
+      const tfCandles = run.timeframe === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, run.timeframe);
+      const guarded = guardResearchCandlesAccess({
+        datasetId: ds.id,
+        timeframe: run.timeframe,
+        allCandles: tfCandles,
+        scope: 'discovery_and_validation',
+        action: 'hypothesis_deterministic_test',
+        runId: run.id,
+      });
+      const events = listTrendEvents({ runId: run.id, direction: hyp.direction, limit: 300 });
+      const relevantStats = run.featureStats.filter(
+        (fs) => fs.direction === hyp.direction && fs.stage === hyp.stage && hyp.featureIds.includes(fs.featureId)
+      );
+
+      let nextStatus: TrendHypothesis['status'] = 'inconclusive';
+      let noteFa = 'شواهد آماری کافی در این اجرا یافت نشد.';
+      let rawN = 0;
+      let effectiveN = 0;
+      let cohensD: number | null = null;
+      let fdrQValue: number | null = null;
+      let blockStabilityPct = 0;
+
+      if (relevantStats.length > 0) {
+        const best = [...relevantStats].sort((a, b) => (a.fdrQValue ?? 1) - (b.fdrQValue ?? 1))[0];
+        rawN = best.rawN;
+        effectiveN = best.effectiveN;
+        cohensD = best.cohensD;
+        fdrQValue = best.fdrQValue;
+        blockStabilityPct = best.blockStabilityPct;
+        if (best.unavailableReason || best.rawN < 5) {
+          nextStatus = 'inconclusive';
+          noteFa = best.unavailableReason ?? 'تعداد نمونه برای آزمون قطعی ناکافی است.';
+        } else if (best.fdrSignificant && best.blockStabilityPct >= 55 && Math.abs(best.cohensD ?? 0) >= 0.35) {
+          nextStatus = 'supported';
+          noteFa = `پشتیبانی‌شده در Discovery/Validation (${guarded.candles.length} کندل بدون Holdout) · BH-FDR q=${best.fdrQValue}`;
+        } else if ((best.fdrQValue ?? 1) > 0.25 && Math.abs(best.cohensD ?? 0) < 0.25) {
+          nextStatus = 'rejected';
+          noteFa = `ردشده: اندازه اثر ناچیز (d=${best.cohensD}) و عدم عبور از BH-FDR (q=${best.fdrQValue}).`;
+        } else {
+          nextStatus = 'inconclusive';
+          noteFa = `نامشخص: اندازه اثر یا پایداری بلوکی (${best.blockStabilityPct}%) به آستانه قاطع نرسید.`;
+        }
+      } else {
+        noteFa = 'هیچ ویژگی قابل‌اندازه‌گیری منطبق با این فرضیه در اجرای مبنا وجود ندارد.';
+      }
+
+      const tested: TrendHypothesis = {
+        ...hyp,
+        status: nextStatus,
+        testResultSummary: {
+          rawN,
+          effectiveN,
+          cohensD,
+          fdrQValue,
+          blockStabilityPct,
+          inferenceLevel: 'association',
+          noteFa: `${noteFa} · پیوند به ${events.length} رویداد روند`,
+        },
+      };
+      upsertTrendHypotheses([tested]);
+
+      const priorCount = countTotalTrendExperiments();
+      appendTrendExperiments([
+        {
+          id: `texp_hyp_${hyp.id}_${Date.now()}`,
+          runId: run.id,
+          hypothesisId: hyp.id,
+          trialIndex: priorCount + 1,
+          nameFa: `آزمون فرضیه: ${hyp.titleFa}`.slice(0, 120),
+          datasetId: ds.id,
+          symbol: ds.symbol,
+          timeframe: run.timeframe,
+          configHash: stableFingerprint({ hypId: hyp.id, features: hyp.featureIds, runId: run.id }),
+          testedFeaturesCount: Math.max(1, relevantStats.length),
+          rawPValue: relevantStats[0]?.pValue ?? null,
+          fdrQValue,
+          effectSize: cohensD,
+          outcome: nextStatus === 'supported' ? 'supported' : nextStatus === 'rejected' ? 'rejected' : 'inconclusive',
+          notesFa: noteFa,
+          createdAt: Date.now(),
+        },
+      ]);
+
+      res.json({
+        hypothesis: tested,
+        linkedEventIds: events.map((e) => e.id).slice(0, 50),
+        holdoutProtectedBars: guarded.holdoutLockedBars,
+      });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : 'خطا در اجرای آزمون قطعی فرضیه');
     }
   });
 
@@ -288,6 +758,7 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         bars: 400,
         config: cfg,
         realFdrSurvivorsCount: run?.summary?.fdrSurvivorsCount ?? 0,
+        seedsPerMode: 3,
       });
       res.json({ report });
     } catch (err) {
@@ -329,12 +800,29 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
       const base = loadCandles(ds.id);
       const tfCandles = run.timeframe === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, run.timeframe);
       const dataTier = computeDatasetDataTier(ds.exchange, computeSupplementaryFieldsSummary(base));
-      const split = createOrResetResearchSplit(ds.id, run.timeframe, tfCandles);
-      const discCandles = sliceCandlesForSplit(tfCandles, split, 'discovery');
-      const valCandles = sliceCandlesForSplit(tfCandles, split, 'validation');
-      const noHoldout = [...discCandles, ...valCandles];
+
+      const guarded = guardResearchCandlesAccess({
+        datasetId: ds.id,
+        timeframe: run.timeframe,
+        allCandles: tfCandles,
+        scope: 'discovery_and_validation',
+        action: 'build_model_from_genome',
+        runId: run.id,
+      });
+
+      const labelHorizonBars = Math.max(...run.config.segmentation.trendScanningHorizons, run.config.forecastHorizonBars);
+      const timeline = buildSplitTimeline({
+        allCandles: guarded.candles,
+        split: guarded.split,
+        labelHorizonBars,
+        featureWindowBars: 50,
+        sequenceWindowBars: run.config.sequenceWindowBars,
+        includeHoldout: false,
+      });
+
+      const timelineCandles = timeline.bars.map((b) => b.candle);
       const fm = buildForensicsFeatureMatrix({
-        candles: noHoldout,
+        candles: timelineCandles,
         timeframe: run.timeframe,
         dataTier,
         datasetId: ds.id,
@@ -342,21 +830,43 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         exchange: ds.exchange,
         marketType: ds.marketType,
       });
-      const events = listTrendEvents({ runId: run.id, limit: 300 });
-      const atrSeries = computeWilderAtr(noHoldout, 14);
-      const discEnd = Math.max(25, discCandles.length);
-      const controlIndices: number[] = [];
-      for (let i = 24; i < discEnd; i += 8) controlIndices.push(i);
+      const events = listTrendEvents({ runId: run.id, limit: 500 });
+      const atrSeries = computeWilderAtr(timelineCandles, 14);
+
+      // Build REAL matched negative controls strictly on Discovery timeline (NO fixed i += 8 stride!)
+      const builtControls = buildMatchedControls({
+        runId: run.id,
+        events,
+        candles: timelineCandles,
+        featureRows: fm.rows,
+        atrSeries,
+        discoveryEndIdx: timeline.meta.discoveryRange[1],
+        validationEndIdx: timeline.meta.validationRange[1],
+        timeline,
+        labelHorizonBars,
+        cooldownBars: Math.max(5, run.config.cooldownBars),
+      });
+      const controlIndices = builtControls.controls
+        .filter((c) => timeline.roles[c.controlBarIdx] === 'discovery')
+        .map((c) => c.controlBarIdx);
+
+      if (controlIndices.length < 2) {
+        return res.status(400).json({
+          error: 'تعداد کنترل‌های هم‌تراز (Matched Controls) در Discovery برای آموزش مدل کافی نیست (insufficient_controls).',
+          code: 'insufficient_controls',
+        });
+      }
 
       const artifact = buildModelArtifactFromGenome({
         genome,
         algorithm,
-        candles: noHoldout,
+        candles: timelineCandles,
         featureRows: fm.rows,
         events,
         controlIndices,
         sequenceWindowBars: run.config.sequenceWindowBars,
       });
+      validateModelArtifact(artifact);
 
       const policy = {
         threshold: Math.max(0.25, Math.min(0.95, Number(body.threshold ?? run.config.matchingThreshold))),
@@ -366,48 +876,62 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         horizonBars: run.config.forecastHorizonBars,
         successAtrTarget: run.config.successAtrTarget,
         failureAtrStop: run.config.failureAtrStop,
-        requireDataTier: (artifact.featureIds.some((f) => f === 'takerImbalance1' || f === 'takerImbalance3' || f === 'orderflowAbsorption')
+        requireDataTier: (artifact.featureIds.some((f) => ORDERFLOW_NATIVE_FEATURES.has(f))
           ? 'orderflow_native'
           : 'any') as 'any' | 'orderflow_native',
       };
 
-      // Quick out-of-sample Validation evaluation for honest calibration & status assignment
       const modelId = `tm_${Date.now()}_${stableFingerprint(genome.id + algorithm).slice(0, 6)}`;
       const modelName = String(body.name ?? `${genome.name} (${algorithm})`).trim().slice(0, 120);
-      const rawPreds = generateModelPredictions({
-        modelId,
-        modelName,
-        modelVersion: 1,
-        deploymentId: null,
-        direction: genome.direction,
-        artifact,
-        calibration: {
-          isCalibrated: false,
-          method: 'none',
-          validationEce: null,
-          validationBrier: null,
-          sampleCount: 0,
-          noteFa: 'ارزیابی اولیه',
-        },
-        policy,
-        datasetId: ds.id,
-        symbol: ds.symbol,
-        timeframe: run.timeframe,
-        transferMode: 'zero_shot',
-        candles: noHoldout,
-        featureRows: fm.rows,
-        atrSeries,
-        isSyntheticData: ds.exchange === 'simulator',
-        startBarIdx: Math.max(25, discEnd),
-        endBarIdx: noHoldout.length - 1,
-        similarSource: genome,
-      });
 
-      const valOutcomes = new Map();
+      // Evaluate strictly inside Validation range (never touching Purge/Embargo/Holdout!)
+      const valStart = timeline.meta.validationRange[0];
+      const valEnd = timeline.meta.validationRange[1];
+      const rawPreds =
+        valStart >= 0 && valEnd > valStart
+          ? generateModelPredictions({
+              modelId,
+              modelName,
+              modelVersion: 1,
+              deploymentId: null,
+              direction: genome.direction,
+              artifact,
+              calibration: {
+                isCalibrated: false,
+                method: 'none',
+                validationEce: null,
+                validationBrier: null,
+                sampleCount: 0,
+                noteFa: 'پیش از کالیبراسیون OOF',
+              },
+              policy,
+              datasetId: ds.id,
+              symbol: ds.symbol,
+              timeframe: run.timeframe,
+              transferMode: 'zero_shot',
+              evaluationScope: 'validation',
+              isSameSymbolReproduction: true,
+              ambiguousPolicy: run.config.ambiguousBarPolicy,
+              candles: timelineCandles,
+              featureRows: fm.rows,
+              atrSeries,
+              isSyntheticData: ds.exchange === 'simulator',
+              startBarIdx: valStart,
+              endBarIdx: valEnd,
+              similarSource: genome,
+            })
+          : [];
+
+      const valOutcomes = new Map<string, TrendPredictionOutcome>();
       const valScores: number[] = [];
       const valLabels: number[] = [];
       for (const p of rawPreds) {
-        const o = resolveSinglePrediction({ prediction: p, candles: noHoldout, realEvents: events });
+        const o = resolveSinglePrediction({
+          prediction: p,
+          candles: timelineCandles,
+          realEvents: events,
+          ambiguousPolicy: run.config.ambiguousBarPolicy,
+        });
         if (o) {
           valOutcomes.set(p.id, o);
           if (o.resolvedStatus === 'SUCCESS' || o.resolvedStatus === 'FAILED') {
@@ -417,6 +941,7 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         }
       }
 
+      // Chronological OOF 50/50 split calibration inside Validation (Platt Scaling / PAV Isotonic)
       const calibration = fitModelCalibration(valScores, valLabels);
       const valEvents = events.filter((e) => e.splitSegment === 'validation');
       const valMetrics = computePredictionMetrics({
@@ -430,7 +955,7 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         predictions: rawPreds,
         outcomesByPredictionId: valOutcomes,
         realEvents: valEvents,
-        totalBarsInWindow: Math.max(1, valCandles.length),
+        totalBarsInWindow: Math.max(1, timeline.validationIndices.length),
       });
 
       const passedVal =
@@ -487,7 +1012,7 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         sourceDataTier: dataTier,
         sourceRunId: run.id,
         sourceGenomeId: genome.id,
-        notesFa: String(body.notesFa ?? 'ایجادشده از ژنوم روند').slice(0, 400),
+        notesFa: String(body.notesFa ?? 'ایجادشده از اعضای واقعی ژنوم روند و کنترل‌های هم‌تراز').slice(0, 400),
         trainingMetrics: null,
         validationMetrics: valMetrics,
         isImmutable: true,
@@ -527,15 +1052,14 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
     res.json({ ok: true });
   });
 
-  // ── Apply Model to Target Symbol (Zero-Shot / Target-Calibrated) & Ledger ─
+  // ── Apply Model to Target Symbol (Zero-Shot / Target Threshold Adaptation) ─
   app.post('/api/trend-forensics/apply', (req, res) => {
     try {
       const body = req.body ?? {};
       const modelId = String(body.modelId ?? '').trim();
       const datasetId = String(body.datasetId ?? '').trim();
       const timeframe = String(body.timeframe ?? '15m').trim() as TimeframeId;
-      const transferMode: TrendTransferMode =
-        body.transferMode === 'target_calibrated' ? 'target_calibrated' : 'zero_shot';
+      const transferMode = normalizeTransferMode(typeof body.transferMode === 'string' ? body.transferMode : undefined);
 
       const model = getTrendModel(modelId);
       if (!model) return badReq(res, 'مدل یافت نشد', 404);
@@ -549,9 +1073,31 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
       const tfCandles = timeframe === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, timeframe);
       const targetDataTier = computeDatasetDataTier(ds.exchange, computeSupplementaryFieldsSummary(base));
       const isSyntheticData = ds.exchange === 'simulator';
+      const isSameSymbol = ds.symbol === model.sourceSymbol && timeframe === model.sourceTimeframe;
 
-      const fm = buildForensicsFeatureMatrix({
-        candles: tfCandles,
+      // Guard strictly excludes Frozen Holdout!
+      const guarded = guardResearchCandlesAccess({
+        datasetId: ds.id,
+        timeframe,
+        allCandles: tfCandles,
+        scope: 'discovery_and_validation',
+        action: `apply_model_${transferMode}`,
+        modelId,
+        modelVersion: version.version,
+        modelFingerprint: version.modelFingerprint,
+      });
+      const timeline = buildSplitTimeline({
+        allCandles: guarded.candles,
+        split: guarded.split,
+        labelHorizonBars: version.policy.horizonBars,
+        featureWindowBars: 50,
+        sequenceWindowBars: version.artifact.sequenceLength ?? 12,
+        includeHoldout: false,
+      });
+
+      const timelineCandles = timeline.bars.map((b) => b.candle);
+      const evalFm = buildForensicsFeatureMatrix({
+        candles: timelineCandles,
         timeframe,
         dataTier: targetDataTier,
         datasetId: ds.id,
@@ -566,49 +1112,36 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         targetSymbol: ds.symbol,
         targetTimeframe: timeframe,
         targetDataTier,
-        availableFeatures: fm.featureIds,
+        availableFeatures: evalFm.featureIds,
+        targetFeatureRows: evalFm.rows,
+        historyBarsCount: timelineCandles.length,
+        targetExchange: ds.exchange,
       });
       compat.transferMode = transferMode;
+      compat.isSameSymbolReproduction = isSameSymbol;
 
       if (!compat.compatible && transferMode === 'zero_shot') {
         return res.status(409).json({
-          error: 'ناسازگاری داده مقصد با مدل (بدون جایگزینی جعلی).',
+          error: compat.blockReasonFa ?? 'ناسازگاری داده مقصد با مدل (بدون جایگزینی جعلی).',
           compatibility: compat,
         });
       }
 
-      // Holdout stays protected unless explicitly checking live ledger tail
-      const split = createOrResetResearchSplit(ds.id, timeframe, tfCandles);
-      const evalCandles = [
-        ...sliceCandlesForSplit(tfCandles, split, 'discovery'),
-        ...sliceCandlesForSplit(tfCandles, split, 'validation'),
-      ];
-      const evalFm = buildForensicsFeatureMatrix({
-        candles: evalCandles,
-        timeframe,
-        dataTier: targetDataTier,
-        datasetId: ds.id,
-        symbol: ds.symbol,
-        exchange: ds.exchange,
-        marketType: ds.marketType,
-      });
-      const evalFmRows = evalFm.rows;
-      const atrSeries = computeWilderAtr(evalCandles, 14);
+      const atrSeries = computeWilderAtr(timelineCandles, 14);
+      const policyToUse = { ...version.policy };
 
-      // Optional target calibration uses strictly Discovery scores only
-      let policyToUse = { ...version.policy };
-      if (transferMode === 'target_calibrated') {
-        const discLimit = Math.floor(evalCandles.length * 0.65);
+      // Target Threshold Adaptation uses STRICTLY Target Discovery bars (NEVER Target Validation or Holdout!)
+      if (transferMode === 'target_threshold_adaptation' || transferMode === 'target_calibrated') {
         const scores: number[] = [];
-        for (let i = 25; i < discLimit; i++) {
-          scores.push(
-            scoreModelAtBar({
-              artifact: version.artifact,
-              rawFeatures: evalFmRows[i],
-              candles: evalCandles,
-              barIdx: i,
-            })
-          );
+        for (const i of timeline.discoveryIndices) {
+          if (i < 25) continue;
+          const sc = scoreModelAtBar({
+            artifact: version.artifact,
+            rawFeatures: evalFm.rows[i],
+            candles: timelineCandles,
+            barIdx: i,
+          });
+          if (Number.isFinite(sc)) scores.push(sc);
         }
         scores.sort((a, b) => a - b);
         if (scores.length > 20) {
@@ -632,6 +1165,21 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         updatedAt: Date.now(),
       });
 
+      const valStart = timeline.meta.validationRange[0];
+      const valEnd = timeline.meta.validationRange[1];
+      if (valStart < 0 || valEnd <= valStart) {
+        return res.status(400).json({
+          error: 'بازه Validation مقصد برای ارزیابی بدون نشت داده کافی نیست.',
+          compatibility: compat,
+        });
+      }
+
+      const evaluationScope = isSameSymbol
+        ? 'validation'
+        : transferMode === 'zero_shot'
+          ? 'cross_symbol'
+          : 'target_validation';
+
       const genome = model.sourceGenomeId ? getTrendGenome(model.sourceGenomeId) : null;
       const preds = generateModelPredictions({
         modelId,
@@ -646,38 +1194,45 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         symbol: ds.symbol,
         timeframe,
         transferMode,
-        candles: evalCandles,
-        featureRows: evalFmRows,
+        evaluationScope,
+        isSameSymbolReproduction: isSameSymbol,
+        candles: timelineCandles,
+        featureRows: evalFm.rows,
         atrSeries,
         isSyntheticData,
+        startBarIdx: valStart,
+        endBarIdx: valEnd,
         similarSource: genome,
       });
 
       const insertedCount = insertTrendPredictions(preds);
-      const resolveStats = resolvePendingTrendPredictionsForDataset(ds.id);
+      const resolveStats = resolvePendingTrendPredictionsForDataset({
+        datasetId: ds.id,
+        scope: 'discovery_and_validation',
+      });
 
-      const allPreds = listTrendPredictions({ datasetId: ds.id, modelId, limit: 400 }).filter(
-        (p) => p.modelVersion === version.version
+      const allPreds = listTrendPredictions({ datasetId: ds.id, modelId, limit: 2000 }).filter(
+        (p) => p.modelVersion === version.version && p.evaluationScope !== 'final_holdout'
       );
       const outs = new Map(listTrendOutcomes(allPreds.map((p) => p.id)).map((o) => [o.predictionId, o]));
-      const events = listTrendEvents({ datasetId: ds.id, limit: 300 });
+      const events = listTrendEvents({ datasetId: ds.id, limit: 400 });
       const metrics = computePredictionMetrics({
         modelId,
         modelVersion: version.version,
         datasetId: ds.id,
         symbol: ds.symbol,
         timeframe,
-        splitSegment: ds.symbol === model.sourceSymbol ? 'validation' : 'cross_symbol',
+        splitSegment: isSameSymbol ? 'validation' : 'cross_symbol',
         transferMode,
         predictions: allPreds,
         outcomesByPredictionId: outs,
         realEvents: events,
-        totalBarsInWindow: evalCandles.length,
+        totalBarsInWindow: Math.max(1, timeline.validationIndices.length),
       });
       saveTrendModelMetrics(metrics);
 
       const overlay = buildTrendForecastOverlayData({
-        labelFa: `${model.name} (${ds.symbol} ${timeframe})`,
+        labelFa: `${model.name} (${ds.symbol} ${timeframe}${isSameSymbol ? ' · بازتولید همان نماد' : ''})`,
         symbol: ds.symbol,
         timeframe,
         isSyntheticData,
@@ -691,6 +1246,10 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         compatibility: compat,
         insertedPredictions: insertedCount,
         resolvedCount: resolveStats.resolvedCount,
+        skippedByHoldoutCount: resolveStats.skippedByHoldoutCount,
+        appliedThreshold: policyToUse.threshold,
+        evaluationScope,
+        isSameSymbolReproduction: isSameSymbol,
         metrics,
         overlay,
       });
@@ -704,21 +1263,232 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
     res.json({ deployments: listTrendDeployments(datasetId) });
   });
 
-  // ── Prediction Ledger & Idempotent Outcome Resolver ──────────────────────
-  app.get('/api/trend-forensics/predictions', (req, res) => {
-    const datasetId = typeof req.query.datasetId === 'string' ? req.query.datasetId : undefined;
+  // ── Final Frozen Holdout Evaluation Gate (Audited & Immutable) ───────────
+  app.post('/api/trend-forensics/final-holdout-evaluate', (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const modelId = String(body.modelId ?? '').trim();
+      const datasetId = String(body.datasetId ?? '').trim();
+      const timeframe = String(body.timeframe ?? '15m').trim() as TimeframeId;
+      const confirmHoldoutGate = body.confirmHoldoutGate === true;
+
+      const model = getTrendModel(modelId);
+      if (!model) return badReq(res, 'مدل یافت نشد', 404);
+      const version = getTrendModelVersion(modelId, body.modelVersion ? Number(body.modelVersion) : model.activeVersion);
+      if (!version) return badReq(res, 'نسخه مدل یافت نشد', 404);
+      const ds = getDataset(datasetId);
+      if (!ds) return badReq(res, 'دیتاست مقصد یافت نشد', 404);
+
+      const base = loadCandles(ds.id);
+      const tfCandles = timeframe === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, timeframe);
+      const targetDataTier = computeDatasetDataTier(ds.exchange, computeSupplementaryFieldsSummary(base));
+
+      if (!confirmHoldoutGate) {
+        try {
+          guardResearchCandlesAccess({
+            datasetId: ds.id,
+            timeframe,
+            allCandles: tfCandles,
+            scope: 'final_holdout_evaluation',
+            action: 'final_holdout_evaluate_unconfirmed',
+            allowHoldoutGate: false,
+            modelId,
+            modelVersion: version.version,
+            modelFingerprint: version.modelFingerprint,
+          });
+        } catch (err) {
+          return res.status(403).json({
+            error: err instanceof Error ? err.message : 'تأیید صریح درگاه Final Holdout الزامی است.',
+            code: 'HOLDOUT_BLOCKED',
+          });
+        }
+      }
+
+      // Authorized gate with immutable uniqueness check BEFORE executing again!
+      const guarded = guardResearchCandlesAccess({
+        datasetId: ds.id,
+        timeframe,
+        allCandles: tfCandles,
+        scope: 'final_holdout_evaluation',
+        action: 'final_holdout_evaluate',
+        allowHoldoutGate: true,
+        modelId,
+        modelVersion: version.version,
+        modelFingerprint: version.modelFingerprint,
+      });
+
+      const existing = getFinalHoldoutEvaluation(guarded.split.id, modelId, version.version);
+      if (existing) {
+        return res.json({
+          alreadyEvaluated: true,
+          evaluation: existing,
+          messageFa: 'این نسخه مدل قبلاً روی این Frozen Holdout ارزیابی شده است؛ رکورد تغییرناپذیر قبلی بازگردانده شد.',
+        });
+      }
+
+      const timeline = buildSplitTimeline({
+        allCandles: guarded.candles,
+        split: guarded.split,
+        labelHorizonBars: version.policy.horizonBars,
+        featureWindowBars: 50,
+        sequenceWindowBars: version.artifact.sequenceLength ?? 12,
+        includeHoldout: true,
+      });
+
+      const holdStart = timeline.meta.holdoutRange[0];
+      const holdEnd = timeline.meta.holdoutRange[1];
+      if (holdStart < 0 || holdEnd <= holdStart) {
+        return res.status(400).json({ error: 'بازه Holdout در این دیتاست برای ارزیابی نهایی کافی نیست.' });
+      }
+
+      const timelineCandles = timeline.bars.map((b) => b.candle);
+      const fm = buildForensicsFeatureMatrix({
+        candles: timelineCandles,
+        timeframe,
+        dataTier: targetDataTier,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        exchange: ds.exchange,
+        marketType: ds.marketType,
+      });
+      const atrSeries = computeWilderAtr(timelineCandles, 14);
+      const genome = model.sourceGenomeId ? getTrendGenome(model.sourceGenomeId) : null;
+
+      const preds = generateModelPredictions({
+        modelId,
+        modelName: model.name,
+        modelVersion: version.version,
+        deploymentId: `final_holdout_${modelId}_v${version.version}_${ds.id}_${timeframe}`,
+        direction: model.direction,
+        artifact: version.artifact,
+        calibration: version.calibration,
+        policy: version.policy,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        timeframe,
+        transferMode: 'zero_shot',
+        evaluationScope: 'final_holdout',
+        isSameSymbolReproduction: ds.symbol === model.sourceSymbol,
+        candles: timelineCandles,
+        featureRows: fm.rows,
+        atrSeries,
+        isSyntheticData: ds.exchange === 'simulator',
+        startBarIdx: holdStart,
+        endBarIdx: holdEnd,
+        similarSource: genome,
+      });
+
+      const outcomesMap = new Map<string, TrendPredictionOutcome>();
+      for (const p of preds) {
+        const o = resolveSinglePrediction({
+          prediction: p,
+          candles: timelineCandles,
+          realEvents: [],
+          ambiguousPolicy: 'AMBIGUOUS',
+        });
+        if (o) outcomesMap.set(p.id, o);
+      }
+
+      const metrics = computePredictionMetrics({
+        modelId,
+        modelVersion: version.version,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        timeframe,
+        splitSegment: 'holdout_audit',
+        transferMode: 'zero_shot',
+        predictions: preds,
+        outcomesByPredictionId: outcomesMap,
+        realEvents: [],
+        totalBarsInWindow: Math.max(1, timeline.holdoutIndices.length),
+      });
+
+      const now = Date.now();
+      const record: TrendFinalHoldoutEvaluation = {
+        id: `fhe_${modelId}_v${version.version}_${guarded.split.id}`,
+        splitId: guarded.split.id,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        timeframe,
+        modelId,
+        modelVersion: version.version,
+        modelFingerprint: version.modelFingerprint,
+        configHash: stableFingerprint({
+          modelFingerprint: version.modelFingerprint,
+          threshold: version.policy.threshold,
+          horizonBars: version.policy.horizonBars,
+        }),
+        threshold: version.policy.threshold,
+        calibrationMethod: version.calibration.method,
+        predictionsCount: preds.length,
+        resolvedCount: outcomesMap.size,
+        metrics,
+        auditLogId: guarded.auditLogId ?? 'missing',
+        isImmutable: true,
+        evaluatedAt: now,
+      };
+
+      const saved = saveFinalHoldoutEvaluation(record);
+      res.status(saved.inserted ? 201 : 200).json({
+        alreadyEvaluated: !saved.inserted,
+        evaluation: saved.record,
+      });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : 'خطا در ارزیابی نهایی Frozen Holdout');
+    }
+  });
+
+  app.get('/api/trend-forensics/final-holdout-evaluations', (req, res) => {
     const modelId = typeof req.query.modelId === 'string' ? req.query.modelId : undefined;
+    const datasetId = typeof req.query.datasetId === 'string' ? req.query.datasetId : undefined;
+    res.json({ evaluations: listFinalHoldoutEvaluations({ modelId, datasetId }) });
+  });
+
+  app.get('/api/trend-forensics/holdout-audit-logs', (req, res) => {
+    const datasetId = typeof req.query.datasetId === 'string' ? req.query.datasetId : undefined;
+    res.json({ logs: listTrendHoldoutAuditLogs(datasetId, 150) });
+  });
+
+  // ── Prediction Ledger (True Server-Side Pagination) & Outcome Resolver ──
+  app.get('/api/trend-forensics/predictions', (req, res) => {
+    const datasetId = typeof req.query.datasetId === 'string' && req.query.datasetId ? req.query.datasetId : undefined;
+    const modelId = typeof req.query.modelId === 'string' && req.query.modelId ? req.query.modelId : undefined;
     const status = typeof req.query.status === 'string' && req.query.status !== 'ALL' ? req.query.status : undefined;
-    const predictions = listTrendPredictions({ datasetId, modelId, status, limit: 300 });
-    const outcomes = listTrendOutcomes(predictions.map((p) => p.id));
+    const direction = typeof req.query.direction === 'string' && req.query.direction !== 'ALL' ? req.query.direction : undefined;
+    const evaluationScope = typeof req.query.evaluationScope === 'string' && req.query.evaluationScope !== 'ALL' ? req.query.evaluationScope : undefined;
+    const transferMode = typeof req.query.transferMode === 'string' && req.query.transferMode !== 'ALL' ? req.query.transferMode : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const page = Number(req.query.page ?? 1);
+    const pageSize = Number(req.query.pageSize ?? 50);
+
+    const paginated = listTrendPredictionsPaginated({
+      datasetId,
+      modelId,
+      status,
+      direction,
+      evaluationScope,
+      transferMode,
+      search,
+      page: Number.isFinite(page) ? page : 1,
+      pageSize: Number.isFinite(pageSize) ? pageSize : 50,
+    });
+    const outcomes = listTrendOutcomes(paginated.predictions.map((p) => p.id));
     const outcomesByPredictionId = Object.fromEntries(outcomes.map((o) => [o.predictionId, o]));
-    res.json({ predictions, outcomesByPredictionId });
+    res.json({
+      ...paginated,
+      outcomesByPredictionId,
+    });
   });
 
   app.post('/api/trend-forensics/resolve', (req, res) => {
     try {
       const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId : undefined;
-      const stats = resolvePendingTrendPredictionsForDataset(datasetId);
+      // Never allow direct resolve endpoint to read Frozen Holdout!
+      const requestedScope = req.body?.scope === 'live_forward' ? 'live_forward' : 'discovery_and_validation';
+      const stats = resolvePendingTrendPredictionsForDataset({
+        datasetId,
+        scope: requestedScope,
+      });
       res.json(stats);
     } catch (err) {
       badReq(res, err instanceof Error ? err.message : 'خطا در حل‌وفصل نتایج پیش‌بینی');
@@ -735,14 +1505,18 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
       const datasetId = String(req.query.datasetId ?? '').trim();
       const timeframe = String(req.query.timeframe ?? '15m').trim() as TimeframeId;
       const modelId = typeof req.query.modelId === 'string' && req.query.modelId !== 'all' ? req.query.modelId : undefined;
+      const runId = typeof req.query.runId === 'string' && req.query.runId ? req.query.runId : undefined;
+      const focusedMarkerId = typeof req.query.focusedMarkerId === 'string' ? req.query.focusedMarkerId : null;
+      const focusedGenomeId = typeof req.query.focusedGenomeId === 'string' ? req.query.focusedGenomeId : null;
       const ds = getDataset(datasetId);
       if (!ds) return badReq(res, 'دیتاست یافت نشد', 404);
 
-      const predictions = listTrendPredictions({ datasetId, modelId, limit: 300 });
+      const predictions = listTrendPredictions({ datasetId, modelId, limit: 500 });
       const outcomes = new Map(listTrendOutcomes(predictions.map((p) => p.id)).map((o) => [o.predictionId, o]));
-      const events = listTrendEvents({ datasetId, limit: 250 });
-      const genomes = listTrendGenomes({});
+      const events = listTrendEvents({ datasetId, runId, limit: 350 });
+      const genomes = listTrendGenomes({ runId });
       const overlay = buildTrendForecastOverlayData({
+        runId: runId ?? null,
         labelFa: `پیش‌بینی روند ${ds.symbol} (${timeframe})`,
         symbol: ds.symbol,
         timeframe,
@@ -751,6 +1525,8 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
         outcomesByPredictionId: outcomes,
         events,
         genomes,
+        focusedMarkerId,
+        focusedGenomeId,
       });
       res.json({ overlay });
     } catch (err) {
@@ -758,7 +1534,7 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
     }
   });
 
-  // ── Dedicated Multi-Objective Pareto Optimizer (Holdout locked) ──────────
+  // ── Dedicated Multi-Objective Pareto Optimizer (Holdout locked via Guard) ─
   app.post('/api/trend-forensics/optimizer', (req, res) => {
     try {
       const body = req.body ?? {};
@@ -770,20 +1546,30 @@ export function registerTrendForensicsRoutes(app: express.Application): void {
       const base = loadCandles(ds.id);
       const tfCandles = timeframe === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, timeframe);
       const dataTier = computeDatasetDataTier(ds.exchange, computeSupplementaryFieldsSummary(base));
-      const split = createOrResetResearchSplit(ds.id, timeframe, tfCandles);
-      // Physically exclude Holdout!
-      const noHoldout = [
-        ...sliceCandlesForSplit(tfCandles, split, 'discovery'),
-        ...sliceCandlesForSplit(tfCandles, split, 'validation'),
-      ];
+      const guarded = guardResearchCandlesAccess({
+        datasetId: ds.id,
+        timeframe,
+        allCandles: tfCandles,
+        scope: 'discovery_and_validation',
+        action: 'trend_forensics_optimizer',
+      });
+      const cfg = normalizeConfig(body.config);
+      const timeline = buildSplitTimeline({
+        allCandles: guarded.candles,
+        split: guarded.split,
+        labelHorizonBars: Math.max(...cfg.segmentation.trendScanningHorizons, cfg.forecastHorizonBars),
+        featureWindowBars: 50,
+        sequenceWindowBars: cfg.sequenceWindowBars,
+        includeHoldout: false,
+      });
 
       const result = runTrendForensicsOptimizer({
         datasetId: ds.id,
         symbol: ds.symbol,
         timeframe,
         dataTier,
-        candlesNoHoldout: noHoldout,
-        baseConfig: normalizeConfig(body.config),
+        candlesNoHoldout: timeline.bars.map((b) => b.candle),
+        baseConfig: cfg,
         budget: Number(body.budget ?? 10),
       });
       res.json({ result });

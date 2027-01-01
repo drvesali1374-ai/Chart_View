@@ -8,7 +8,8 @@ import type {
   TrendSegmentationMethodId,
 } from '../../../types/trendForensics';
 import { computePathEfficiency, computeWilderAtr } from '../../research/features';
-import { clamp, finiteMean } from '../defaults';
+import { SEGMENTATION_METHOD_META, clamp, finiteMean } from '../defaults';
+import type { SplitTimeline } from '../timeline/splitTimeline';
 
 /** Compute OLS slope and t-statistic of log-closes across [startIdx..endIdx]. */
 export function computeOlsSlopeTStat(closes: number[], startIdx: number, endIdx: number): {
@@ -50,7 +51,10 @@ export function computeOlsSlopeTStat(closes: number[], startIdx: number, endIdx:
 
 /**
  * 1. Trend Scanning (Lopez de Prado style OLS slope t-stat across multi-horizons).
- * STRICTLY LABEL-ONLY (uses future bars [i..i+L] to label the start of sustained trends).
+ * STRICTLY LABEL-ONLY:
+ * - `labelKnownAt` MUST wait until ALL effective horizons evaluated for selecting the best |t-stat| are closed.
+ * - Incomplete tail events are marked `censored: true` with `labelKnownAt: null`.
+ * - NEVER sets `firstKnownAt` / `firstDetectionAt` / `firstTradableAt` (strictly `null`).
  */
 export function detectTrendScanning(
   candles: Candle[],
@@ -63,16 +67,25 @@ export function detectTrendScanning(
   if (horizons.length === 0) return [];
   const minT = cfg.trendScanningMinTStat;
   const maxH = Math.max(...horizons);
+  const minH = Math.min(...horizons);
+  const meta = SEGMENTATION_METHOD_META.trend_scanning;
 
   const detections: TrendMethodDetection[] = [];
   let i = 0;
-  while (i < n - Math.min(...horizons)) {
+  while (i < n - minH) {
     let bestT = 0;
     let bestAbsT = 0;
     let bestEnd = i;
+    let maxEffectiveEnd = i;
+    let censored = false;
+
     for (const h of horizons) {
+      if (i + h >= n) {
+        censored = true;
+      }
       const end = Math.min(n - 1, i + h);
       if (end - i + 1 < 4) continue;
+      if (end > maxEffectiveEnd) maxEffectiveEnd = end;
       const { tStat } = computeOlsSlopeTStat(closes, i, end);
       if (Math.abs(tStat) > bestAbsT) {
         bestAbsT = Math.abs(tStat);
@@ -80,23 +93,32 @@ export function detectTrendScanning(
         bestEnd = end;
       }
     }
+
     if (bestAbsT >= minT && bestEnd - i >= Math.max(3, Math.floor(cfg.minSegmentBars * 0.75))) {
       const direction: TrendDirection = bestT > 0 ? 'bullish' : 'bearish';
-      const firstKnownIdx = Math.min(n - 1, i + Math.min(...horizons));
+      // Label is ONLY known once ALL evaluated horizons (maxEffectiveEnd) are complete
+      const labelKnownAt = censored ? null : candles[maxEffectiveEnd].closeTime;
       detections.push({
         method: 'trend_scanning',
         direction,
         retrospectiveStartIdx: i,
         retrospectiveStartTime: candles[i].openTime,
-        firstKnownIdx,
-        firstKnownAt: candles[firstKnownIdx].closeTime,
+        eventStartAt: candles[i].openTime,
+        eventEndAt: candles[bestEnd].closeTime,
+        labelKnownAt,
+        firstKnownIdx: null,
+        firstKnownAt: null,
+        firstDetectionAt: null,
+        firstTradableAt: null,
         retrospectiveEndIdx: bestEnd,
         retrospectiveEndTime: candles[bestEnd].closeTime,
-        endConfirmedAt: candles[Math.min(n - 1, bestEnd)].closeTime,
+        endConfirmedAt: candles[maxEffectiveEnd].closeTime,
         isLabelOnly: true,
+        censored,
+        methodMeta: meta,
         strengthScore: clamp(bestAbsT / 5, 0, 1),
         tStat: Number(bestT.toFixed(3)),
-        exitReason: 'ols_horizon_end',
+        exitReason: censored ? 'ols_horizon_censored' : 'ols_horizon_end',
       });
       i = Math.max(i + Math.max(3, Math.floor(cfg.minSegmentBars / 2)), bestEnd - Math.floor(maxH * 0.25));
     } else {
@@ -171,12 +193,19 @@ export function detectDirectionalChange(
             direction: 'bullish',
             retrospectiveStartIdx: activeStartIdx,
             retrospectiveStartTime: candles[activeStartIdx].openTime,
+            eventStartAt: candles[activeStartIdx].openTime,
+            eventEndAt: candles[extIdx].closeTime,
+            labelKnownAt: c.closeTime,
             firstKnownIdx: activeConfirmIdx,
             firstKnownAt: candles[activeConfirmIdx].closeTime,
+            firstDetectionAt: candles[activeConfirmIdx].closeTime,
+            firstTradableAt: candles[activeConfirmIdx].closeTime,
             retrospectiveEndIdx: extIdx,
             retrospectiveEndTime: candles[extIdx].closeTime,
             endConfirmedAt: c.closeTime,
             isLabelOnly: false,
+            censored: false,
+            methodMeta: SEGMENTATION_METHOD_META.directional_change,
             strengthScore: clamp(move / (thr * 2.5), 0, 1),
             tStat: null,
             exitReason: 'dc_reversal',
@@ -200,12 +229,19 @@ export function detectDirectionalChange(
             direction: 'bearish',
             retrospectiveStartIdx: activeStartIdx,
             retrospectiveStartTime: candles[activeStartIdx].openTime,
+            eventStartAt: candles[activeStartIdx].openTime,
+            eventEndAt: candles[extIdx].closeTime,
+            labelKnownAt: c.closeTime,
             firstKnownIdx: activeConfirmIdx,
             firstKnownAt: candles[activeConfirmIdx].closeTime,
+            firstDetectionAt: candles[activeConfirmIdx].closeTime,
+            firstTradableAt: candles[activeConfirmIdx].closeTime,
             retrospectiveEndIdx: extIdx,
             retrospectiveEndTime: candles[extIdx].closeTime,
             endConfirmedAt: c.closeTime,
             isLabelOnly: false,
+            censored: false,
+            methodMeta: SEGMENTATION_METHOD_META.directional_change,
             strengthScore: clamp(move / (thr * 2.5), 0, 1),
             tStat: null,
             exitReason: 'dc_reversal',
@@ -220,22 +256,29 @@ export function detectDirectionalChange(
     }
   }
 
-  // Final open/latest completed leg if substantial
+  // Final open/latest leg marked censored (no reversal confirmed yet)
   if (mode !== 'init' && extIdx - activeStartIdx >= cfg.minSegmentBars) {
     detections.push({
       method: 'directional_change',
       direction: mode,
       retrospectiveStartIdx: activeStartIdx,
       retrospectiveStartTime: candles[activeStartIdx].openTime,
+      eventStartAt: candles[activeStartIdx].openTime,
+      eventEndAt: candles[extIdx].closeTime,
+      labelKnownAt: null,
       firstKnownIdx: activeConfirmIdx,
       firstKnownAt: candles[activeConfirmIdx].closeTime,
+      firstDetectionAt: candles[activeConfirmIdx].closeTime,
+      firstTradableAt: candles[activeConfirmIdx].closeTime,
       retrospectiveEndIdx: extIdx,
       retrospectiveEndTime: candles[extIdx].closeTime,
       endConfirmedAt: candles[n - 1].closeTime,
       isLabelOnly: false,
+      censored: true,
+      methodMeta: SEGMENTATION_METHOD_META.directional_change,
       strengthScore: 0.5,
       tStat: null,
-      exitReason: 'series_end',
+      exitReason: 'series_end_censored',
     });
   }
   return detections;
@@ -315,21 +358,28 @@ export function detectChangePoints(
     if (Math.abs(netRet) * 100 < cfg.minEventMovePct * 0.7) continue;
     const { tStat } = computeOlsSlopeTStat(closes, s, e);
     const direction: TrendDirection = netRet >= 0 ? 'bullish' : 'bearish';
-    const firstKnownIdx = Math.min(e, s + minSeg);
+    // Offline Binary Segmentation observes the entire series — strictly label-only!
     detections.push({
       method: 'change_point',
       direction,
       retrospectiveStartIdx: s,
       retrospectiveStartTime: candles[s].openTime,
-      firstKnownIdx,
-      firstKnownAt: candles[firstKnownIdx].closeTime,
+      eventStartAt: candles[s].openTime,
+      eventEndAt: candles[e].closeTime,
+      labelKnownAt: candles[n - 1].closeTime,
+      firstKnownIdx: null,
+      firstKnownAt: null,
+      firstDetectionAt: null,
+      firstTradableAt: null,
       retrospectiveEndIdx: e,
       retrospectiveEndTime: candles[e].closeTime,
-      endConfirmedAt: candles[Math.min(n - 1, e)].closeTime,
+      endConfirmedAt: candles[n - 1].closeTime,
       isLabelOnly: true,
+      censored: e >= n - 1,
+      methodMeta: SEGMENTATION_METHOD_META.change_point,
       strengthScore: clamp(Math.abs(tStat) / 4.5, 0, 1),
       tStat: Number(tStat.toFixed(3)),
-      exitReason: 'change_point_shift',
+      exitReason: 'binary_seg_shift',
     });
   }
   return detections;
@@ -338,6 +388,7 @@ export function detectChangePoints(
 /**
  * 4. Triple Barrier Labeling (ATR-scaled upper/lower + vertical time barrier).
  * STRICTLY LABEL-ONLY (uses future path to evaluate directional outcome).
+ * NEVER sets firstDetectionAt / firstKnownAt. Same-bar both-barrier hits are flagged ambiguous (no close tiebreak guess).
  */
 export function detectTripleBarrierEvents(
   candles: Candle[],
@@ -359,18 +410,21 @@ export function detectTripleBarrierEvents(
     }
     const upper = entry + a * cfg.tripleBarrierAtrMult;
     const lower = entry - a * cfg.tripleBarrierAtrMult;
+    const censored = i + cfg.tripleBarrierMaxBars >= n;
     const maxEnd = Math.min(n - 1, i + cfg.tripleBarrierMaxBars);
     let hitDir: TrendDirection | null = null;
     let hitIdx = maxEnd;
     let exitReason = 'vertical_barrier';
+    let isAmbiguous = false;
 
     for (let j = i + 1; j <= maxEnd; j++) {
       const hitUp = candles[j].high >= upper;
       const hitDn = candles[j].low <= lower;
       if (hitUp && hitDn) {
-        hitDir = candles[j].close >= entry ? 'bullish' : 'bearish';
+        // Do NOT guess direction by close vs entry — skip emitting ambiguous label
+        isAmbiguous = true;
         hitIdx = j;
-        exitReason = 'both_barriers_close_tiebreak';
+        exitReason = 'both_barriers_ambiguous';
         break;
       }
       if (hitUp) {
@@ -387,25 +441,34 @@ export function detectTripleBarrierEvents(
       }
     }
 
-    if (hitDir && hitIdx - i >= Math.max(2, Math.floor(cfg.minSegmentBars * 0.5))) {
+    if (!isAmbiguous && hitDir && hitIdx - i >= Math.max(2, Math.floor(cfg.minSegmentBars * 0.5))) {
       detections.push({
         method: 'triple_barrier',
         direction: hitDir,
         retrospectiveStartIdx: i,
         retrospectiveStartTime: candles[i].openTime,
-        firstKnownIdx: hitIdx,
-        firstKnownAt: candles[hitIdx].closeTime,
+        eventStartAt: candles[i].openTime,
+        eventEndAt: candles[hitIdx].closeTime,
+        labelKnownAt: candles[hitIdx].closeTime,
+        firstKnownIdx: null,
+        firstKnownAt: null,
+        firstDetectionAt: null,
+        firstTradableAt: null,
         retrospectiveEndIdx: hitIdx,
         retrospectiveEndTime: candles[hitIdx].closeTime,
         endConfirmedAt: candles[hitIdx].closeTime,
         isLabelOnly: true,
+        censored: false,
+        methodMeta: SEGMENTATION_METHOD_META.triple_barrier,
         strengthScore: clamp((cfg.tripleBarrierMaxBars - (hitIdx - i)) / cfg.tripleBarrierMaxBars + 0.3, 0, 1),
         tStat: null,
         exitReason,
       });
       i = Math.max(i + step, hitIdx);
-    } else {
+    } else if (censored && !hitDir && !isAmbiguous) {
       i += step;
+    } else {
+      i += isAmbiguous ? Math.max(step, hitIdx - i) : step;
     }
   }
   return detections;
@@ -523,8 +586,9 @@ export function runTrendSegmentation(params: {
   isSyntheticData: boolean;
   discoveryEndIdx: number;
   validationEndIdx: number;
+  timeline?: SplitTimeline;
 }): SegmentationPipelineResult {
-  const { candles, config } = params;
+  const { candles, config, timeline } = params;
   const n = candles.length;
   const atrSeries = computeWilderAtr(candles, 14);
   const closes = candles.map((c) => c.close);
@@ -560,26 +624,29 @@ export function runTrendSegmentation(params: {
     allDetections.push(...res);
   }
 
-  // Sort detections by retrospectiveStartIdx
   allDetections.sort((a, b) => a.retrospectiveStartIdx - b.retrospectiveStartIdx);
 
-  // Group overlapping detections of matching direction into consensus clusters
   const used = new Array<boolean>(allDetections.length).fill(false);
   const events: TrendEvent[] = [];
   const totalMethodsEvaluated = Math.max(1, enabled.size);
 
-  const segmentForIdx = (idx: number): 'discovery' | 'validation' | 'holdout' => {
+  const segmentForIdx = (idx: number): 'discovery' | 'validation' | 'holdout' | null => {
+    if (timeline) {
+      const role = timeline.roles[idx];
+      if (role === 'discovery' || role === 'validation' || role === 'holdout') return role;
+      return null; // Drop events sitting inside Purged or Embargo gap!
+    }
     if (idx <= params.discoveryEndIdx) return 'discovery';
     if (idx <= params.validationEndIdx) return 'validation';
     return 'holdout';
   };
 
-  // Prefer directional_change anchors first for realistic causal firstKnownAt
+  // Prefer causal directional_change anchors first
   const anchorOrder = allDetections
     .map((d, idx) => ({ d, idx }))
     .sort((a, b) => {
-      const aScore = a.d.method === 'directional_change' ? 0 : 1;
-      const bScore = b.d.method === 'directional_change' ? 0 : 1;
+      const aScore = a.d.isLabelOnly ? 1 : 0;
+      const bScore = b.d.isLabelOnly ? 1 : 0;
       if (aScore !== bScore) return aScore - bScore;
       return a.d.retrospectiveStartIdx - b.d.retrospectiveStartIdx;
     });
@@ -615,30 +682,40 @@ export function runTrendSegmentation(params: {
     const agreementCount = methodsSeen.size;
     if (agreementCount < config.consensusMinAgreement) continue;
 
-    // Choose representative bounds: prefer DC if present, else median
-    const dc = group.find((g) => g.method === 'directional_change');
+    // Causal detectors ONLY may populate firstKnownIdx / firstDetectionAt / firstTradableAt!
+    const causalGroup = group.filter((g) => !g.isLabelOnly && g.firstKnownIdx !== null && g.firstKnownAt !== null);
+    const dc = causalGroup.find((g) => g.method === 'directional_change') ?? causalGroup[0] ?? null;
+
     const starts = group.map((g) => g.retrospectiveStartIdx).sort((a, b) => a - b);
     const ends = group.map((g) => g.retrospectiveEndIdx).sort((a, b) => a - b);
-    const firstKnowns = group.map((g) => g.firstKnownIdx).sort((a, b) => a - b);
+    const causalFirstKnowns = causalGroup.map((g) => g.firstKnownIdx!).sort((a, b) => a - b);
 
     const startIdx = clamp(Math.round(dc ? dc.retrospectiveStartIdx : starts[Math.floor(starts.length / 2)]), 0, n - 1);
     const endIdx = clamp(Math.round(dc ? dc.retrospectiveEndIdx : ends[Math.floor(ends.length / 2)]), startIdx + 1, n - 1);
-    const firstKnownIdx = clamp(
-      Math.round(dc ? dc.firstKnownIdx : Math.min(...firstKnowns)),
-      startIdx,
-      endIdx
-    );
+    const splitSeg = segmentForIdx(startIdx);
+    if (splitSeg === null) continue; // Do not emit events rooted inside Purged or Embargo zones!
+    if (timeline && timeline.roles[endIdx] && timeline.roles[endIdx] !== splitSeg && splitSeg !== 'discovery') {
+      // Allow discovery label check to fail cleanly below if it leaks
+    }
+
+    const firstKnownIdx = dc ? clamp(dc.firstKnownIdx!, startIdx, n - 1) : null;
+    const firstKnownAt = firstKnownIdx !== null ? candles[firstKnownIdx].closeTime : null;
+    const firstKnownPrice = firstKnownIdx !== null ? candles[firstKnownIdx].close : null;
+
+    const anyCensored = group.some((g) => g.censored === true);
+    const labelTimes = group.map((g) => g.labelKnownAt).filter((t): t is number => typeof t === 'number' && Number.isFinite(t));
+    const labelKnownAt = anyCensored || labelTimes.length === 0 ? null : Math.max(...labelTimes);
 
     const startPrice = anchor.direction === 'bullish' ? candles[startIdx].low : candles[startIdx].high;
     const endPrice = anchor.direction === 'bullish' ? candles[endIdx].high : candles[endIdx].low;
     const moveAbs = Math.abs(endPrice - startPrice);
     const movePct = startPrice > 0 ? (moveAbs / startPrice) * 100 : 0;
-    const atrStart = atrSeries[startIdx] ?? atrSeries[firstKnownIdx] ?? (startPrice * 0.005);
+    const atrRefIdx = firstKnownIdx ?? startIdx;
+    const atrStart = atrSeries[startIdx] ?? atrSeries[atrRefIdx] ?? (startPrice * 0.005);
     const moveAtr = atrStart > 0 ? moveAbs / atrStart : 0;
 
     if (movePct < config.minEventMovePct || moveAtr < config.minEventMoveAtr) continue;
 
-    // Deduplicate against already emitted events starting too close in same direction
     const duplicate = events.some(
       (ev) =>
         ev.direction === anchor.direction &&
@@ -646,7 +723,6 @@ export function runTrendSegmentation(params: {
     );
     if (duplicate) continue;
 
-    // Compute MFE/MAE across event duration from startIdx
     let mfeAbs = 0;
     let maeAbs = 0;
     for (let k = startIdx; k <= endIdx; k++) {
@@ -664,7 +740,8 @@ export function runTrendSegmentation(params: {
     const structure = computeSwingCountsAndPullbacks(candles, startIdx, endIdx, anchor.direction);
 
     const startDeltaBars = starts[starts.length - 1] - starts[0];
-    const confirmationDeltaBars = firstKnowns[firstKnowns.length - 1] - firstKnowns[0];
+    const confirmationDeltaBars =
+      causalFirstKnowns.length > 0 ? causalFirstKnowns[causalFirstKnowns.length - 1] - causalFirstKnowns[0] : null;
     const directionAgreementPct = Number(
       ((agreementCount / Math.max(1, agreementCount + oppositeVotes)) * 100).toFixed(1)
     );
@@ -689,16 +766,25 @@ export function runTrendSegmentation(params: {
       direction: anchor.direction,
       retrospectiveStartIdx: startIdx,
       retrospectiveStartTime: candles[startIdx].openTime,
+      eventStartAt: candles[startIdx].openTime,
+      eventEndAt: candles[endIdx].closeTime,
+      labelKnownAt,
       firstKnownIdx,
-      firstKnownAt: candles[firstKnownIdx].closeTime,
+      firstKnownAt,
+      firstDetectionAt: firstKnownAt,
+      firstTradableAt: firstKnownAt,
       retrospectiveEndIdx: endIdx,
       retrospectiveEndTime: candles[endIdx].closeTime,
       endConfirmedAt: Math.max(...group.map((g) => g.endConfirmedAt)),
+      originalStartBarIdx: timeline ? timeline.bars[startIdx]?.originalBarIndex ?? startIdx : startIdx,
+      originalEndBarIdx: timeline ? timeline.bars[endIdx]?.originalBarIndex ?? endIdx : endIdx,
+      hasCausalDetection: firstKnownAt !== null,
+      censored: anyCensored,
       startPrice,
       endPrice,
-      firstKnownPrice: candles[firstKnownIdx].close,
+      firstKnownPrice,
       durationBars: endIdx - startIdx,
-      confirmationLagBars: firstKnownIdx - startIdx,
+      confirmationLagBars: firstKnownIdx !== null ? firstKnownIdx - startIdx : null,
       movePct: Number(movePct.toFixed(3)),
       moveAtr: Number(moveAtr.toFixed(3)),
       slopePerBarPct: Number(slopePctPerBar.toFixed(4)),
@@ -724,7 +810,7 @@ export function runTrendSegmentation(params: {
       startDeltaBars,
       confirmationDeltaBars,
       consensusConfidence,
-      splitSegment: segmentForIdx(firstKnownIdx),
+      splitSegment: splitSeg,
       dataTier: params.dataTier,
       isSyntheticData: params.isSyntheticData,
       genomeId: null,

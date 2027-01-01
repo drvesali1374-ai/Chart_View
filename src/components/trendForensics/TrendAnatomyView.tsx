@@ -122,6 +122,7 @@ export function TrendAnatomyView({
                     </span>
                   </th>
                   <th className="px-3 py-2 font-medium">Cliff’s Δ</th>
+                  <th className="px-3 py-2 font-medium">N_eff</th>
                   <th className="px-3 py-2 font-medium">FDR q-value</th>
                   <th className="px-3 py-2 font-medium">پایداری بلوکی</th>
                   <th className="px-3 py-2 font-medium">نبود داده</th>
@@ -142,6 +143,7 @@ export function TrendAnatomyView({
                       {r.cohensD ?? '—'}
                     </td>
                     <td className="px-3 py-2 tabular-nums text-slate-300">{r.cliffsDelta ?? '—'}</td>
+                    <td className="px-3 py-2 tabular-nums text-slate-300">{r.effectiveN}</td>
                     <td className={`px-3 py-2 tabular-nums ${r.fdrSignificant ? 'text-sky-300 font-semibold' : 'text-slate-400'}`}>
                       {r.fdrQValue ?? '—'} {r.fdrSignificant ? '✓' : ''}
                     </td>

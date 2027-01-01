@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Play, Radar } from 'lucide-react';
 import type { DatasetMetadata, TimeframeId } from '../../types/market';
 import type { WorkspacePersistedState } from '../../types/strategy';
 import type {
+  ResearchJourneyState,
   TrendEvent,
   TrendExperiment,
   TrendForecastOverlayData,
@@ -14,8 +15,6 @@ import type {
   TrendKnowledgeSignal,
   TrendModel,
   TrendModelAlgorithmId,
-  TrendPrediction,
-  TrendPredictionOutcome,
 } from '../../types/trendForensics';
 import { DEFAULT_TREND_FORENSICS_CONFIG } from '../../core/trendForensics/defaults';
 import {
@@ -23,19 +22,20 @@ import {
   createTrendModelFromGenomeRemote,
   deleteTrendForensicsRunRemote,
   deleteTrendModelRemote,
+  fetchResearchJourneyRemote,
   fetchTrendEventsRemote,
   fetchTrendForensicsRunsRemote,
   fetchTrendForensicsStatusRemote,
   fetchTrendGenomesRemote,
   fetchTrendHypothesesRemote,
   fetchTrendModelsRemote,
-  fetchTrendPredictionsRemote,
   pauseTrendForensicsRunRemote,
   previewTrendKnowledgeAdapterRemote,
   resumeTrendForensicsRunRemote,
   startTrendForensicsRunRemote,
   updateTrendModelRemote,
 } from '../../services/trendForensicsApi';
+import { ContextualStageGuide, ResearchJourneyBar } from './GuidedWorkflow';
 import { TrendForensicsOverview } from './TrendForensicsOverview';
 import { TrendEventExplorer } from './TrendEventExplorer';
 import { TrendAnatomyView } from './TrendAnatomyView';
@@ -94,8 +94,7 @@ export function TrendForensicsView({
   const [models, setModels] = useState<TrendModel[]>([]);
   const [hypotheses, setHypotheses] = useState<TrendHypothesis[]>([]);
   const [experiments, setExperiments] = useState<TrendExperiment[]>([]);
-  const [predictions, setPredictions] = useState<TrendPrediction[]>([]);
-  const [outcomesByPredictionId, setOutcomesByPredictionId] = useState<Record<string, TrendPredictionOutcome>>({});
+  const [journey, setJourney] = useState<ResearchJourneyState | null>(null);
   const [aiConfigured, setAiConfigured] = useState(false);
   const [knowledgeEnabled, setKnowledgeEnabled] = useState<boolean>(initialState?.knowledgeAdapterEnabled ?? false);
   const [knowledgeSignals, setKnowledgeSignals] = useState<TrendKnowledgeSignal[]>([]);
@@ -116,20 +115,19 @@ export function TrendForensicsView({
 
   const refreshAll = useCallback(async () => {
     try {
-      const [statusRes, runsRes, modelsRes, hypRes, predRes] = await Promise.all([
+      const [statusRes, runsRes, modelsRes, hypRes, journeyRes] = await Promise.all([
         fetchTrendForensicsStatusRemote(),
         fetchTrendForensicsRunsRemote(),
         fetchTrendModelsRemote(false),
         fetchTrendHypothesesRemote(),
-        fetchTrendPredictionsRemote({ datasetId: selectedDataset?.id }),
+        fetchResearchJourneyRemote({ datasetId: selectedDataset?.id, timeframe }),
       ]);
       setAiConfigured(statusRes.aiStatus.configured);
       setRuns(runsRes);
       setModels(modelsRes);
       setHypotheses(hypRes.hypotheses);
       setExperiments(hypRes.experiments);
-      setPredictions(predRes.predictions);
-      setOutcomesByPredictionId(predRes.outcomesByPredictionId);
+      setJourney(journeyRes);
       setActiveRunId((prev) => {
         if (prev && runsRes.some((r) => r.id === prev)) return prev;
         return runsRes[0]?.id ?? null;
@@ -137,7 +135,7 @@ export function TrendForensicsView({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در بارگذاری داده‌های تحلیل روند');
     }
-  }, [selectedDataset?.id]);
+  }, [selectedDataset?.id, timeframe]);
 
   useEffect(() => {
     void refreshAll();
@@ -214,6 +212,7 @@ export function TrendForensicsView({
   };
 
   const handleJumpToEvent = (ev: TrendEvent) => {
+    const markerTime = ev.firstKnownAt ?? ev.retrospectiveStartTime;
     onSendOverlayToChart({
       datasetId: ev.datasetId,
       timeframe: ev.timeframe,
@@ -223,21 +222,28 @@ export function TrendForensicsView({
         symbol: ev.symbol,
         timeframe: ev.timeframe,
         isSyntheticData: ev.isSyntheticData,
+        focusedMarkerId: `ev_mk_${ev.id}`,
         markers: [
           {
             id: `ev_mk_${ev.id}`,
-            kind: 'trend_event',
+            eventId: ev.id,
+            genomeId: ev.genomeId ?? null,
+            kind: ev.firstKnownAt !== null ? 'detection' : 'trend_event',
             direction: ev.direction,
             status: 'real_trend',
-            firstKnownAtMs: ev.firstKnownAt,
+            firstKnownAtMs: markerTime,
             retrospectiveStartTimeMs: ev.retrospectiveStartTime,
+            labelKnownAtMs: ev.labelKnownAt ?? null,
             endTimeMs: ev.retrospectiveEndTime,
-            price: ev.firstKnownPrice,
+            price: ev.firstKnownPrice ?? ev.startPrice,
             rawScore: ev.consensusConfidence,
             calibratedProbability: null,
-            titleFa: `روند ${ev.direction === 'bullish' ? 'صعودی' : 'نزولی'} (${ev.movePct}%)`,
-            detailFa: `توافق ${ev.agreementCount}/${ev.totalMethodsEvaluated}`,
-            leadTimeBars: -ev.confirmationLagBars,
+            titleFa: `${ev.firstKnownAt !== null ? 'تشخیص علّی' : 'رویداد Label-Only'} ${ev.direction === 'bullish' ? 'صعودی' : 'نزولی'} (${ev.movePct}%)`,
+            detailFa:
+              ev.firstKnownAt !== null
+                ? `توافق ${ev.agreementCount}/${ev.totalMethodsEvaluated} · تاخیر: ${ev.confirmationLagBars} کندل`
+                : `توافق ${ev.agreementCount}/${ev.totalMethodsEvaluated} · Label-Only`,
+            leadTimeBars: ev.confirmationLagBars !== null ? -ev.confirmationLagBars : null,
             mfeAtr: ev.mfeAtr,
             maeAtr: ev.maeAtr,
           },
@@ -258,6 +264,63 @@ export function TrendForensicsView({
       },
       focusStartMs: ev.retrospectiveStartTime,
       focusEndMs: ev.retrospectiveEndTime,
+    });
+  };
+
+  // Real Genome overlay sending actual member spans & markers (NOT an empty overlay!)
+  const handleOpenGenomeOnChart = (genome: TrendGenome, focusTimeMs: number) => {
+    const dsId = activeRun?.datasetId ?? selectedDataset?.id;
+    const tf = activeRun?.timeframe ?? timeframe;
+    if (!dsId) return;
+    const memberSet = new Set(genome.memberEventIds ?? genome.instances.map((i) => i.eventId));
+    const memberEvents = events.filter((ev) => ev.genomeId === genome.id || memberSet.has(ev.id));
+
+    const markers = memberEvents.map((ev) => ({
+      id: `mk_ev_${ev.id}`,
+      eventId: ev.id,
+      genomeId: genome.id,
+      kind: (ev.firstKnownAt !== null ? 'detection' : 'trend_event') as 'detection' | 'trend_event',
+      direction: ev.direction,
+      status: 'real_trend' as const,
+      firstKnownAtMs: ev.firstKnownAt ?? ev.retrospectiveStartTime,
+      retrospectiveStartTimeMs: ev.retrospectiveStartTime,
+      labelKnownAtMs: ev.labelKnownAt ?? null,
+      endTimeMs: ev.retrospectiveEndTime,
+      price: ev.firstKnownPrice ?? ev.startPrice,
+      rawScore: ev.consensusConfidence,
+      calibratedProbability: null,
+      titleFa: `${genome.name} (${ev.movePct}%)`,
+      detailFa: ev.firstKnownAt !== null ? `علّی · تاخیر ${ev.confirmationLagBars} کندل` : 'Label-Only',
+      leadTimeBars: ev.confirmationLagBars !== null ? -ev.confirmationLagBars : null,
+      mfeAtr: ev.mfeAtr,
+      maeAtr: ev.maeAtr,
+    }));
+
+    const genomeSpans = memberEvents.map((ev) => ({
+      eventId: ev.id,
+      genomeId: genome.id,
+      genomeName: genome.name,
+      direction: ev.direction,
+      startTimeMs: ev.retrospectiveStartTime,
+      endTimeMs: ev.retrospectiveEndTime,
+    }));
+
+    onSendOverlayToChart({
+      datasetId: dsId,
+      timeframe: tf,
+      overlay: {
+        runId: activeRun?.id ?? null,
+        labelFa: `ژنوم ${genome.name} (${genomeSpans.length} نمونه)`,
+        symbol: activeRun?.symbol ?? selectedDataset?.symbol ?? '',
+        timeframe: tf,
+        isSyntheticData: Boolean(activeRun?.summary?.isSyntheticData),
+        focusedGenomeId: genome.id,
+        markers,
+        genomeSpans,
+        availableModels: [],
+      },
+      focusStartMs: focusTimeMs - 3600_000 * 6,
+      focusEndMs: focusTimeMs + 3600_000 * 6,
     });
   };
 
@@ -286,7 +349,7 @@ export function TrendForensicsView({
             >
               {datasets.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.symbol} ({d.exchange === 'simulator' ? 'مصنوعی' : d.exchange} · {d.candleCount})
+                  {d.symbol} ({d.exchange === 'simulator' ? 'مصنوعی' : d.exchange})
                 </option>
               ))}
             </select>
@@ -409,8 +472,17 @@ export function TrendForensicsView({
         </div>
       </div>
 
+      {/* Non-blocking 11-step Guided Research Journey Bar */}
+      <ResearchJourneyBar
+        journey={journey}
+        activeTab={activeTab}
+        onNavigateTab={setActiveTab}
+      />
+
       {/* Main Scrollable Content */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4">
+        <ContextualStageGuide tab={activeTab} />
+
         {error && (
           <div className="mb-3 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-xs text-rose-300">
             {error}
@@ -454,24 +526,7 @@ export function TrendForensicsView({
               await createTrendModelFromGenomeRemote({ genomeId: genome.id, algorithm });
               await refreshAll();
             }}
-            onJumpToTime={(timeMs) => {
-              if (!selectedDataset) return;
-              onSendOverlayToChart({
-                datasetId: selectedDataset.id,
-                timeframe,
-                overlay: {
-                  labelFa: `نمونه ژنوم ${selectedDataset.symbol}`,
-                  symbol: selectedDataset.symbol,
-                  timeframe,
-                  isSyntheticData: selectedDataset.exchange === 'simulator',
-                  markers: [],
-                  genomeSpans: [],
-                  availableModels: [],
-                },
-                focusStartMs: timeMs - 3600_000 * 6,
-                focusEndMs: timeMs + 3600_000 * 6,
-              });
-            }}
+            onOpenGenomeOnChart={handleOpenGenomeOnChart}
           />
         )}
 
@@ -500,8 +555,6 @@ export function TrendForensicsView({
             defaultDatasetId={selectedDataset?.id ?? ''}
             defaultTimeframe={timeframe}
             defaultModelId={applyModelId}
-            predictions={predictions}
-            outcomesByPredictionId={outcomesByPredictionId}
             onRefreshLedger={refreshAll}
             onSendOverlayToChart={(payload) => onSendOverlayToChart(payload)}
           />

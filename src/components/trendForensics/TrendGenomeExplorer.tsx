@@ -14,7 +14,7 @@ interface TrendGenomeExplorerProps {
   motifsAndDiscords: TrendMotifOrDiscord[];
   shapelets: TrendShapelet[];
   onSaveAsModel: (genome: TrendGenome, algorithm: TrendModelAlgorithmId) => Promise<void>;
-  onJumpToTime: (timeMs: number) => void;
+  onOpenGenomeOnChart: (genome: TrendGenome, focusTimeMs: number) => void;
 }
 
 export function TrendGenomeExplorer({
@@ -22,7 +22,7 @@ export function TrendGenomeExplorer({
   motifsAndDiscords,
   shapelets,
   onSaveAsModel,
-  onJumpToTime,
+  onOpenGenomeOnChart,
 }: TrendGenomeExplorerProps) {
   const [selectedAlg, setSelectedAlg] = useState<TrendModelAlgorithmId>('prototype_matching');
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -76,8 +76,16 @@ export function TrendGenomeExplorer({
                     <span className={`text-sm font-semibold ${g.direction === 'bullish' ? 'text-emerald-300' : 'text-rose-300'}`}>
                       {g.name}
                     </span>
-                    <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
-                      {g.validityStatus === 'validated' ? 'اعتبارسنجی‌شده' : g.validityStatus === 'candidate' ? 'کاندید' : 'اکتشافی'}
+                    <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300 whitespace-nowrap">
+                      {g.validityStatus === 'validated'
+                        ? 'اعتبارسنجی‌شده'
+                        : g.validityStatus === 'structurally_consistent'
+                          ? 'سازگار ساختاری'
+                          : g.validityStatus === 'candidate'
+                            ? 'کاندید'
+                            : g.validityStatus === 'weak'
+                              ? 'ضعیف'
+                              : 'اکتشافی'}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-400 leading-5">{g.descriptionFa}</p>
@@ -100,27 +108,33 @@ export function TrendGenomeExplorer({
                   <div className="text-slate-200 tabular-nums mt-0.5">{g.discoveryStats.avgMovePct}% ({g.discoveryStats.avgMoveAtr} ATR)</div>
                 </div>
                 <div className="rounded-lg bg-slate-900/70 p-2">
-                  <div className="text-slate-500">سازگاری Validation</div>
+                  <div className="text-slate-500">پایداری / انسجام</div>
                   <div className="text-slate-200 tabular-nums mt-0.5">
-                    {g.validationStats ? `${g.validationStats.directionConsistencyPct}% (${g.validationStats.eventCount})` : '—'}
+                    {g.validationStats
+                      ? `${g.validationStats.directionConsistencyPct}% (${g.validationStats.eventCount})`
+                      : '—'}
                   </div>
                 </div>
               </div>
 
               {/* Sample instances */}
               <div className="space-y-1">
-                <div className="text-[11px] text-slate-400">نمونه‌های واقعی (کلیک برای مشاهده روی نمودار):</div>
+                <div className="text-[11px] text-slate-400">نمونه‌های واقعی (کلیک برای نمایش span روی نمودار):</div>
                 <div className="flex flex-wrap gap-1.5">
-                  {g.instances.slice(0, 4).map((inst) => (
-                    <button
-                      key={inst.eventId}
-                      type="button"
-                      onClick={() => onJumpToTime(inst.firstKnownAt)}
-                      className="rounded-md border border-slate-700 bg-slate-900 hover:border-sky-500/50 px-2 py-1 text-[10px] text-slate-300 tabular-nums cursor-pointer"
-                    >
-                      {formatFaTime(inst.firstKnownAt)} · {inst.movePct.toFixed(1)}%
-                    </button>
-                  ))}
+                  {g.instances.slice(0, 4).map((inst) => {
+                    const t = inst.firstKnownAt ?? inst.retrospectiveStartTime;
+                    return (
+                      <button
+                        key={inst.eventId}
+                        type="button"
+                        onClick={() => onOpenGenomeOnChart(g, t)}
+                        className="rounded-md border border-slate-700 bg-slate-900 hover:border-cyan-500/50 px-2 py-1 text-[10px] text-slate-300 tabular-nums cursor-pointer"
+                      >
+                        {formatFaTime(t)}
+                        {inst.firstKnownAt === null ? ' (Label)' : ''} · {inst.movePct.toFixed(1)}%
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

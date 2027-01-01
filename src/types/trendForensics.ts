@@ -45,7 +45,7 @@ export type TrendModelAlgorithmId =
   | 'logistic_regression'
   | 'shallow_decision_tree';
 
-export type TrendTransferMode = 'zero_shot' | 'target_calibrated';
+export type TrendTransferMode = 'zero_shot' | 'target_threshold_adaptation' | 'target_calibrated';
 
 export type TrendPredictionStatus =
   | 'PENDING'
@@ -53,7 +53,30 @@ export type TrendPredictionStatus =
   | 'FAILED'
   | 'NEUTRAL'
   | 'EXPIRED'
-  | 'INVALIDATED';
+  | 'INVALIDATED'
+  | 'AMBIGUOUS';
+
+export type TrendAmbiguousBarPolicy = 'AMBIGUOUS' | 'conservative_stop_first';
+
+export type TrendEvaluationScope =
+  | 'discovery'
+  | 'validation'
+  | 'target_adaptation'
+  | 'target_validation'
+  | 'cross_symbol'
+  | 'final_holdout'
+  | 'live_forward';
+
+export type SplitRole = 'discovery' | 'validation' | 'holdout' | 'purged' | 'embargo';
+
+export type AccessScope =
+  | 'discovery_only'
+  | 'discovery_and_validation'
+  | 'final_holdout_evaluation'
+  | 'live_forward'
+  | 'feature_context_only';
+
+export type NullMarketStatus = 'PASS' | 'FAIL' | 'INCONCLUSIVE';
 
 export type TrendInferenceLevel = 'association' | 'predictive' | 'causal_evidence';
 
@@ -69,6 +92,32 @@ export type TrendForensicsTabId =
   | 'researcher'
   | 'optimizer';
 
+export interface TrendSegmentationMethodMeta {
+  method: TrendSegmentationMethodId;
+  labelFa: string;
+  causalDetection: boolean;
+  historicalLabelOnly: boolean;
+  requiresFutureBars: boolean;
+  outcomeResolutionMethod: boolean;
+  algorithmNoteFa: string;
+}
+
+export interface SplitTimelineMeta {
+  splitId: string;
+  discoveryRange: [number, number];
+  validationRange: [number, number];
+  holdoutRange: [number, number];
+  purgedRanges: Array<[number, number]>;
+  embargoRanges: Array<[number, number]>;
+  purgeBars: number;
+  embargoBars: number;
+  labelHorizonBars: number;
+  featureWindowBars: number;
+  sequenceWindowBars: number;
+  totalBars: number;
+  hasHoldoutInMemory: boolean;
+}
+
 export interface TrendSegmentationConfig {
   enabledMethods: TrendSegmentationMethodId[];
   /** Horizons (in bars) for Trend Scanning OLS slope t-stat (label-only). */
@@ -79,7 +128,7 @@ export interface TrendSegmentationConfig {
   directionalChangeAtrMult: number;
   /** Fallback percentage threshold if ATR is tiny. */
   directionalChangeMinPct: number;
-  /** Change Point Detection penalty multiplier (higher -> fewer segments). */
+  /** Change Point Detection penalty multiplier (Binary Segmentation on log-returns). */
   changePointPenalty: number;
   /** Minimum bars per detected segment. */
   minSegmentBars: number;
@@ -119,6 +168,8 @@ export interface TrendForensicsConfig {
   successAtrTarget: number;
   /** Adverse ATR multiple triggering FAILED. */
   failureAtrStop: number;
+  /** Same-bar TP+SL policy. */
+  ambiguousBarPolicy?: TrendAmbiguousBarPolicy;
   /** Number of bootstrap resamples for effect size CIs. */
   bootstrapResamples: number;
   /** BH-FDR q-value threshold for feature discovery reporting. */
@@ -141,16 +192,29 @@ export interface TrendMethodDetection {
   /** Retrospective start bar index & timestamp (label-only, NOT known in real time). */
   retrospectiveStartIdx: number;
   retrospectiveStartTime: number;
-  /** First causal bar index & timestamp at which this detection was actually knowable. */
-  firstKnownIdx: number;
-  firstKnownAt: number;
+  /** Explicit v14.1 alias timestamps */
+  eventStartAt?: number;
+  eventEndAt?: number;
+  /** Exact closeTime when ALL future bars needed to determine the label were observed (null if censored). */
+  labelKnownAt?: number | null;
+  /** First causal bar index at which a CAUSAL method detected this event (null for label-only methods). */
+  firstKnownIdx: number | null;
+  /** First causal timestamp at which a CAUSAL method detected this event (null for label-only methods). */
+  firstKnownAt: number | null;
+  /** Explicit alias for first causal detection time. */
+  firstDetectionAt?: number | null;
+  /** Earliest timestamp at which a trade/prediction could causally react (null if label-only). */
+  firstTradableAt?: number | null;
   /** Retrospective end bar index & timestamp (label-only). */
   retrospectiveEndIdx: number;
   retrospectiveEndTime: number;
   /** First causal timestamp confirming the trend ended. */
   endConfirmedAt: number;
-  /** True for future-looking labelers (Trend Scanning, Triple Barrier). */
+  /** True for future-looking labelers (Trend Scanning, Triple Barrier, offline Change Point). */
   isLabelOnly: boolean;
+  /** True if tail bars were insufficient to observe the full effective horizon. */
+  censored?: boolean;
+  methodMeta?: TrendSegmentationMethodMeta;
   strengthScore: number;
   tStat: number | null;
   exitReason: string;
@@ -166,19 +230,33 @@ export interface TrendEvent {
   /** Label-only retrospective start of the trend. */
   retrospectiveStartIdx: number;
   retrospectiveStartTime: number;
-  /** Earliest causal moment the trend became detectable without look-ahead. */
-  firstKnownIdx: number;
-  firstKnownAt: number;
+  eventStartAt?: number;
+  eventEndAt?: number;
+  /** When all future bars used for labeling were observed (null if censored). */
+  labelKnownAt?: number | null;
+  /** Earliest causal moment a CAUSAL method detected the trend (null if only label-only methods fired). */
+  firstKnownIdx: number | null;
+  firstKnownAt: number | null;
+  firstDetectionAt?: number | null;
+  /** Earliest causally tradable bar close time (null if no causal detection). */
+  firstTradableAt?: number | null;
   /** Label-only retrospective end of the trend. */
   retrospectiveEndIdx: number;
   retrospectiveEndTime: number;
   /** Earliest causal moment the trend end was confirmed. */
   endConfirmedAt: number;
+  /** Original bar index inside the full dataset timeline (before any purging). */
+  originalStartBarIdx?: number;
+  originalEndBarIdx?: number;
+  /** True if this event has at least one causal detector (e.g., Directional Change). */
+  hasCausalDetection?: boolean;
+  /** True if label horizon hits the end of the allowed split/history. */
+  censored?: boolean;
   startPrice: number;
   endPrice: number;
-  firstKnownPrice: number;
+  firstKnownPrice: number | null;
   durationBars: number;
-  confirmationLagBars: number;
+  confirmationLagBars: number | null;
   movePct: number;
   moveAtr: number;
   slopePerBarPct: number;
@@ -203,7 +281,7 @@ export interface TrendEvent {
   agreedMethods: TrendSegmentationMethodId[];
   directionAgreementPct: number;
   startDeltaBars: number;
-  confirmationDeltaBars: number;
+  confirmationDeltaBars: number | null;
   consensusConfidence: number;
   splitSegment: 'discovery' | 'validation' | 'holdout';
   dataTier: DataTier;
@@ -255,11 +333,25 @@ export interface TrendControlMatch {
   controlBarIdx: number;
   controlTimeMs: number;
   direction: TrendDirection;
+  stage?: TrendStageId;
   priorVolTertile: number;
   utcSessionBlock: number;
   volumeBand: number;
+  regimeLabel?: string;
+  relaxedStratum?: boolean;
   matchDistance: number;
   features: Record<string, number | null>;
+}
+
+export interface TrendMatchedControlsQuality {
+  requestedEvents: number;
+  matchedCount: number;
+  droppedCount: number;
+  exactStratumCount: number;
+  relaxedStratumCount: number;
+  avgMatchDistance: number | null;
+  medianMatchDistance: number | null;
+  reasonDroppedFa: string | null;
 }
 
 export interface TrendFeatureStat {
@@ -272,6 +364,9 @@ export interface TrendFeatureStat {
   rawN: number;
   controlN: number;
   effectiveN: number;
+  effectiveNMethod?: 'autocorr_block' | 'overlap_spacing';
+  effectiveNFormulaNoteFa?: string;
+  autocorrLag1?: number | null;
   missingRatePct: number;
   trendMean: number | null;
   trendMedian: number | null;
@@ -285,13 +380,23 @@ export interface TrendFeatureStat {
   cliffsDelta: number | null;
   ciLow: number | null;
   ciHigh: number | null;
+  bootstrapBlockLength?: number | null;
+  bootstrapResamples?: number | null;
+  bootstrapSeed?: number | null;
+  welchDf?: number | null;
   pValue: number | null;
   fdrQValue: number | null;
   fdrSignificant: boolean;
+  fdrFamily?: string;
+  hypothesesTestedInFamily?: number;
   /** Fraction of chronological blocks keeping the same effect sign (0..100). */
   blockStabilityPct: number;
   blocksCount: number;
+  /** Legacy alias kept equal to effectSizeStabilityProxy for v14 compatibility. */
   permutationImportance: number | null;
+  /** Honestly named proxy: |Cohen's d| weighted by temporal block sign stability (NOT true permutation importance). */
+  effectSizeStabilityProxy?: number | null;
+  statisticalStatus?: 'significant' | 'not_significant' | 'inconclusive' | 'insufficient_sample';
   inferenceLevel: TrendInferenceLevel;
   unavailableReason: string | null;
 }
@@ -312,6 +417,19 @@ export interface TrendStageAnatomy {
     controlMedian: number | null;
     cohensD: number | null;
   }>;
+}
+
+export interface MatrixProfileCoverage {
+  totalBars: number;
+  processedBars: number;
+  processedTimeRange: [number, number] | null;
+  chunkCount: number;
+  chunkSize: number;
+  overlapBars: number;
+  motifsCount: number;
+  discordsCount: number;
+  skippedDueToLimits: boolean;
+  noteFa?: string;
 }
 
 export interface TrendMotifOrDiscord {
@@ -345,7 +463,7 @@ export interface TrendGenomeInstance {
   symbol: string;
   timeframe: TimeframeId;
   retrospectiveStartTime: number;
-  firstKnownAt: number;
+  firstKnownAt: number | null;
   retrospectiveEndTime: number;
   movePct: number;
   moveAtr: number;
@@ -362,6 +480,7 @@ export interface TrendGenome {
   descriptionFa: string;
   clusteringMethod: TrendClusteringMethodId;
   memberCount: number;
+  memberEventIds?: string[];
   effectiveSampleSize: number;
   medoidEventId: string;
   /** Feature IDs used in this Genome's vector space. */
@@ -373,6 +492,13 @@ export interface TrendGenome {
   /** Typical (p25, median, p75) raw feature ranges. */
   featureRanges: Record<string, { p25: number; median: number; p75: number }>;
   avgInternalSimilarity: number;
+  /** Separate v14.1 Genome quality dimensions */
+  clusterCohesion?: number;
+  directionConsistencyPct?: number;
+  outcomeConsistencyPct?: number;
+  blockStabilityPct?: number;
+  validationEvidenceSummaryFa?: string;
+  structurallyConsistent?: boolean;
   symbols: string[];
   timeframes: TimeframeId[];
   lifecycleDistribution: Record<TrendStageId, number>;
@@ -389,18 +515,31 @@ export interface TrendGenome {
     avgMovePct: number;
     avgMoveAtr: number;
     directionConsistencyPct: number;
+    outcomeConsistencyPct?: number;
+    clusterCohesion?: number;
     blockStabilityPct: number;
+    blocksCount?: number;
+    hasIndependentEvidence?: boolean;
   } | null;
   schemaVersion: number;
   fingerprint: string;
-  validityStatus: 'exploratory' | 'candidate' | 'validated' | 'weak' | 'insufficient_data';
+  validityStatus:
+    | 'exploratory'
+    | 'candidate'
+    | 'structurally_consistent'
+    | 'validated'
+    | 'weak'
+    | 'insufficient_data';
   instances: TrendGenomeInstance[];
   createdAt: number;
 }
 
 export interface TrendScalerParams {
   method: 'robust_iqr' | 'zscore';
+  scalerVersion?: string;
   featureIds: string[];
+  featureOrdering?: string[];
+  missingValueHandling?: 'preserve_null_missing_aware';
   centers: Record<string, number>;
   scales: Record<string, number>;
   missingRatePct: Record<string, number>;
@@ -417,12 +556,16 @@ export interface TrendRuleCondition {
 
 export interface TrendModelCalibration {
   isCalibrated: boolean;
-  method: 'platt_oof' | 'isotonic_binned' | 'none';
+  method: 'platt_oof' | 'isotonic_pav' | 'isotonic_binned' | 'none';
+  calibrationSplit?: 'validation_oof' | 'none';
+  rawScoreNeverMixed?: boolean;
   bins?: Array<{ scoreMin: number; scoreMax: number; empProb: number; count: number }>;
+  isotonicKnots?: Array<{ x: number; y: number }>;
   slope?: number;
   intercept?: number;
   validationEce: number | null;
   validationBrier: number | null;
+  validationLogLoss?: number | null;
   sampleCount: number;
   noteFa: string;
 }
@@ -435,6 +578,7 @@ export interface TrendModelMatchingPolicy {
   horizonBars: number;
   successAtrTarget: number;
   failureAtrStop: number;
+  ambiguousBarPolicy?: TrendAmbiguousBarPolicy;
   requireDataTier: 'any' | 'orderflow_native';
 }
 
@@ -442,6 +586,13 @@ export interface TrendModelArtifact {
   algorithm: TrendModelAlgorithmId;
   scaler: TrendScalerParams;
   featureIds: string[];
+  featureOrdering?: string[];
+  missingValueHandling?: 'preserve_null_missing_aware';
+  scalerVersion?: string;
+  schemaVersion?: number;
+  positiveEventIds?: string[];
+  negativeControlIndices?: number[];
+  matchedControlsSummary?: TrendMatchedControlsQuality;
   /** Used by prototype_matching */
   prototypeVector?: Record<string, number | null>;
   /** Used by sequence_dtw */
@@ -467,6 +618,43 @@ export interface TrendDecisionTreeNode {
   right?: TrendDecisionTreeNode;
 }
 
+export interface TrendAlertLevelMetrics {
+  totalAlerts: number;
+  resolvedAlerts: number;
+  alertHitRate: number | null;
+  failedAlertRatio: number | null;
+  neutralAlertRatio: number | null;
+  ambiguousAlertRatio: number | null;
+  duplicateAlertRate: number | null;
+  alertsPer1kEligibleBars: number | null;
+  falseAlarmsPer1kEligibleBars: number | null;
+  meanLeadTimeBars: number | null;
+  medianLeadTimeBars: number | null;
+  meanRetroLeadTimeBars: number | null;
+}
+
+export interface TrendEventLevelMetrics {
+  totalRealEvents: number;
+  matchedEvents: number;
+  unmatchedRealEvents: number;
+  unmatchedAlerts: number;
+  duplicateMatches: number;
+  eventRecall: number | null;
+  missedEventRate: number | null;
+  meanDetectionDelayBars: number | null;
+  medianDetectionDelayBars: number | null;
+}
+
+export interface TrendCalibrationMetrics {
+  status: 'calibrated_evaluated' | 'insufficient_sample' | 'uncalibrated_raw_only';
+  calibratedSampleCount: number;
+  brierScore: number | null;
+  logLoss: number | null;
+  ece: number | null;
+  curve: Array<{ binCenter: number; meanPredicted: number; empiricalRate: number; count: number }>;
+  noteFa: string;
+}
+
 export interface TrendModelMetrics {
   id: string;
   modelId: string;
@@ -474,11 +662,25 @@ export interface TrendModelMetrics {
   datasetId: string;
   symbol: string;
   timeframe: TimeframeId;
-  splitSegment: 'discovery' | 'validation' | 'cross_symbol' | 'holdout_audit' | 'live_ledger';
+  splitSegment:
+    | 'discovery'
+    | 'validation'
+    | 'target_adaptation'
+    | 'target_validation'
+    | 'cross_symbol'
+    | 'holdout_audit'
+    | 'live_ledger';
   transferMode: TrendTransferMode | 'in_sample';
+  isSameSymbolReproduction?: boolean;
+  ambiguousPolicy?: TrendAmbiguousBarPolicy;
   sampleCount: number;
   effectiveSampleSize: number;
   statusBreakdown: Record<TrendPredictionStatus, number>;
+  /** Separated v14.1 metric families */
+  alertLevelMetrics?: TrendAlertLevelMetrics;
+  eventLevelMetrics?: TrendEventLevelMetrics;
+  calibrationMetrics?: TrendCalibrationMetrics;
+  hasFullConfusionMatrix?: boolean;
   /** Separated prediction quality metrics (NOT trading PnL). */
   predictionMetrics: {
     precision: number | null;
@@ -544,16 +746,18 @@ export interface TrendModel {
   sourceGenomeId: string | null;
   tags: string[];
   modelFingerprint: string;
-  /** Optional cached metrics summary for table views. */
   validationSummary: {
     precision: number | null;
     recall: number | null;
     f1: number | null;
+    alertHitRate?: number | null;
+    eventRecall?: number | null;
     falseAlarmsPer1000Bars: number | null;
     sampleCount: number;
     effectiveSampleSize: number;
     blockStabilityPct: number | null;
     isCalibrated: boolean;
+    ambiguousCount?: number;
   } | null;
   createdAt: number;
   updatedAt: number;
@@ -588,11 +792,25 @@ export interface TrendCompatibilityReport {
   requiredFeatures: string[];
   availableFeatures: string[];
   missingFeatures: string[];
+  featureCoveragePct?: number;
+  missingRateByFeature?: Record<string, number>;
+  historyBarsCount?: number;
+  minRequiredBars?: number;
+  dataSourceComparable?: boolean;
+  volumeComparable?: boolean;
+  derivativesRequired?: boolean;
+  derivativesAvailable?: boolean;
+  schemaVersionMatch?: boolean;
+  statisticalRangeShiftScore?: number | null;
+  regimeNoteFa?: string;
+  blockReasonFa?: string | null;
   orderflowMismatch: boolean;
   timeframeMismatch: boolean;
+  isSameSymbolReproduction?: boolean;
   warnings: string[];
   canRunZeroShot: boolean;
   canRunTargetCalibrated: boolean;
+  canRunTargetThresholdAdaptation?: boolean;
 }
 
 export interface TrendModelDeployment {
@@ -620,6 +838,9 @@ export interface TrendPrediction {
   timeframe: TimeframeId;
   direction: TrendDirection;
   transferMode: TrendTransferMode;
+  evaluationScope?: TrendEvaluationScope;
+  isSameSymbolReproduction?: boolean;
+  ambiguousPolicy?: TrendAmbiguousBarPolicy;
   /** Strictly causal timestamp of the closed candle that triggered this forecast. */
   triggerBarIdx: number;
   triggerTimeMs: number;
@@ -669,9 +890,21 @@ export interface TrendPredictionOutcome {
   maeAtr: number;
   finalMovePct: number;
   finalMoveAtr: number;
+  ambiguousSameBar?: boolean;
   resolutionReasonFa: string;
   resolvedAt: number;
 }
+
+export type TrendHypothesisStatus =
+  | 'proposed'
+  | 'hypothesis'
+  | 'not_tested'
+  | 'test_running'
+  | 'supported'
+  | 'rejected'
+  | 'tested_supported'
+  | 'tested_rejected'
+  | 'inconclusive';
 
 export interface TrendHypothesis {
   id: string;
@@ -685,7 +918,10 @@ export interface TrendHypothesis {
   suggestedConditions: TrendRuleCondition[];
   rationaleFa: string;
   expectedMechanismFa: string;
-  status: 'proposed' | 'tested_supported' | 'tested_rejected' | 'inconclusive';
+  status: TrendHypothesisStatus;
+  linkedDatasetId?: string | null;
+  linkedEventIds?: string[];
+  testedAt?: number | null;
   testResultSummary: {
     rawN: number;
     effectiveN: number;
@@ -718,12 +954,22 @@ export interface TrendExperiment {
 }
 
 export interface TrendNullMarketReport {
+  status?: NullMarketStatus;
   runsCount: number;
+  seedsCount?: number;
+  succeededSeeds?: number;
+  failedSeeds?: number;
   models: Array<'random_walk' | 'volatility_clustered_rw'>;
+  nullCountsPerSeed?: number[];
   realFdrSurvivorsCount: number;
   nullAvgFdrSurvivorsCount: number;
+  nullStdDev?: number | null;
+  nullCiLow?: number | null;
+  nullCiHigh?: number | null;
   nullFalseDiscoveryRatePct: number;
   passedSanityCheck: boolean;
+  comparisonMethodFa?: string;
+  reasonFa?: string;
   summaryFa: string;
 }
 
@@ -740,11 +986,20 @@ export interface TrendForensicsSummary {
   bullishEventsCount: number;
   bearishEventsCount: number;
   totalConsensusEvents: number;
+  censoredEventsCount?: number;
+  causalEventsCount?: number;
   avgAgreementCount: number;
   discoveryEventsCount: number;
   validationEventsCount: number;
   holdoutLockedBars: number;
+  purgedBarsCount?: number;
+  embargoBarsCount?: number;
+  splitTimeline?: SplitTimelineMeta;
+  matchedControlsQuality?: TrendMatchedControlsQuality;
   featuresEvaluatedCount: number;
+  fdrFamily?: string;
+  hypothesesTestedInFamily?: number;
+  preFdrSignificantCount?: number;
   fdrSurvivorsCount: number;
   totalTrialsLogged: number;
   multipleTestingWarning: boolean;
@@ -752,9 +1007,60 @@ export interface TrendForensicsSummary {
   motifsCount: number;
   discordsCount: number;
   shapeletsCount: number;
+  matrixProfileCoverage?: MatrixProfileCoverage;
+  nullMarketStatus?: NullMarketStatus | null;
   nullMarketPassed: boolean | null;
   durationMs: number;
   warningsFa: string[];
+}
+
+export interface TrendJobCheckpoint {
+  id: string;
+  runId: string;
+  stageName: string;
+  stageIndex: number;
+  totalStages: number;
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
+  fingerprint: string;
+  startedAt: number;
+  completedAt: number | null;
+  errorMessage: string | null;
+}
+
+export interface TrendHoldoutAuditEntry {
+  id: string;
+  splitId: string;
+  datasetId: string;
+  timeframe: TimeframeId;
+  scope: AccessScope;
+  action: string;
+  allowed: boolean;
+  reasonFa: string;
+  modelId: string | null;
+  modelVersion: number | null;
+  modelFingerprint: string | null;
+  runId: string | null;
+  accessedAt: number;
+}
+
+export interface TrendFinalHoldoutEvaluation {
+  id: string;
+  splitId: string;
+  datasetId: string;
+  symbol: string;
+  timeframe: TimeframeId;
+  modelId: string;
+  modelVersion: number;
+  modelFingerprint: string;
+  configHash: string;
+  threshold: number;
+  calibrationMethod: string;
+  predictionsCount: number;
+  resolvedCount: number;
+  metrics: TrendModelMetrics;
+  auditLogId: string;
+  isImmutable: true;
+  evaluatedAt: number;
 }
 
 export interface TrendForensicsRun {
@@ -766,6 +1072,7 @@ export interface TrendForensicsRun {
   status: TrendRunStatus;
   progressPct: number;
   currentStepFa: string;
+  checkpoints?: TrendJobCheckpoint[];
   config: TrendForensicsConfig;
   summary: TrendForensicsSummary | null;
   anatomies: TrendStageAnatomy[];
@@ -833,15 +1140,21 @@ export interface TrendKnowledgeSignal {
 export interface TrendForecastChartMarker {
   id: string;
   predictionId?: string;
-  kind: 'prediction' | 'trend_event';
+  eventId?: string;
+  genomeId?: string | null;
+  kind: 'prediction' | 'trend_event' | 'detection' | 'outcome';
   direction: TrendDirection;
   status: TrendPredictionStatus | 'real_trend';
-  /** Causal time at which the marker/forecast was actually known. */
+  evaluationScope?: TrendEvaluationScope;
+  /** Causal time at which the marker/forecast was actually known (null if label-only historical event). */
   firstKnownAtMs: number;
   /** Retrospective start (shown distinctly with connector line when available). */
   retrospectiveStartTimeMs?: number | null;
+  labelKnownAtMs?: number | null;
   endTimeMs?: number | null;
   price: number;
+  targetPrice?: number | null;
+  stopPrice?: number | null;
   modelId?: string;
   modelName?: string;
   modelVersion?: number;
@@ -874,6 +1187,8 @@ export interface TrendForecastOverlayData {
   symbol: string;
   timeframe: TimeframeId;
   isSyntheticData: boolean;
+  focusedMarkerId?: string | null;
+  focusedGenomeId?: string | null;
   markers: TrendForecastChartMarker[];
   genomeSpans: Array<{
     eventId: string;
@@ -885,3 +1200,46 @@ export interface TrendForecastOverlayData {
   }>;
   availableModels: Array<{ id: string; name: string }>;
 }
+
+export interface PaginatedPredictionsResponse {
+  predictions: TrendPrediction[];
+  outcomesByPredictionId: Record<string, TrendPredictionOutcome>;
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface ResearchJourneyStep {
+  id: string;
+  order: number;
+  titleFa: string;
+  tab: TrendForensicsTabId;
+  status: 'ready' | 'running' | 'completed' | 'paused' | 'failed' | 'cancelled' | 'inconclusive' | 'insufficient_data' | 'blocked_holdout' | 'pending_eval' | 'validated' | 'not_tested';
+  detailFa: string;
+  prerequisiteOk: boolean;
+  disabledReasonFa: string | null;
+}
+
+export interface ResearchJourneyState {
+  datasetId: string | null;
+  timeframe: TimeframeId | null;
+  steps: ResearchJourneyStep[];
+  nextAction: {
+    stepId: string;
+    labelFa: string;
+    tab: TrendForensicsTabId;
+    reasonFa: string;
+  };
+  prerequisites: Array<{
+    key: string;
+    labelFa: string;
+    status: 'ready' | 'needs_review' | 'invalid' | 'insufficient' | 'not_done';
+    detailFa: string;
+  }>;
+  holdoutConsumed: boolean;
+  finalHoldoutCount: number;
+  hasSecondRealSymbol: boolean;
+  updatedAt: number;
+}
+

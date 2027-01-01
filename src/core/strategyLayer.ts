@@ -813,34 +813,52 @@ export function renderStrategyOverlays(
         selectedModelId: 'all' as const,
       };
 
-      if (tfVis.showGenomeSpans && tf.genomeSpans.length > 0) {
+      if ((tfVis.showGenomeSpans || tf.focusedGenomeId) && tf.genomeSpans.length > 0) {
         for (const sp of tf.genomeSpans) {
           if (sp.direction === 'bullish' && !tfVis.showBullish) continue;
           if (sp.direction === 'bearish' && !tfVis.showBearish) continue;
+          const isFocused = Boolean(tf.focusedGenomeId && sp.genomeId === tf.focusedGenomeId);
+          if (!tfVis.showGenomeSpans && !isFocused) continue;
           const x1 = timeToX(sp.startTimeMs, candles, timeframe, vp);
           const x2 = timeToX(sp.endTimeMs, candles, timeframe, vp);
           if (Math.max(x1, x2) < -20 || Math.min(x1, x2) > plotWidth + 20) continue;
-          ctx.fillStyle =
-            sp.direction === 'bullish'
+          ctx.fillStyle = isFocused
+            ? sp.direction === 'bullish'
+              ? 'rgba(16, 185, 129, 0.16)'
+              : 'rgba(244, 63, 94, 0.16)'
+            : sp.direction === 'bullish'
               ? 'rgba(16, 185, 129, 0.055)'
               : 'rgba(244, 63, 94, 0.055)';
-          ctx.fillRect(x1, 0, Math.max(2, x2 - x1), plotHeight);
+          ctx.fillRect(x1, 0, Math.max(3, x2 - x1), plotHeight);
+          if (isFocused) {
+            ctx.strokeStyle = sp.direction === 'bullish' ? 'rgba(52, 211, 153, 0.7)' : 'rgba(251, 113, 133, 0.7)';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(x1, 0, Math.max(3, x2 - x1), plotHeight);
+          }
         }
       }
 
       for (const mk of tf.markers) {
         if (mk.direction === 'bullish' && !tfVis.showBullish) continue;
         if (mk.direction === 'bearish' && !tfVis.showBearish) continue;
-        if (mk.kind === 'trend_event' && !tfVis.showRealTrends) continue;
+        if ((mk.kind === 'trend_event' || mk.kind === 'detection') && !tfVis.showRealTrends) continue;
         if (mk.kind === 'prediction') {
           if (!tfVis.showPredictions) continue;
           if (tfVis.selectedModelId !== 'all' && mk.modelId !== tfVis.selectedModelId) continue;
           if (mk.status === 'PENDING' && !tfVis.showPending) continue;
           if (mk.status === 'SUCCESS' && !tfVis.showSuccess) continue;
           if (mk.status === 'FAILED' && !tfVis.showFailed) continue;
-          if ((mk.status === 'NEUTRAL' || mk.status === 'EXPIRED' || mk.status === 'INVALIDATED') && !tfVis.showNeutralExpired) continue;
+          if (
+            (mk.status === 'NEUTRAL' || mk.status === 'EXPIRED' || mk.status === 'INVALIDATED' || mk.status === 'AMBIGUOUS') &&
+            !tfVis.showNeutralExpired
+          ) {
+            continue;
+          }
         }
 
+        const isFocused = Boolean(
+          tf.focusedMarkerId && (mk.id === tf.focusedMarkerId || mk.predictionId === tf.focusedMarkerId || mk.eventId === tf.focusedMarkerId)
+        );
         const xCausal = timeToX(mk.firstKnownAtMs, candles, timeframe, vp);
         const y = Math.max(18, Math.min(plotHeight - 18, priceToY(mk.price, vp)));
         if (xCausal < -30 || xCausal > plotWidth + 30) continue;
@@ -851,14 +869,14 @@ export function renderStrategyOverlays(
           if (Math.abs(xRetro - xCausal) >= 3) {
             ctx.save();
             ctx.strokeStyle = mk.direction === 'bullish' ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.45)';
-            ctx.lineWidth = 1.1;
+            ctx.lineWidth = isFocused ? 1.8 : 1.1;
             ctx.setLineDash([3, 3]);
             ctx.beginPath();
             ctx.moveTo(xRetro, y);
             ctx.lineTo(xCausal, y);
             ctx.stroke();
             ctx.setLineDash([]);
-            ctx.fillStyle = mk.direction === 'bullish' ? 'rgba(16, 185, 129, 0.65)' : 'rgba(244, 63, 94, 0.65)';
+            ctx.fillStyle = mk.direction === 'bullish' ? 'rgba(16, 185, 129, 0.7)' : 'rgba(244, 63, 94, 0.7)';
             ctx.beginPath();
             ctx.arc(xRetro, y, 3, 0, Math.PI * 2);
             ctx.fill();
@@ -866,12 +884,61 @@ export function renderStrategyOverlays(
           }
         }
 
+        // Draw target/stop brackets for focused prediction marker
+        if (isFocused && mk.kind === 'prediction' && mk.endTimeMs) {
+          const xEnd = Math.min(plotWidth - 4, Math.max(xCausal + 20, timeToX(mk.endTimeMs, candles, timeframe, vp)));
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          ctx.lineWidth = 1.25;
+          if (typeof mk.targetPrice === 'number' && Number.isFinite(mk.targetPrice)) {
+            const yt = Math.max(8, Math.min(plotHeight - 8, priceToY(mk.targetPrice, vp)));
+            ctx.strokeStyle = 'rgba(16, 185, 129, 0.85)';
+            ctx.beginPath();
+            ctx.moveTo(xCausal, yt);
+            ctx.lineTo(xEnd, yt);
+            ctx.stroke();
+          }
+          if (typeof mk.stopPrice === 'number' && Number.isFinite(mk.stopPrice)) {
+            const ys = Math.max(8, Math.min(plotHeight - 8, priceToY(mk.stopPrice, vp)));
+            ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+            ctx.beginPath();
+            ctx.moveTo(xCausal, ys);
+            ctx.lineTo(xEnd, ys);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
         ctx.save();
+        if (isFocused) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(xCausal, y, 13, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
         if (mk.kind === 'trend_event') {
+          // Label-only retrospective event: hollow dashed circle
           ctx.strokeStyle = mk.direction === 'bullish' ? '#2dd4bf' : '#fb7185';
           ctx.lineWidth = 1.5;
+          ctx.setLineDash([2, 2]);
           ctx.beginPath();
-          ctx.arc(xCausal, y, 4.5, 0, Math.PI * 2);
+          ctx.arc(xCausal, y, 5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (mk.kind === 'detection') {
+          // Causal live detection: solid diamond
+          ctx.fillStyle = mk.direction === 'bullish' ? '#14b8a6' : '#fb7185';
+          ctx.strokeStyle = '#0b0f17';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(xCausal, y - 6);
+          ctx.lineTo(xCausal + 5.5, y);
+          ctx.lineTo(xCausal, y + 6);
+          ctx.lineTo(xCausal - 5.5, y);
+          ctx.closePath();
+          ctx.fill();
           ctx.stroke();
         } else {
           const color =
@@ -881,14 +948,16 @@ export function renderStrategyOverlays(
                 ? '#f43f5e'
                 : mk.status === 'PENDING'
                   ? '#f59e0b'
-                  : '#94a3b8';
+                  : mk.status === 'AMBIGUOUS'
+                    ? '#a78bfa'
+                    : '#94a3b8';
           const up = mk.direction === 'bullish';
           const yOff = up ? y + 14 : y - 14;
           const tipY = up ? yOff - 7 : yOff + 7;
 
           ctx.fillStyle = color;
-          ctx.strokeStyle = '#0b0f17';
-          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = isFocused ? '#38bdf8' : '#0b0f17';
+          ctx.lineWidth = isFocused ? 1.8 : 1.2;
           ctx.beginPath();
           ctx.moveTo(xCausal, tipY);
           ctx.lineTo(xCausal - 6, yOff + (up ? 3 : -3));
@@ -897,8 +966,17 @@ export function renderStrategyOverlays(
           ctx.fill();
           ctx.stroke();
 
-          // Small status dot for instant PENDING/SUCCESS/FAILED scanning
-          const badge = mk.status === 'SUCCESS' ? '✓' : mk.status === 'FAILED' ? '✕' : mk.status === 'PENDING' ? '…' : '·';
+          // Small status glyph for instant PENDING/SUCCESS/FAILED/AMBIGUOUS scanning
+          const badge =
+            mk.status === 'SUCCESS'
+              ? '✓'
+              : mk.status === 'FAILED'
+                ? '✕'
+                : mk.status === 'PENDING'
+                  ? '…'
+                  : mk.status === 'AMBIGUOUS'
+                    ? '?'
+                    : '·';
           ctx.fillStyle = '#f8fafc';
           ctx.font = '700 8px "JetBrains Mono", monospace';
           ctx.textAlign = 'center';

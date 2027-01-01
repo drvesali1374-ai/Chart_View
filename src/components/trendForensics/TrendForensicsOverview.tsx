@@ -1,7 +1,8 @@
-import { AlertTriangle, CheckCircle2, Pause, Play, ShieldAlert, Square, Trash2 } from 'lucide-react';
+import { AlertTriangle, Pause, Play, Square, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { TrendForensicsRun, TrendKnowledgeSignal } from '../../types/trendForensics';
-import { InfoTooltip, formatFaTime } from './TrendForensicsHelpers';
+import { InfoTooltip, NullMarketBadge, formatFaTime } from './TrendForensicsHelpers';
+import { GlossaryTerm } from './GuidedWorkflow';
 
 interface TrendForensicsOverviewProps {
   runs: TrendForensicsRun[];
@@ -75,10 +76,30 @@ export function TrendForensicsOverview({
           </div>
           <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
             <div
-              className={`h-full transition-all duration-300 ${activeRun.status === 'failed' ? 'bg-rose-500' : 'bg-sky-400'}`}
+              className={`h-full transition-all duration-300 ${activeRun.status === 'failed' ? 'bg-rose-500' : activeRun.status === 'paused' ? 'bg-amber-400' : 'bg-cyan-400'}`}
               style={{ width: `${Math.max(4, activeRun.progressPct)}%` }}
             />
           </div>
+          {activeRun.checkpoints && activeRun.checkpoints.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {activeRun.checkpoints.map((cp) => (
+                <span
+                  key={cp.id}
+                  className={`rounded border px-2 py-0.5 text-[10px] ${
+                    cp.status === 'completed'
+                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                      : cp.status === 'skipped'
+                        ? 'border-slate-700 bg-slate-900 text-slate-400'
+                        : cp.status === 'failed'
+                          ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                          : 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300'
+                  }`}
+                >
+                  {cp.stageIndex + 1}/{cp.totalStages} {cp.stageName.replace(/_/g, ' ')}
+                </span>
+              ))}
+            </div>
+          )}
           {activeRun.errorMessage && (
             <div className="text-xs text-rose-300">{activeRun.errorMessage}</div>
           )}
@@ -142,25 +163,50 @@ export function TrendForensicsOverview({
 
             <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>آزمون Null-Market</span>
-                <InfoTooltip text="مقایسه یافته‌های واقعی با بازارهای کاملاً تصادفی (Random Walk) برای جلوگیری از توهم الگو." />
+                <GlossaryTerm term="Null-Market" />
+                <InfoTooltip text="مقایسه یافته‌های واقعی با بازارهای کاملاً تصادفی چندبذر؛ نتیجه ۰ در برابر ۰ نامشخص (INCONCLUSIVE) گزارش می‌شود." />
               </div>
-              <div className="mt-1.5 flex items-center gap-1.5 text-sm font-semibold">
-                {sum.nullMarketPassed === true ? (
-                  <span className="text-emerald-400 inline-flex items-center gap-1">
-                    <CheckCircle2 className="w-4 h-4" /> موفق
-                  </span>
-                ) : sum.nullMarketPassed === false ? (
-                  <span className="text-rose-400 inline-flex items-center gap-1">
-                    <ShieldAlert className="w-4 h-4" /> هشدار
-                  </span>
-                ) : (
-                  <span className="text-slate-400">اجرانشده</span>
-                )}
+              <div className="mt-1.5">
+                <NullMarketBadge
+                  status={
+                    sum.nullMarketStatus ??
+                    (sum.nullMarketPassed === true
+                      ? 'PASS'
+                      : sum.nullMarketPassed === false
+                        ? 'FAIL'
+                        : null)
+                  }
+                />
               </div>
-              <div className="mt-1 text-[11px] text-slate-400">
-                {sum.holdoutLockedBars} کندل Holdout قفل شده
+              <div className="mt-1 text-[11px] text-slate-400 tabular-nums">
+                {sum.holdoutLockedBars} Holdout قفل · {sum.purgedBarsCount ?? 0} Purge · {sum.embargoBarsCount ?? 0} Embargo
               </div>
+            </div>
+          </div>
+
+          {/* Correctness Transparency Strip */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-slate-400">رویدادهای علّی / Label-Only</span>
+              <span className="text-slate-200 tabular-nums">
+                {sum.causalEventsCount ?? 0} علّی · {sum.totalConsensusEvents - (sum.causalEventsCount ?? 0)} تاریخی
+              </span>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-slate-400">کیفیت کنترل هم‌تراز</span>
+              <span className="text-slate-200 tabular-nums">
+                {sum.matchedControlsQuality
+                  ? `${sum.matchedControlsQuality.matchedCount}/${sum.matchedControlsQuality.requestedEvents} (${sum.matchedControlsQuality.exactStratumCount} دقیق)`
+                  : '—'}
+              </span>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-slate-400">پوشش اسکن Matrix Profile</span>
+              <span className="text-slate-200 tabular-nums">
+                {sum.matrixProfileCoverage
+                  ? `${Math.round((sum.matrixProfileCoverage.processedBars / Math.max(1, sum.matrixProfileCoverage.totalBars)) * 100)}% (${sum.matrixProfileCoverage.processedBars}/${sum.matrixProfileCoverage.totalBars})`
+                  : '—'}
+              </span>
             </div>
           </div>
 
