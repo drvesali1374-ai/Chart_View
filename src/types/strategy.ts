@@ -671,7 +671,7 @@ export interface GeneralOptimizationRun {
 }
 
 export interface WorkspacePersistedState {
-  activeSection?: 'data' | 'chart' | 'strategy' | 'research' | 'discovery' | 'adaptive';
+  activeSection?: 'data' | 'chart' | 'strategy' | 'research' | 'discovery' | 'adaptive' | 'trend_forensics';
   selectedDatasetId?: string | null;
   selectedStrategyId?: string;
   strategyWorkspace?: {
@@ -689,6 +689,7 @@ export interface WorkspacePersistedState {
     strategyLayerEnabled?: boolean;
     strategyVisibility?: Record<string, boolean>;
     adaptiveVisibility?: Record<string, boolean>;
+    trendForecastVisibility?: Record<string, boolean | string>;
     inspectorOpen?: boolean;
   };
   adaptiveWorkspace?: {
@@ -697,6 +698,13 @@ export interface WorkspacePersistedState {
     selectedDatasetId?: string;
     selectedTimeframe?: TimeframeId;
     selectedRunId?: string | null;
+  };
+  trendForensicsWorkspace?: {
+    activeTab?: 'overview' | 'events' | 'anatomy' | 'genomes' | 'library' | 'forecast' | 'researcher' | 'optimizer';
+    selectedDatasetId?: string;
+    selectedTimeframe?: TimeframeId;
+    selectedRunId?: string | null;
+    knowledgeAdapterEnabled?: boolean;
   };
   dataManager?: {
     exchange?: string;

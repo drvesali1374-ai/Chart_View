@@ -36,6 +36,10 @@ import type {
   StrategyOverlayVisibility,
   TimeframeId,
 } from '../types/market';
+import type {
+  TrendForecastOverlayData,
+  TrendForecastOverlayVisibility,
+} from '../types/trendForensics';
 import { formatPrice, formatTimestamp } from '../core/coordinates';
 import { getTimeframeMs } from '../core/timeframes';
 import {
@@ -81,10 +85,16 @@ interface ChartWorkspaceProps {
     timeframe: TimeframeId;
     overlay: AdaptiveChartOverlayData;
   } | null;
+  trendForecastOverlay?: {
+    datasetId: string;
+    timeframe: TimeframeId;
+    overlay: TrendForecastOverlayData;
+  } | null;
   focusRequest?: ChartFocusRequest | null;
   onHighlightCycle?: (cycleId: string | null) => void;
   onGoToStrategy?: () => void;
   onGoToAdaptive?: () => void;
+  onGoToTrendForensics?: () => void;
   initialChartState?: WorkspacePersistedState['chartWorkspace'];
   onChartStateChange?: (patch: NonNullable<WorkspacePersistedState['chartWorkspace']>) => void;
   onDrawingsSynced?: (datasetId: string, drawings: DrawingObject[]) => void;
@@ -112,9 +122,11 @@ export function ChartWorkspace({
   onGoToDataManager,
   strategyOverlay = null,
   adaptiveOverlay = null,
+  trendForecastOverlay = null,
   focusRequest = null,
   onGoToStrategy,
   onGoToAdaptive,
+  onGoToTrendForensics,
   initialChartState,
   onChartStateChange,
   onDrawingsSynced,
@@ -149,6 +161,25 @@ export function ChartWorkspace({
     showHealthEvents: initialChartState?.adaptiveVisibility?.showHealthEvents ?? true,
     showRegimeSpans: initialChartState?.adaptiveVisibility?.showRegimeSpans ?? false,
   }));
+  const [trendForecastLayerEnabled, setTrendForecastLayerEnabled] = useState(true);
+  const [trendForecastVisibility, setTrendForecastVisibility] = useState<TrendForecastOverlayVisibility>(() => {
+    const saved = initialChartState?.trendForecastVisibility ?? {};
+    const bool = (k: keyof TrendForecastOverlayVisibility, fallback: boolean) =>
+      typeof saved[k] === 'boolean' ? (saved[k] as boolean) : fallback;
+    return {
+      showPredictions: bool('showPredictions', true),
+      showPending: bool('showPending', true),
+      showSuccess: bool('showSuccess', true),
+      showFailed: bool('showFailed', true),
+      showNeutralExpired: bool('showNeutralExpired', true),
+      showBullish: bool('showBullish', true),
+      showBearish: bool('showBearish', true),
+      showRealTrends: bool('showRealTrends', true),
+      showRetroMarkers: bool('showRetroMarkers', true),
+      showGenomeSpans: bool('showGenomeSpans', false),
+      selectedModelId: typeof saved.selectedModelId === 'string' ? saved.selectedModelId : 'all',
+    };
+  });
 
   const [timeframe, setTimeframe] = useState<TimeframeId>(() => {
     const saved = initialChartState?.timeframe;
@@ -212,6 +243,7 @@ export function ChartWorkspace({
       strategyLayerEnabled,
       strategyVisibility: { ...strategyVisibility } as unknown as Record<string, boolean>,
       adaptiveVisibility: { ...adaptiveVisibility } as unknown as Record<string, boolean>,
+      trendForecastVisibility: { ...trendForecastVisibility } as unknown as Record<string, boolean | string>,
       inspectorOpen,
     });
   }, [
@@ -222,6 +254,7 @@ export function ChartWorkspace({
     strategyLayerEnabled,
     strategyVisibility,
     adaptiveVisibility,
+    trendForecastVisibility,
     inspectorOpen,
     onChartStateChange,
   ]);
@@ -449,15 +482,43 @@ export function ChartWorkspace({
         adaptiveVisibility,
       });
     }
+    if (
+      trendForecastOverlay &&
+      selectedDataset &&
+      trendForecastOverlay.datasetId === selectedDataset.id &&
+      trendForecastLayerEnabled
+    ) {
+      out.push({
+        strategyId: 'trend_forecast_overlay_v1',
+        strategyName: trendForecastOverlay.overlay.labelFa,
+        color: '#22d3ee',
+        visible: true,
+        visibility: {
+          showTrends: false,
+          showDecisionCandles: false,
+          showPositions: false,
+          showTpSl: false,
+        },
+        trends: [],
+        decisionCandles: [],
+        signals: [],
+        trades: [],
+        trendForecastOverlay: trendForecastOverlay.overlay,
+        trendForecastVisibility,
+      });
+    }
     return out;
   }, [
     strategyOverlay,
     adaptiveOverlay,
+    trendForecastOverlay,
     selectedDataset,
     strategyLayerEnabled,
     adaptiveLayerEnabled,
+    trendForecastLayerEnabled,
     strategyVisibility,
     adaptiveVisibility,
+    trendForecastVisibility,
     focusRequest?.cycleId,
   ]);
 
@@ -1081,6 +1142,147 @@ export function ChartWorkspace({
                 )}
               </div>
             )}
+            {trendForecastOverlay &&
+              selectedDataset &&
+              trendForecastOverlay.datasetId === selectedDataset.id && (
+                <div className="flex items-center flex-wrap gap-1 sm:border-r sm:border-slate-800 sm:pr-2 sm:mr-1">
+                  <button
+                    type="button"
+                    onClick={() => setTrendForecastLayerEnabled((v) => !v)}
+                    className={`px-2 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
+                      trendForecastLayerEnabled
+                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                        : 'text-slate-400 hover:bg-slate-800 border border-slate-800'
+                    }`}
+                  >
+                    لایه پیش‌بینی روند
+                  </button>
+                  {trendForecastLayerEnabled && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrendForecastVisibility((v) => ({ ...v, showPredictions: !v.showPredictions }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          trendForecastVisibility.showPredictions
+                            ? 'bg-slate-800 text-cyan-300'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        پیش‌بینی‌ها
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrendForecastVisibility((v) => ({ ...v, showSuccess: !v.showSuccess }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          trendForecastVisibility.showSuccess
+                            ? 'bg-slate-800 text-emerald-300'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        موفق
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrendForecastVisibility((v) => ({ ...v, showFailed: !v.showFailed }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          trendForecastVisibility.showFailed
+                            ? 'bg-slate-800 text-rose-300'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        ناموفق
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrendForecastVisibility((v) => ({ ...v, showPending: !v.showPending }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          trendForecastVisibility.showPending
+                            ? 'bg-slate-800 text-amber-300'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        انتظار
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrendForecastVisibility((v) => ({ ...v, showRealTrends: !v.showRealTrends }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          trendForecastVisibility.showRealTrends
+                            ? 'bg-slate-800 text-sky-300'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        روند واقعی
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrendForecastVisibility((v) => ({ ...v, showRetroMarkers: !v.showRetroMarkers }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          trendForecastVisibility.showRetroMarkers
+                            ? 'bg-slate-800 text-slate-200'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        خط Lead Time
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrendForecastVisibility((v) => ({ ...v, showGenomeSpans: !v.showGenomeSpans }))
+                        }
+                        className={`px-1.5 py-1 rounded text-[11px] whitespace-nowrap cursor-pointer ${
+                          trendForecastVisibility.showGenomeSpans
+                            ? 'bg-slate-800 text-violet-300'
+                            : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        بازه ژنوم
+                      </button>
+                      {trendForecastOverlay.overlay.availableModels.length > 0 && (
+                        <select
+                          aria-label="فیلتر مدل پیش‌بینی"
+                          value={trendForecastVisibility.selectedModelId}
+                          onChange={(e) =>
+                            setTrendForecastVisibility((v) => ({
+                              ...v,
+                              selectedModelId: e.target.value,
+                            }))
+                          }
+                          className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-slate-200 max-w-[140px]"
+                        >
+                          <option value="all">همه مدل‌ها</option>
+                          {trendForecastOverlay.overlay.availableModels.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </>
+                  )}
+                  {onGoToTrendForensics && (
+                    <button
+                      type="button"
+                      onClick={onGoToTrendForensics}
+                      className="px-2 py-1 rounded-md text-[11px] text-cyan-300 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                    >
+                      تحلیل روند
+                    </button>
+                  )}
+                </div>
+              )}
           </div>
         </div>
       </div>

@@ -430,6 +430,13 @@ export interface AdaptiveChartOverlayData {
   }>;
 }
 
+import type {
+  TrendForecastOverlayData,
+  TrendForecastOverlayVisibility,
+} from './trendForensics';
+
+export type { TrendForecastOverlayData, TrendForecastOverlayVisibility };
+
 export interface StrategyOverlayDataset {
   strategyId: string;
   strategyName: string;
@@ -445,8 +452,9 @@ export interface StrategyOverlayDataset {
   auxSignals?: StrategyAuxSignalOverlay[];
   adaptiveOverlay?: AdaptiveChartOverlayData | null;
   adaptiveVisibility?: AdaptiveOverlayVisibility;
+  trendForecastOverlay?: TrendForecastOverlayData | null;
+  trendForecastVisibility?: TrendForecastOverlayVisibility;
   signals: StrategySignal[];
   trades: TradePositionEvent[];
 }
-
 

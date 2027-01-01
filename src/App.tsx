@@ -15,6 +15,7 @@ import type {
   WorkspacePersistedState,
 } from './types/strategy';
 import type { PromotedStrategy } from './types/discovery';
+import type { TrendForecastOverlayData } from './types/trendForensics';
 import {
   checkConnectivityRemote,
   fetchDatasetCandles,
@@ -56,6 +57,7 @@ import { StrategyWorkspace } from './components/StrategyWorkspace';
 import { ResearchLabView } from './components/research/ResearchLabView';
 import { DiscoveryView } from './components/discovery/DiscoveryView';
 import { AdaptiveSystemView } from './components/adaptive/AdaptiveSystemView';
+import { TrendForensicsView } from './components/trendForensics/TrendForensicsView';
 
 const RESTORE_CANDLE_CHUNK_SIZE = 2000;
 
@@ -94,6 +96,11 @@ export default function App() {
     datasetId: string;
     timeframe: TimeframeId;
     overlay: AdaptiveChartOverlayData;
+  } | null>(null);
+  const [activeTrendOverlay, setActiveTrendOverlay] = useState<{
+    datasetId: string;
+    timeframe: TimeframeId;
+    overlay: TrendForecastOverlayData;
   } | null>(null);
   const [chartFocusRequest, setChartFocusRequest] = useState<ChartFocusRequest | null>(null);
 
@@ -311,6 +318,14 @@ export default function App() {
             },
           }
         : {}),
+      ...(patch.trendForensicsWorkspace
+        ? {
+            trendForensicsWorkspace: {
+              ...(workspaceStateRef.current.trendForensicsWorkspace ?? {}),
+              ...patch.trendForensicsWorkspace,
+            },
+          }
+        : {}),
     };
     workspaceStateRef.current = merged;
     void mirrorWorkspaceState(merged);
@@ -347,6 +362,14 @@ export default function App() {
             adaptiveWorkspace: {
               ...(pendingWorkspacePatchRef.current.adaptiveWorkspace ?? {}),
               ...patch.adaptiveWorkspace,
+            },
+          }
+        : {}),
+      ...(patch.trendForensicsWorkspace
+        ? {
+            trendForensicsWorkspace: {
+              ...(pendingWorkspacePatchRef.current.trendForensicsWorkspace ?? {}),
+              ...patch.trendForensicsWorkspace,
             },
           }
         : {}),
@@ -605,9 +628,11 @@ export default function App() {
               onGoToDataManager={() => handleSelectSection('data')}
               strategyOverlay={activeStrategyOverlay}
               adaptiveOverlay={activeAdaptiveOverlay}
+              trendForecastOverlay={activeTrendOverlay}
               focusRequest={chartFocusRequest}
               onGoToStrategy={() => handleSelectSection('strategy')}
               onGoToAdaptive={() => handleSelectSection('adaptive')}
+              onGoToTrendForensics={() => handleSelectSection('trend_forensics')}
               initialChartState={initialWorkspaceState.chartWorkspace}
               onChartStateChange={(patch) => queueWorkspacePatch({ chartWorkspace: patch })}
               onDrawingsSynced={handleDrawingsSynced}
@@ -701,6 +726,46 @@ export default function App() {
                     timeframe: payload.timeframe,
                     startTimeMs: Math.min(...recent.map((m) => m.timeMs)),
                     endTimeMs: Math.max(...recent.map((m) => m.timeMs)),
+                    nonce: Date.now(),
+                  });
+                }
+                handleSelectSection('chart');
+              }}
+            />
+          </div>
+          <div className={activeSection === 'trend_forensics' ? 'flex-1 flex min-h-0 overflow-hidden' : 'hidden'}>
+            <TrendForensicsView
+              datasets={datasets}
+              selectedDatasetId={selectedDatasetId}
+              initialState={initialWorkspaceState.trendForensicsWorkspace}
+              onStateChange={(patch) => queueWorkspacePatch({ trendForensicsWorkspace: patch })}
+              onSendOverlayToChart={(payload) => {
+                setActiveTrendOverlay({
+                  datasetId: payload.datasetId,
+                  timeframe: payload.timeframe,
+                  overlay: payload.overlay,
+                });
+                handleSelectDataset(payload.datasetId);
+                if (
+                  typeof payload.focusStartMs === 'number' &&
+                  typeof payload.focusEndMs === 'number' &&
+                  payload.focusEndMs >= payload.focusStartMs &&
+                  payload.focusStartMs > 0
+                ) {
+                  setChartFocusRequest({
+                    datasetId: payload.datasetId,
+                    timeframe: payload.timeframe,
+                    startTimeMs: payload.focusStartMs,
+                    endTimeMs: payload.focusEndMs,
+                    nonce: Date.now(),
+                  });
+                } else if (payload.overlay.markers.length > 0) {
+                  const recent = payload.overlay.markers.slice(-Math.min(payload.overlay.markers.length, 10));
+                  setChartFocusRequest({
+                    datasetId: payload.datasetId,
+                    timeframe: payload.timeframe,
+                    startTimeMs: Math.min(...recent.map((m) => m.firstKnownAtMs)),
+                    endTimeMs: Math.max(...recent.map((m) => m.firstKnownAtMs)),
                     nonce: Date.now(),
                   });
                 }

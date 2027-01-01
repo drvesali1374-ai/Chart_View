@@ -519,3 +519,112 @@ Return JSON object with "proposals" array containing exactly 1 evolved StrategyS
     throw extractGeminiError(err);
   }
 }
+
+const TREND_HYPOTHESIS_SCHEMA = {
+  type: 'object',
+  properties: {
+    hypotheses: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          titleFa: { type: 'string' },
+          statementFa: { type: 'string' },
+          direction: { type: 'string', enum: ['bullish', 'bearish'] },
+          stage: {
+            type: 'string',
+            enum: [
+              'pre_trend',
+              'early_trigger',
+              'initial_impulse',
+              'trend_development',
+              'maturity_exhaustion',
+              'termination_reversal',
+            ],
+          },
+          featureIds: { type: 'array', items: { type: 'string' } },
+          rationaleFa: { type: 'string' },
+          expectedMechanismFa: { type: 'string' },
+        },
+        required: ['titleFa', 'statementFa', 'direction', 'stage', 'featureIds', 'rationaleFa'],
+      },
+    },
+  },
+  required: ['hypotheses'],
+};
+
+/**
+ * Generates structured Trend Forensics hypotheses from a compact JSON Evidence Packet.
+ * Never receives raw candle dumps and cannot fabricate statistics or executable code.
+ */
+export async function proposeTrendForensicsHypothesesWithGemini(evidence: {
+  runId: string;
+  symbol: string;
+  timeframe: string;
+  dataTier: string;
+  isSyntheticData: boolean;
+  bullishEventsCount: number;
+  bearishEventsCount: number;
+  topBullishFeatures: Array<{ id: string; label: string; cohensD: number | null; q: number | null; stab: number }>;
+  topBearishFeatures: Array<{ id: string; label: string; cohensD: number | null; q: number | null; stab: number }>;
+  genomesSummary: Array<{ name: string; direction: string; members: number; avgMovePct: number }>;
+}): Promise<import('../src/types/trendForensics').TrendHypothesis[]> {
+  const ai = getClient();
+  const allowedFeatureIds = new Set([
+    ...evidence.topBullishFeatures.map((f) => f.id),
+    ...evidence.topBearishFeatures.map((f) => f.id),
+  ]);
+
+  const systemInstruction = `You are a quantitative market microstructure researcher assisting with Trend Forensics.
+You receive ONLY a compact statistical Evidence Packet. Never invent p-values, returns, or new numbers.
+Never output executable code. Write all fields in clear natural Persian (Farsi).
+Always distinguish association from causality. Return strictly valid JSON matching the schema.`;
+
+  const prompt = `Propose 2 to 4 testable hypotheses (mix of bullish and bearish if evidence exists) based ONLY on this Evidence Packet:
+${JSON.stringify(evidence)}`;
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: GEMINI_MODEL,
+      system_instruction: systemInstruction,
+      input: prompt,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: TREND_HYPOTHESIS_SCHEMA,
+      },
+    });
+    incrementBudgetUsage();
+    const parsed = JSON.parse(interaction.output_text || '{}') as {
+      hypotheses?: Array<Record<string, unknown>>;
+    };
+    const list = Array.isArray(parsed.hypotheses) ? parsed.hypotheses : [];
+    const now = Date.now();
+    return list.slice(0, 4).map((h, idx) => {
+      const fids = Array.isArray(h.featureIds)
+        ? h.featureIds.map(String).filter((id) => allowedFeatureIds.has(id)).slice(0, 6)
+        : [];
+      const dir = h.direction === 'bearish' ? 'bearish' : 'bullish';
+      return {
+        id: `hyp_ai_${evidence.runId}_${now}_${idx}`,
+        runId: evidence.runId,
+        source: 'gemini_ai',
+        titleFa: String(h.titleFa ?? 'فرضیه پژوهشی AI').slice(0, 140),
+        statementFa: String(h.statementFa ?? '').slice(0, 500),
+        direction: dir,
+        stage: (typeof h.stage === 'string' ? h.stage : 'pre_trend') as import('../src/types/trendForensics').TrendStageId,
+        featureIds: fids,
+        suggestedConditions: [],
+        rationaleFa: String(h.rationaleFa ?? 'پیشنهاد مبتنی بر Evidence Packet آماری').slice(0, 400),
+        expectedMechanismFa: String(h.expectedMechanismFa ?? 'نیازمند آزمون برون‌نمونه — بدون ادعای علیّت قطعی').slice(0, 400),
+        status: 'proposed',
+        testResultSummary: null,
+        createdAt: now,
+      };
+    });
+  } catch (err) {
+    throw extractGeminiError(err);
+  }
+}
+

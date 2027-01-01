@@ -795,6 +795,119 @@ export function renderStrategyOverlays(
         }
       }
     }
+
+    // 5. Independent Trend Forensics Forecast Overlay (Bull/Bear Predictions + Real Events + Retro vs Causal Lead Time)
+    if (overlay.trendForecastOverlay) {
+      const tf = overlay.trendForecastOverlay;
+      const tfVis = overlay.trendForecastVisibility ?? {
+        showPredictions: true,
+        showPending: true,
+        showSuccess: true,
+        showFailed: true,
+        showNeutralExpired: true,
+        showBullish: true,
+        showBearish: true,
+        showRealTrends: true,
+        showRetroMarkers: true,
+        showGenomeSpans: false,
+        selectedModelId: 'all' as const,
+      };
+
+      if (tfVis.showGenomeSpans && tf.genomeSpans.length > 0) {
+        for (const sp of tf.genomeSpans) {
+          if (sp.direction === 'bullish' && !tfVis.showBullish) continue;
+          if (sp.direction === 'bearish' && !tfVis.showBearish) continue;
+          const x1 = timeToX(sp.startTimeMs, candles, timeframe, vp);
+          const x2 = timeToX(sp.endTimeMs, candles, timeframe, vp);
+          if (Math.max(x1, x2) < -20 || Math.min(x1, x2) > plotWidth + 20) continue;
+          ctx.fillStyle =
+            sp.direction === 'bullish'
+              ? 'rgba(16, 185, 129, 0.055)'
+              : 'rgba(244, 63, 94, 0.055)';
+          ctx.fillRect(x1, 0, Math.max(2, x2 - x1), plotHeight);
+        }
+      }
+
+      for (const mk of tf.markers) {
+        if (mk.direction === 'bullish' && !tfVis.showBullish) continue;
+        if (mk.direction === 'bearish' && !tfVis.showBearish) continue;
+        if (mk.kind === 'trend_event' && !tfVis.showRealTrends) continue;
+        if (mk.kind === 'prediction') {
+          if (!tfVis.showPredictions) continue;
+          if (tfVis.selectedModelId !== 'all' && mk.modelId !== tfVis.selectedModelId) continue;
+          if (mk.status === 'PENDING' && !tfVis.showPending) continue;
+          if (mk.status === 'SUCCESS' && !tfVis.showSuccess) continue;
+          if (mk.status === 'FAILED' && !tfVis.showFailed) continue;
+          if ((mk.status === 'NEUTRAL' || mk.status === 'EXPIRED' || mk.status === 'INVALIDATED') && !tfVis.showNeutralExpired) continue;
+        }
+
+        const xCausal = timeToX(mk.firstKnownAtMs, candles, timeframe, vp);
+        const y = Math.max(18, Math.min(plotHeight - 18, priceToY(mk.price, vp)));
+        if (xCausal < -30 || xCausal > plotWidth + 30) continue;
+
+        // Draw Lead Time connector between retrospectiveStartTime and firstKnownAt
+        if (tfVis.showRetroMarkers && mk.retrospectiveStartTimeMs) {
+          const xRetro = timeToX(mk.retrospectiveStartTimeMs, candles, timeframe, vp);
+          if (Math.abs(xRetro - xCausal) >= 3) {
+            ctx.save();
+            ctx.strokeStyle = mk.direction === 'bullish' ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.45)';
+            ctx.lineWidth = 1.1;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(xRetro, y);
+            ctx.lineTo(xCausal, y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = mk.direction === 'bullish' ? 'rgba(16, 185, 129, 0.65)' : 'rgba(244, 63, 94, 0.65)';
+            ctx.beginPath();
+            ctx.arc(xRetro, y, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        ctx.save();
+        if (mk.kind === 'trend_event') {
+          ctx.strokeStyle = mk.direction === 'bullish' ? '#2dd4bf' : '#fb7185';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(xCausal, y, 4.5, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          const color =
+            mk.status === 'SUCCESS'
+              ? '#10b981'
+              : mk.status === 'FAILED'
+                ? '#f43f5e'
+                : mk.status === 'PENDING'
+                  ? '#f59e0b'
+                  : '#94a3b8';
+          const up = mk.direction === 'bullish';
+          const yOff = up ? y + 14 : y - 14;
+          const tipY = up ? yOff - 7 : yOff + 7;
+
+          ctx.fillStyle = color;
+          ctx.strokeStyle = '#0b0f17';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(xCausal, tipY);
+          ctx.lineTo(xCausal - 6, yOff + (up ? 3 : -3));
+          ctx.lineTo(xCausal + 6, yOff + (up ? 3 : -3));
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Small status dot for instant PENDING/SUCCESS/FAILED scanning
+          const badge = mk.status === 'SUCCESS' ? '✓' : mk.status === 'FAILED' ? '✕' : mk.status === 'PENDING' ? '…' : '·';
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = '700 8px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(badge, xCausal, up ? yOff + 10 : yOff - 10);
+        }
+        ctx.restore();
+      }
+    }
   }
 
   ctx.restore();

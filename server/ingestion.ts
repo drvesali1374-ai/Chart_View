@@ -38,6 +38,7 @@ import {
   upsertJob,
   withStorageLock,
 } from './storage';
+import { resolvePendingTrendPredictionsForDataset } from './trendForensicsResolver';
 
 const activeRunners = new Map<string, { pauseRequested: boolean; cancelRequested: boolean }>();
 const activeDatasetJobs = new Map<string, string>();
@@ -648,6 +649,11 @@ export async function runJobLoop(jobId: string, options: RunJobOptions = {}): Pr
               merged.duplicatesRemoved
             );
           });
+          try {
+            resolvePendingTrendPredictionsForDataset(job.datasetId);
+          } catch {
+            // Resolver errors must never interrupt candle ingestion
+          }
 
           const lastBatchOpen = boundedRaw[boundedRaw.length - 1].openTime;
           const stepAfterBatch = addTimeframeStep(batchEnd, job.timeframe, 1);

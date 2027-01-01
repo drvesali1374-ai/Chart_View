@@ -13,6 +13,9 @@ import { EXCHANGE_ADAPTERS, probeInternetConnectivity } from './server/exchanges
 import { registerResearchRoutes } from './server/researchRoutes';
 import { registerDiscoveryRoutes } from './server/discoveryRoutes';
 import { registerAdaptiveRoutes } from './server/adaptiveRoutes';
+import { registerTrendForensicsRoutes } from './server/trendForensicsRoutes';
+import { recoverOrphanedTrendForensicsRuns } from './server/trendForensicsStore';
+import { resolvePendingTrendPredictionsForDataset } from './server/trendForensicsResolver';
 import { listAdaptiveOptimizations, listAdaptiveRuns } from './server/adaptiveStore';
 import { getPromotedStrategy, recoverOrphanedDiscoverySessions } from './server/discoveryStore';
 import { createPromotedStrategyDefinition } from './src/core/strategies/promotedAdapter';
@@ -117,6 +120,12 @@ function getAggregatedSeriesCached(
 async function startServer() {
   await initializeIngestionStore();
   recoverOrphanedDiscoverySessions();
+  recoverOrphanedTrendForensicsRuns();
+  try {
+    resolvePendingTrendPredictionsForDataset();
+  } catch {
+    // Keep startup resilient if no pending predictions exist
+  }
 
   const isOfflineApp = process.env.CHART_VIEW_OFFLINE === '1';
   const bindHost = process.env.CHART_VIEW_HOST?.trim() || (isOfflineApp ? '127.0.0.1' : '0.0.0.0');
@@ -893,6 +902,7 @@ async function startServer() {
   registerResearchRoutes(app);
   registerDiscoveryRoutes(app);
   registerAdaptiveRoutes(app);
+  registerTrendForensicsRoutes(app);
 
   app.use('/api', (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     handleRouteError(res, err, 'خطای داخلی سرور', 500);

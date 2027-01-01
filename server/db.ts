@@ -27,7 +27,7 @@ export class StorageError extends Error {
   }
 }
 
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 let overrideDataDir: string | null = null;
 let overrideBackupsDir: string | null = null;
@@ -548,6 +548,236 @@ function applySchemaMigrations(db: DatabaseSync): void {
         );
 
         CREATE INDEX IF NOT EXISTS idx_adaptive_opts_created ON adaptive_optimizations(created_at DESC);
+      `);
+
+      setMetaRaw(db, 'schema_version', '5');
+      db.exec('PRAGMA user_version = 5');
+    }
+
+    if (currentVersion < 6) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS trend_forensics_runs (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          status TEXT NOT NULL,
+          progress_pct INTEGER NOT NULL DEFAULT 0,
+          current_step_fa TEXT NOT NULL DEFAULT '',
+          config_json TEXT NOT NULL,
+          summary_json TEXT,
+          payload_json TEXT,
+          error_message TEXT,
+          started_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          completed_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_runs_dataset ON trend_forensics_runs(dataset_id, started_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_tf_runs_status ON trend_forensics_runs(status, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_events (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          retro_start_time INTEGER NOT NULL,
+          first_known_at INTEGER NOT NULL,
+          retro_end_time INTEGER NOT NULL,
+          end_confirmed_at INTEGER NOT NULL,
+          move_pct REAL NOT NULL,
+          move_atr REAL NOT NULL,
+          agreement_count INTEGER NOT NULL,
+          consensus_confidence REAL NOT NULL,
+          split_segment TEXT NOT NULL,
+          genome_id TEXT,
+          payload_json TEXT NOT NULL,
+          FOREIGN KEY (run_id) REFERENCES trend_forensics_runs(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_events_run ON trend_events(run_id, retro_start_time ASC);
+        CREATE INDEX IF NOT EXISTS idx_tf_events_dataset ON trend_events(dataset_id, timeframe, direction);
+
+        CREATE TABLE IF NOT EXISTS trend_feature_snapshots (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          event_id TEXT,
+          is_control INTEGER NOT NULL DEFAULT 0,
+          direction TEXT NOT NULL,
+          stage TEXT NOT NULL,
+          offset_bars INTEGER NOT NULL,
+          bar_idx INTEGER NOT NULL,
+          bar_time_ms INTEGER NOT NULL,
+          observed_close_time_ms INTEGER NOT NULL,
+          split_segment TEXT NOT NULL,
+          features_json TEXT NOT NULL,
+          FOREIGN KEY (run_id) REFERENCES trend_forensics_runs(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_snapshots_run_stage ON trend_feature_snapshots(run_id, stage, direction, is_control);
+        CREATE INDEX IF NOT EXISTS idx_tf_snapshots_event ON trend_feature_snapshots(event_id, offset_bars);
+
+        CREATE TABLE IF NOT EXISTS trend_genomes (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          clustering_method TEXT NOT NULL,
+          member_count INTEGER NOT NULL,
+          validity_status TEXT NOT NULL,
+          fingerprint TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          FOREIGN KEY (run_id) REFERENCES trend_forensics_runs(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_genomes_run ON trend_genomes(run_id, direction, member_count DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_hypotheses (
+          id TEXT PRIMARY KEY,
+          run_id TEXT,
+          source TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          stage TEXT NOT NULL,
+          status TEXT NOT NULL,
+          title_fa TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_hypotheses_created ON trend_hypotheses(created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_experiments (
+          id TEXT PRIMARY KEY,
+          run_id TEXT,
+          hypothesis_id TEXT,
+          trial_index INTEGER NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          config_hash TEXT NOT NULL,
+          outcome TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_experiments_created ON trend_experiments(created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_patterns (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          source_genome_id TEXT,
+          support_count INTEGER NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          FOREIGN KEY (run_id) REFERENCES trend_forensics_runs(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_patterns_run ON trend_patterns(run_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_models (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          algorithm TEXT NOT NULL,
+          status TEXT NOT NULL,
+          latest_version INTEGER NOT NULL DEFAULT 1,
+          active_version INTEGER NOT NULL DEFAULT 1,
+          source_symbol TEXT NOT NULL,
+          source_timeframe TEXT NOT NULL,
+          source_data_tier TEXT NOT NULL,
+          model_fingerprint TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          archived_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_models_status ON trend_models(status, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_model_versions (
+          id TEXT PRIMARY KEY,
+          model_id TEXT NOT NULL,
+          version INTEGER NOT NULL,
+          direction TEXT NOT NULL,
+          algorithm TEXT NOT NULL,
+          feature_schema_version INTEGER NOT NULL,
+          model_fingerprint TEXT NOT NULL,
+          is_immutable INTEGER NOT NULL DEFAULT 1,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          UNIQUE(model_id, version),
+          FOREIGN KEY (model_id) REFERENCES trend_models(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_model_versions_model ON trend_model_versions(model_id, version DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_model_deployments (
+          id TEXT PRIMARY KEY,
+          model_id TEXT NOT NULL,
+          model_version INTEGER NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          transfer_mode TEXT NOT NULL,
+          active INTEGER NOT NULL DEFAULT 1,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          FOREIGN KEY (model_id) REFERENCES trend_models(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_deployments_dataset ON trend_model_deployments(dataset_id, timeframe, active);
+
+        CREATE TABLE IF NOT EXISTS trend_predictions (
+          id TEXT PRIMARY KEY,
+          deployment_id TEXT,
+          model_id TEXT NOT NULL,
+          model_version INTEGER NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          transfer_mode TEXT NOT NULL,
+          trigger_bar_idx INTEGER NOT NULL,
+          trigger_time_ms INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          raw_score REAL NOT NULL,
+          calibrated_probability REAL,
+          is_synthetic_data INTEGER NOT NULL DEFAULT 0,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          UNIQUE(model_id, model_version, dataset_id, timeframe, trigger_time_ms, direction)
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_predictions_dataset ON trend_predictions(dataset_id, timeframe, trigger_time_ms DESC);
+        CREATE INDEX IF NOT EXISTS idx_tf_predictions_status ON trend_predictions(status, dataset_id);
+        CREATE INDEX IF NOT EXISTS idx_tf_predictions_model ON trend_predictions(model_id, model_version, trigger_time_ms DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_prediction_outcomes (
+          id TEXT PRIMARY KEY,
+          prediction_id TEXT NOT NULL UNIQUE,
+          resolved_status TEXT NOT NULL,
+          resolved_bar_idx INTEGER NOT NULL,
+          resolved_time_ms INTEGER NOT NULL,
+          lead_time_retro_bars REAL,
+          lead_time_first_known_bars REAL,
+          mfe_atr REAL NOT NULL,
+          mae_atr REAL NOT NULL,
+          payload_json TEXT NOT NULL,
+          resolved_at INTEGER NOT NULL,
+          FOREIGN KEY (prediction_id) REFERENCES trend_predictions(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_outcomes_status ON trend_prediction_outcomes(resolved_status, resolved_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_model_metrics (
+          id TEXT PRIMARY KEY,
+          model_id TEXT NOT NULL,
+          model_version INTEGER NOT NULL,
+          dataset_id TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          split_segment TEXT NOT NULL,
+          transfer_mode TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          evaluated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_metrics_model ON trend_model_metrics(model_id, model_version, evaluated_at DESC);
       `);
 
       setMetaRaw(db, 'schema_version', String(CURRENT_SCHEMA_VERSION));

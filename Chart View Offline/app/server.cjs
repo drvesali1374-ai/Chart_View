@@ -56645,7 +56645,7 @@ var StorageError = class extends Error {
     }
   }
 };
-var CURRENT_SCHEMA_VERSION = 5;
+var CURRENT_SCHEMA_VERSION = 6;
 var overrideDataDir = null;
 var overrideBackupsDir = null;
 var dbInstance = null;
@@ -57125,6 +57125,234 @@ function applySchemaMigrations(db) {
         );
 
         CREATE INDEX IF NOT EXISTS idx_adaptive_opts_created ON adaptive_optimizations(created_at DESC);
+      `);
+      setMetaRaw(db, "schema_version", "5");
+      db.exec("PRAGMA user_version = 5");
+    }
+    if (currentVersion < 6) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS trend_forensics_runs (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          status TEXT NOT NULL,
+          progress_pct INTEGER NOT NULL DEFAULT 0,
+          current_step_fa TEXT NOT NULL DEFAULT '',
+          config_json TEXT NOT NULL,
+          summary_json TEXT,
+          payload_json TEXT,
+          error_message TEXT,
+          started_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          completed_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_runs_dataset ON trend_forensics_runs(dataset_id, started_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_tf_runs_status ON trend_forensics_runs(status, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_events (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          retro_start_time INTEGER NOT NULL,
+          first_known_at INTEGER NOT NULL,
+          retro_end_time INTEGER NOT NULL,
+          end_confirmed_at INTEGER NOT NULL,
+          move_pct REAL NOT NULL,
+          move_atr REAL NOT NULL,
+          agreement_count INTEGER NOT NULL,
+          consensus_confidence REAL NOT NULL,
+          split_segment TEXT NOT NULL,
+          genome_id TEXT,
+          payload_json TEXT NOT NULL,
+          FOREIGN KEY (run_id) REFERENCES trend_forensics_runs(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_events_run ON trend_events(run_id, retro_start_time ASC);
+        CREATE INDEX IF NOT EXISTS idx_tf_events_dataset ON trend_events(dataset_id, timeframe, direction);
+
+        CREATE TABLE IF NOT EXISTS trend_feature_snapshots (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          event_id TEXT,
+          is_control INTEGER NOT NULL DEFAULT 0,
+          direction TEXT NOT NULL,
+          stage TEXT NOT NULL,
+          offset_bars INTEGER NOT NULL,
+          bar_idx INTEGER NOT NULL,
+          bar_time_ms INTEGER NOT NULL,
+          observed_close_time_ms INTEGER NOT NULL,
+          split_segment TEXT NOT NULL,
+          features_json TEXT NOT NULL,
+          FOREIGN KEY (run_id) REFERENCES trend_forensics_runs(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_snapshots_run_stage ON trend_feature_snapshots(run_id, stage, direction, is_control);
+        CREATE INDEX IF NOT EXISTS idx_tf_snapshots_event ON trend_feature_snapshots(event_id, offset_bars);
+
+        CREATE TABLE IF NOT EXISTS trend_genomes (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          clustering_method TEXT NOT NULL,
+          member_count INTEGER NOT NULL,
+          validity_status TEXT NOT NULL,
+          fingerprint TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          FOREIGN KEY (run_id) REFERENCES trend_forensics_runs(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_genomes_run ON trend_genomes(run_id, direction, member_count DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_hypotheses (
+          id TEXT PRIMARY KEY,
+          run_id TEXT,
+          source TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          stage TEXT NOT NULL,
+          status TEXT NOT NULL,
+          title_fa TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_hypotheses_created ON trend_hypotheses(created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_experiments (
+          id TEXT PRIMARY KEY,
+          run_id TEXT,
+          hypothesis_id TEXT,
+          trial_index INTEGER NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          config_hash TEXT NOT NULL,
+          outcome TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_experiments_created ON trend_experiments(created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_patterns (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          source_genome_id TEXT,
+          support_count INTEGER NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          FOREIGN KEY (run_id) REFERENCES trend_forensics_runs(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_patterns_run ON trend_patterns(run_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_models (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          algorithm TEXT NOT NULL,
+          status TEXT NOT NULL,
+          latest_version INTEGER NOT NULL DEFAULT 1,
+          active_version INTEGER NOT NULL DEFAULT 1,
+          source_symbol TEXT NOT NULL,
+          source_timeframe TEXT NOT NULL,
+          source_data_tier TEXT NOT NULL,
+          model_fingerprint TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          archived_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_models_status ON trend_models(status, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_model_versions (
+          id TEXT PRIMARY KEY,
+          model_id TEXT NOT NULL,
+          version INTEGER NOT NULL,
+          direction TEXT NOT NULL,
+          algorithm TEXT NOT NULL,
+          feature_schema_version INTEGER NOT NULL,
+          model_fingerprint TEXT NOT NULL,
+          is_immutable INTEGER NOT NULL DEFAULT 1,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          UNIQUE(model_id, version),
+          FOREIGN KEY (model_id) REFERENCES trend_models(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_model_versions_model ON trend_model_versions(model_id, version DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_model_deployments (
+          id TEXT PRIMARY KEY,
+          model_id TEXT NOT NULL,
+          model_version INTEGER NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          transfer_mode TEXT NOT NULL,
+          active INTEGER NOT NULL DEFAULT 1,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          FOREIGN KEY (model_id) REFERENCES trend_models(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_deployments_dataset ON trend_model_deployments(dataset_id, timeframe, active);
+
+        CREATE TABLE IF NOT EXISTS trend_predictions (
+          id TEXT PRIMARY KEY,
+          deployment_id TEXT,
+          model_id TEXT NOT NULL,
+          model_version INTEGER NOT NULL,
+          dataset_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          transfer_mode TEXT NOT NULL,
+          trigger_bar_idx INTEGER NOT NULL,
+          trigger_time_ms INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          raw_score REAL NOT NULL,
+          calibrated_probability REAL,
+          is_synthetic_data INTEGER NOT NULL DEFAULT 0,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          UNIQUE(model_id, model_version, dataset_id, timeframe, trigger_time_ms, direction)
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_predictions_dataset ON trend_predictions(dataset_id, timeframe, trigger_time_ms DESC);
+        CREATE INDEX IF NOT EXISTS idx_tf_predictions_status ON trend_predictions(status, dataset_id);
+        CREATE INDEX IF NOT EXISTS idx_tf_predictions_model ON trend_predictions(model_id, model_version, trigger_time_ms DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_prediction_outcomes (
+          id TEXT PRIMARY KEY,
+          prediction_id TEXT NOT NULL UNIQUE,
+          resolved_status TEXT NOT NULL,
+          resolved_bar_idx INTEGER NOT NULL,
+          resolved_time_ms INTEGER NOT NULL,
+          lead_time_retro_bars REAL,
+          lead_time_first_known_bars REAL,
+          mfe_atr REAL NOT NULL,
+          mae_atr REAL NOT NULL,
+          payload_json TEXT NOT NULL,
+          resolved_at INTEGER NOT NULL,
+          FOREIGN KEY (prediction_id) REFERENCES trend_predictions(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_outcomes_status ON trend_prediction_outcomes(resolved_status, resolved_at DESC);
+
+        CREATE TABLE IF NOT EXISTS trend_model_metrics (
+          id TEXT PRIMARY KEY,
+          model_id TEXT NOT NULL,
+          model_version INTEGER NOT NULL,
+          dataset_id TEXT NOT NULL,
+          timeframe TEXT NOT NULL,
+          split_segment TEXT NOT NULL,
+          transfer_mode TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          evaluated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tf_metrics_model ON trend_model_metrics(model_id, model_version, evaluated_at DESC);
       `);
       setMetaRaw(db, "schema_version", String(CURRENT_SCHEMA_VERSION));
       db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);
@@ -57865,6 +58093,699 @@ function deleteAdaptiveOptimization(id) {
   });
 }
 
+// server/trendForensicsStore.ts
+function recoverOrphanedTrendForensicsRuns() {
+  let recovered = 0;
+  runInTransaction((db) => {
+    const res = db.prepare(
+      `UPDATE trend_forensics_runs
+         SET status = 'paused',
+             current_step_fa = '\u0645\u062A\u0648\u0642\u0641\u200C\u0634\u062F\u0647 \u062F\u0631 \u0627\u062B\u0631 \u0631\u0627\u0647\u200C\u0627\u0646\u062F\u0627\u0632\u06CC \u0645\u062C\u062F\u062F \u0633\u0631\u0648\u0631 (\u0642\u0627\u0628\u0644 \u0627\u0632\u0633\u0631\u06AF\u06CC\u0631\u06CC)',
+             updated_at = ?
+         WHERE status = 'running'`
+    ).run(Date.now());
+    recovered = Number(res.changes ?? 0);
+  });
+  return recovered;
+}
+function upsertTrendForensicsRun(run) {
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT INTO trend_forensics_runs (
+        id, name, dataset_id, symbol, timeframe, status, progress_pct, current_step_fa,
+        config_json, summary_json, payload_json, error_message, started_at, updated_at, completed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        status = excluded.status,
+        progress_pct = excluded.progress_pct,
+        current_step_fa = excluded.current_step_fa,
+        config_json = excluded.config_json,
+        summary_json = excluded.summary_json,
+        payload_json = excluded.payload_json,
+        error_message = excluded.error_message,
+        updated_at = excluded.updated_at,
+        completed_at = excluded.completed_at`
+    ).run(
+      run.id,
+      run.name,
+      run.datasetId,
+      run.symbol,
+      run.timeframe,
+      run.status,
+      Math.round(run.progressPct),
+      run.currentStepFa,
+      JSON.stringify(run.config),
+      run.summary ? JSON.stringify(run.summary) : null,
+      JSON.stringify(run),
+      run.errorMessage,
+      run.startedAt,
+      run.updatedAt,
+      run.completedAt
+    );
+  });
+}
+function saveTrendForensicsRunArtifacts(params) {
+  const { run, events, snapshots, genomes, patterns, hypotheses, experiments = [] } = params;
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT INTO trend_forensics_runs (
+        id, name, dataset_id, symbol, timeframe, status, progress_pct, current_step_fa,
+        config_json, summary_json, payload_json, error_message, started_at, updated_at, completed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        status = excluded.status,
+        progress_pct = excluded.progress_pct,
+        current_step_fa = excluded.current_step_fa,
+        config_json = excluded.config_json,
+        summary_json = excluded.summary_json,
+        payload_json = excluded.payload_json,
+        error_message = excluded.error_message,
+        updated_at = excluded.updated_at,
+        completed_at = excluded.completed_at`
+    ).run(
+      run.id,
+      run.name,
+      run.datasetId,
+      run.symbol,
+      run.timeframe,
+      run.status,
+      Math.round(run.progressPct),
+      run.currentStepFa,
+      JSON.stringify(run.config),
+      run.summary ? JSON.stringify(run.summary) : null,
+      JSON.stringify(run),
+      run.errorMessage,
+      run.startedAt,
+      run.updatedAt,
+      run.completedAt
+    );
+    const insertEvent = db.prepare(
+      `INSERT OR REPLACE INTO trend_events (
+        id, run_id, dataset_id, symbol, timeframe, direction,
+        retro_start_time, first_known_at, retro_end_time, end_confirmed_at,
+        move_pct, move_atr, agreement_count, consensus_confidence, split_segment,
+        genome_id, payload_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const ev of events) {
+      insertEvent.run(
+        ev.id,
+        ev.runId,
+        ev.datasetId,
+        ev.symbol,
+        ev.timeframe,
+        ev.direction,
+        ev.retrospectiveStartTime,
+        ev.firstKnownAt,
+        ev.retrospectiveEndTime,
+        ev.endConfirmedAt,
+        ev.movePct,
+        ev.moveAtr,
+        ev.agreementCount,
+        ev.consensusConfidence,
+        ev.splitSegment,
+        ev.genomeId ?? null,
+        JSON.stringify(ev)
+      );
+    }
+    const insertSnap = db.prepare(
+      `INSERT OR REPLACE INTO trend_feature_snapshots (
+        id, run_id, event_id, is_control, direction, stage, offset_bars,
+        bar_idx, bar_time_ms, observed_close_time_ms, split_segment, features_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const s2 of snapshots) {
+      insertSnap.run(
+        s2.id,
+        s2.runId,
+        s2.eventId,
+        s2.isControl ? 1 : 0,
+        s2.direction,
+        s2.stage,
+        s2.offsetBars,
+        s2.barIdx,
+        s2.barTimeMs,
+        s2.observedCloseTimeMs,
+        s2.splitSegment,
+        JSON.stringify(s2.features)
+      );
+    }
+    const insertGenome = db.prepare(
+      `INSERT OR REPLACE INTO trend_genomes (
+        id, run_id, name, direction, clustering_method, member_count,
+        validity_status, fingerprint, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const g of genomes) {
+      insertGenome.run(
+        g.id,
+        g.runId,
+        g.name,
+        g.direction,
+        g.clusteringMethod,
+        g.memberCount,
+        g.validityStatus,
+        g.fingerprint,
+        JSON.stringify(g),
+        g.createdAt
+      );
+    }
+    const insertPat = db.prepare(
+      `INSERT OR REPLACE INTO trend_patterns (
+        id, run_id, name, direction, kind, source_genome_id,
+        support_count, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const p of patterns) {
+      insertPat.run(
+        p.id,
+        p.runId,
+        p.name,
+        p.direction,
+        p.kind,
+        p.sourceGenomeId,
+        p.supportCount,
+        JSON.stringify(p),
+        p.createdAt
+      );
+    }
+    const insertHyp = db.prepare(
+      `INSERT OR REPLACE INTO trend_hypotheses (
+        id, run_id, source, direction, stage, status, title_fa, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const h2 of hypotheses) {
+      insertHyp.run(
+        h2.id,
+        h2.runId,
+        h2.source,
+        h2.direction,
+        h2.stage,
+        h2.status,
+        h2.titleFa,
+        JSON.stringify(h2),
+        h2.createdAt
+      );
+    }
+    const insertExp = db.prepare(
+      `INSERT OR IGNORE INTO trend_experiments (
+        id, run_id, hypothesis_id, trial_index, dataset_id, symbol, timeframe,
+        config_hash, outcome, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const ex of experiments) {
+      insertExp.run(
+        ex.id,
+        ex.runId,
+        ex.hypothesisId,
+        ex.trialIndex,
+        ex.datasetId,
+        ex.symbol,
+        ex.timeframe,
+        ex.configHash,
+        ex.outcome,
+        JSON.stringify(ex),
+        ex.createdAt
+      );
+    }
+  });
+}
+function listTrendForensicsRuns(datasetId, limit = 40) {
+  const db = getDb();
+  const rows = datasetId ? db.prepare("SELECT payload_json FROM trend_forensics_runs WHERE dataset_id = ? ORDER BY started_at DESC LIMIT ?").all(datasetId, limit) : db.prepare("SELECT payload_json FROM trend_forensics_runs ORDER BY started_at DESC LIMIT ?").all(limit);
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_forensics_runs"));
+}
+function getTrendForensicsRun(runId) {
+  const db = getDb();
+  const row = db.prepare("SELECT payload_json FROM trend_forensics_runs WHERE id = ?").get(runId);
+  return row ? parseJsonColumn(row.payload_json, "trend_forensics_runs") : null;
+}
+function deleteTrendForensicsRun(runId) {
+  let deleted = false;
+  runInTransaction((db) => {
+    const res = db.prepare("DELETE FROM trend_forensics_runs WHERE id = ?").run(runId);
+    deleted = Number(res.changes ?? 0) > 0;
+  });
+  return deleted;
+}
+function listTrendEvents(params) {
+  const db = getDb();
+  const clauses = [];
+  const args = [];
+  if (params.runId) {
+    clauses.push("run_id = ?");
+    args.push(params.runId);
+  }
+  if (params.datasetId) {
+    clauses.push("dataset_id = ?");
+    args.push(params.datasetId);
+  }
+  if (params.direction) {
+    clauses.push("direction = ?");
+    args.push(params.direction);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(500, Math.max(1, params.limit ?? 200));
+  const rows = db.prepare(`SELECT payload_json FROM trend_events ${where} ORDER BY retro_start_time DESC LIMIT ?`).all(...args, limit);
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_events"));
+}
+function listTrendGenomes(params) {
+  const db = getDb();
+  const clauses = [];
+  const args = [];
+  if (params.runId) {
+    clauses.push("run_id = ?");
+    args.push(params.runId);
+  }
+  if (params.direction) {
+    clauses.push("direction = ?");
+    args.push(params.direction);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const rows = db.prepare(`SELECT payload_json FROM trend_genomes ${where} ORDER BY created_at DESC, member_count DESC LIMIT 120`).all(...args);
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_genomes"));
+}
+function getTrendGenome(genomeId) {
+  const db = getDb();
+  const row = db.prepare("SELECT payload_json FROM trend_genomes WHERE id = ?").get(genomeId);
+  return row ? parseJsonColumn(row.payload_json, "trend_genomes") : null;
+}
+function listTrendPatterns(runId) {
+  const db = getDb();
+  const rows = runId ? db.prepare("SELECT payload_json FROM trend_patterns WHERE run_id = ? ORDER BY created_at DESC LIMIT 200").all(runId) : db.prepare("SELECT payload_json FROM trend_patterns ORDER BY created_at DESC LIMIT 200").all();
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_patterns"));
+}
+function listTrendHypotheses(limit = 120) {
+  const db = getDb();
+  const rows = db.prepare("SELECT payload_json FROM trend_hypotheses ORDER BY created_at DESC LIMIT ?").all(limit);
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_hypotheses"));
+}
+function upsertTrendHypotheses(hyps) {
+  if (hyps.length === 0) return;
+  runInTransaction((db) => {
+    const stmt = db.prepare(
+      `INSERT INTO trend_hypotheses (
+        id, run_id, source, direction, stage, status, title_fa, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        status = excluded.status,
+        title_fa = excluded.title_fa,
+        payload_json = excluded.payload_json`
+    );
+    for (const h2 of hyps) {
+      stmt.run(h2.id, h2.runId, h2.source, h2.direction, h2.stage, h2.status, h2.titleFa, JSON.stringify(h2), h2.createdAt);
+    }
+  });
+}
+function countTotalTrendExperiments() {
+  const db = getDb();
+  const row = db.prepare("SELECT COUNT(*) AS cnt FROM trend_experiments").get();
+  return Number(row?.cnt ?? 0);
+}
+function listTrendExperiments(limit = 120) {
+  const db = getDb();
+  const rows = db.prepare("SELECT payload_json FROM trend_experiments ORDER BY created_at DESC LIMIT ?").all(limit);
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_experiments"));
+}
+function upsertTrendModelWithVersion(model, version) {
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT INTO trend_models (
+        id, name, direction, algorithm, status, latest_version, active_version,
+        source_symbol, source_timeframe, source_data_tier, model_fingerprint,
+        payload_json, created_at, updated_at, archived_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        status = excluded.status,
+        latest_version = excluded.latest_version,
+        active_version = excluded.active_version,
+        model_fingerprint = excluded.model_fingerprint,
+        payload_json = excluded.payload_json,
+        updated_at = excluded.updated_at,
+        archived_at = excluded.archived_at`
+    ).run(
+      model.id,
+      model.name,
+      model.direction,
+      model.algorithm,
+      model.status,
+      model.latestVersion,
+      model.activeVersion,
+      model.sourceSymbol,
+      model.sourceTimeframe,
+      model.sourceDataTier,
+      model.modelFingerprint,
+      JSON.stringify(model),
+      model.createdAt,
+      model.updatedAt,
+      model.archivedAt
+    );
+    db.prepare(
+      `INSERT OR IGNORE INTO trend_model_versions (
+        id, model_id, version, direction, algorithm, feature_schema_version,
+        model_fingerprint, is_immutable, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+    ).run(
+      version.id,
+      version.modelId,
+      version.version,
+      version.direction,
+      version.algorithm,
+      version.featureSchemaVersion,
+      version.modelFingerprint,
+      JSON.stringify(version),
+      version.createdAt
+    );
+  });
+}
+function updateTrendModelMeta(model) {
+  runInTransaction((db) => {
+    db.prepare(
+      `UPDATE trend_models
+       SET name = ?, status = ?, active_version = ?, payload_json = ?, updated_at = ?, archived_at = ?
+       WHERE id = ?`
+    ).run(model.name, model.status, model.activeVersion, JSON.stringify(model), model.updatedAt, model.archivedAt, model.id);
+  });
+}
+function deleteTrendModel(modelId) {
+  let deleted = false;
+  runInTransaction((db) => {
+    const res = db.prepare("DELETE FROM trend_models WHERE id = ?").run(modelId);
+    deleted = Number(res.changes ?? 0) > 0;
+  });
+  return deleted;
+}
+function listTrendModels(includeArchived = false) {
+  const db = getDb();
+  const rows = includeArchived ? db.prepare("SELECT payload_json FROM trend_models ORDER BY updated_at DESC").all() : db.prepare("SELECT payload_json FROM trend_models WHERE archived_at IS NULL ORDER BY updated_at DESC").all();
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_models"));
+}
+function getTrendModel(modelId) {
+  const db = getDb();
+  const row = db.prepare("SELECT payload_json FROM trend_models WHERE id = ?").get(modelId);
+  return row ? parseJsonColumn(row.payload_json, "trend_models") : null;
+}
+function listTrendModelVersions(modelId) {
+  const db = getDb();
+  const rows = db.prepare("SELECT payload_json FROM trend_model_versions WHERE model_id = ? ORDER BY version DESC").all(modelId);
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_model_versions"));
+}
+function getTrendModelVersion(modelId, version) {
+  const db = getDb();
+  const row = version ? db.prepare("SELECT payload_json FROM trend_model_versions WHERE model_id = ? AND version = ?").get(modelId, version) : db.prepare("SELECT payload_json FROM trend_model_versions WHERE model_id = ? ORDER BY version DESC LIMIT 1").get(modelId);
+  return row ? parseJsonColumn(row.payload_json, "trend_model_versions") : null;
+}
+function upsertTrendDeployment(dep) {
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT INTO trend_model_deployments (
+        id, model_id, model_version, dataset_id, symbol, timeframe, transfer_mode,
+        active, payload_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        active = excluded.active,
+        payload_json = excluded.payload_json,
+        updated_at = excluded.updated_at`
+    ).run(
+      dep.id,
+      dep.modelId,
+      dep.modelVersion,
+      dep.datasetId,
+      dep.symbol,
+      dep.timeframe,
+      dep.transferMode,
+      dep.active ? 1 : 0,
+      JSON.stringify(dep),
+      dep.createdAt,
+      dep.updatedAt
+    );
+  });
+}
+function listTrendDeployments(datasetId) {
+  const db = getDb();
+  const rows = datasetId ? db.prepare("SELECT payload_json FROM trend_model_deployments WHERE dataset_id = ? ORDER BY updated_at DESC").all(datasetId) : db.prepare("SELECT payload_json FROM trend_model_deployments ORDER BY updated_at DESC LIMIT 200").all();
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_model_deployments"));
+}
+function insertTrendPredictions(preds) {
+  if (preds.length === 0) return 0;
+  let inserted = 0;
+  runInTransaction((db) => {
+    const stmt = db.prepare(
+      `INSERT OR IGNORE INTO trend_predictions (
+        id, deployment_id, model_id, model_version, dataset_id, symbol, timeframe,
+        direction, transfer_mode, trigger_bar_idx, trigger_time_ms, status,
+        raw_score, calibrated_probability, is_synthetic_data, payload_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const p of preds) {
+      const res = stmt.run(
+        p.id,
+        p.deploymentId,
+        p.modelId,
+        p.modelVersion,
+        p.datasetId,
+        p.symbol,
+        p.timeframe,
+        p.direction,
+        p.transferMode,
+        p.triggerBarIdx,
+        p.triggerTimeMs,
+        p.status,
+        p.rawScore,
+        p.calibratedProbability,
+        p.isSyntheticData ? 1 : 0,
+        JSON.stringify(p),
+        p.createdAt,
+        p.updatedAt
+      );
+      inserted += Number(res.changes ?? 0);
+    }
+  });
+  return inserted;
+}
+function listTrendPredictions(params) {
+  const db = getDb();
+  const clauses = [];
+  const args = [];
+  if (params.datasetId) {
+    clauses.push("dataset_id = ?");
+    args.push(params.datasetId);
+  }
+  if (params.modelId) {
+    clauses.push("model_id = ?");
+    args.push(params.modelId);
+  }
+  if (params.status) {
+    clauses.push("status = ?");
+    args.push(params.status);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(500, Math.max(1, params.limit ?? 200));
+  const rows = db.prepare(`SELECT payload_json FROM trend_predictions ${where} ORDER BY trigger_time_ms DESC LIMIT ?`).all(...args, limit);
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_predictions"));
+}
+function listTrendOutcomes(predictionIds) {
+  const db = getDb();
+  if (predictionIds && predictionIds.length === 0) return [];
+  if (predictionIds && predictionIds.length > 0) {
+    const placeholders = predictionIds.map(() => "?").join(",");
+    const rows2 = db.prepare(`SELECT payload_json FROM trend_prediction_outcomes WHERE prediction_id IN (${placeholders})`).all(...predictionIds);
+    return rows2.map((r2) => parseJsonColumn(r2.payload_json, "trend_prediction_outcomes"));
+  }
+  const rows = db.prepare("SELECT payload_json FROM trend_prediction_outcomes ORDER BY resolved_at DESC LIMIT 1000").all();
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_prediction_outcomes"));
+}
+function commitResolvedOutcomes(outcomes) {
+  if (outcomes.length === 0) return 0;
+  let saved = 0;
+  runInTransaction((db) => {
+    const ins = db.prepare(
+      `INSERT OR IGNORE INTO trend_prediction_outcomes (
+        id, prediction_id, resolved_status, resolved_bar_idx, resolved_time_ms,
+        lead_time_retro_bars, lead_time_first_known_bars, mfe_atr, mae_atr,
+        payload_json, resolved_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const getPred = db.prepare("SELECT status, payload_json FROM trend_predictions WHERE id = ?");
+    const updPred = db.prepare("UPDATE trend_predictions SET status = ?, payload_json = ?, updated_at = ? WHERE id = ? AND status = 'PENDING'");
+    for (const o of outcomes) {
+      const existing = getPred.get(o.predictionId);
+      if (!existing || existing.status !== "PENDING") continue;
+      const res = ins.run(
+        o.id,
+        o.predictionId,
+        o.resolvedStatus,
+        o.resolvedBarIdx,
+        o.resolvedTimeMs,
+        o.leadTimeFromRetroBars,
+        o.leadTimeFromFirstKnownBars,
+        o.mfeAtr,
+        o.maeAtr,
+        JSON.stringify(o),
+        o.resolvedAt
+      );
+      if (Number(res.changes ?? 0) > 0) {
+        const predObj = parseJsonColumn(existing.payload_json, "trend_predictions");
+        predObj.status = o.resolvedStatus;
+        predObj.updatedAt = o.resolvedAt;
+        updPred.run(o.resolvedStatus, JSON.stringify(predObj), o.resolvedAt, o.predictionId);
+        saved++;
+      }
+    }
+  });
+  return saved;
+}
+function saveTrendModelMetrics(metrics) {
+  runInTransaction((db) => {
+    db.prepare(
+      `INSERT OR REPLACE INTO trend_model_metrics (
+        id, model_id, model_version, dataset_id, timeframe, split_segment,
+        transfer_mode, payload_json, evaluated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      metrics.id,
+      metrics.modelId,
+      metrics.modelVersion,
+      metrics.datasetId,
+      metrics.timeframe,
+      metrics.splitSegment,
+      metrics.transferMode,
+      JSON.stringify(metrics),
+      metrics.evaluatedAt
+    );
+  });
+}
+function listTrendModelMetrics(modelId) {
+  const db = getDb();
+  const rows = modelId ? db.prepare("SELECT payload_json FROM trend_model_metrics WHERE model_id = ? ORDER BY evaluated_at DESC LIMIT 80").all(modelId) : db.prepare("SELECT payload_json FROM trend_model_metrics ORDER BY evaluated_at DESC LIMIT 120").all();
+  return rows.map((r2) => parseJsonColumn(r2.payload_json, "trend_model_metrics"));
+}
+function exportTrendForensicsBackupSlice() {
+  const db = getDb();
+  const grab = (sql, ctx) => {
+    const rows = db.prepare(sql).all();
+    return rows.map((r2) => parseJsonColumn(r2.payload_json, ctx));
+  };
+  return {
+    runs: grab("SELECT payload_json FROM trend_forensics_runs", "trend_forensics_runs"),
+    events: grab("SELECT payload_json FROM trend_events", "trend_events"),
+    genomes: grab("SELECT payload_json FROM trend_genomes", "trend_genomes"),
+    patterns: grab("SELECT payload_json FROM trend_patterns", "trend_patterns"),
+    hypotheses: grab("SELECT payload_json FROM trend_hypotheses", "trend_hypotheses"),
+    experiments: grab("SELECT payload_json FROM trend_experiments", "trend_experiments"),
+    models: grab("SELECT payload_json FROM trend_models", "trend_models"),
+    modelVersions: grab("SELECT payload_json FROM trend_model_versions", "trend_model_versions"),
+    deployments: grab("SELECT payload_json FROM trend_model_deployments", "trend_model_deployments"),
+    predictions: grab("SELECT payload_json FROM trend_predictions", "trend_predictions"),
+    outcomes: grab("SELECT payload_json FROM trend_prediction_outcomes", "trend_prediction_outcomes"),
+    metrics: grab("SELECT payload_json FROM trend_model_metrics", "trend_model_metrics")
+  };
+}
+function clearTrendForensicsTablesForReplace() {
+  runInTransaction((db) => {
+    db.prepare("DELETE FROM trend_prediction_outcomes").run();
+    db.prepare("DELETE FROM trend_predictions").run();
+    db.prepare("DELETE FROM trend_model_deployments").run();
+    db.prepare("DELETE FROM trend_model_metrics").run();
+    db.prepare("DELETE FROM trend_model_versions").run();
+    db.prepare("DELETE FROM trend_models").run();
+    db.prepare("DELETE FROM trend_patterns").run();
+    db.prepare("DELETE FROM trend_hypotheses").run();
+    db.prepare("DELETE FROM trend_experiments").run();
+    db.prepare("DELETE FROM trend_genomes").run();
+    db.prepare("DELETE FROM trend_feature_snapshots").run();
+    db.prepare("DELETE FROM trend_events").run();
+    db.prepare("DELETE FROM trend_forensics_runs").run();
+  });
+}
+function restoreTrendForensicsBackupSlice(slice) {
+  if (!slice) return;
+  for (const r2 of slice.runs ?? []) upsertTrendForensicsRun(r2);
+  if (slice.hypotheses?.length) upsertTrendHypotheses(slice.hypotheses);
+  for (const m2 of slice.models ?? []) {
+    const versions = (slice.modelVersions ?? []).filter((v) => v.modelId === m2.id);
+    if (versions.length > 0) {
+      for (const v of versions) upsertTrendModelWithVersion(m2, v);
+    }
+  }
+  for (const d of slice.deployments ?? []) upsertTrendDeployment(d);
+  if (slice.predictions?.length) insertTrendPredictions(slice.predictions);
+  if (slice.outcomes?.length) commitResolvedOutcomes(slice.outcomes);
+  for (const met of slice.metrics ?? []) saveTrendModelMetrics(met);
+  runInTransaction((db) => {
+    const insEv = db.prepare(
+      `INSERT OR IGNORE INTO trend_events (
+        id, run_id, dataset_id, symbol, timeframe, direction,
+        retro_start_time, first_known_at, retro_end_time, end_confirmed_at,
+        move_pct, move_atr, agreement_count, consensus_confidence, split_segment,
+        genome_id, payload_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const ev of slice.events ?? []) {
+      insEv.run(
+        ev.id,
+        ev.runId,
+        ev.datasetId,
+        ev.symbol,
+        ev.timeframe,
+        ev.direction,
+        ev.retrospectiveStartTime,
+        ev.firstKnownAt,
+        ev.retrospectiveEndTime,
+        ev.endConfirmedAt,
+        ev.movePct,
+        ev.moveAtr,
+        ev.agreementCount,
+        ev.consensusConfidence,
+        ev.splitSegment,
+        ev.genomeId ?? null,
+        JSON.stringify(ev)
+      );
+    }
+    const insG = db.prepare(
+      `INSERT OR IGNORE INTO trend_genomes (
+        id, run_id, name, direction, clustering_method, member_count,
+        validity_status, fingerprint, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const g of slice.genomes ?? []) {
+      insG.run(
+        g.id,
+        g.runId,
+        g.name,
+        g.direction,
+        g.clusteringMethod,
+        g.memberCount,
+        g.validityStatus,
+        g.fingerprint,
+        JSON.stringify(g),
+        g.createdAt
+      );
+    }
+    const insP = db.prepare(
+      `INSERT OR IGNORE INTO trend_patterns (
+        id, run_id, name, direction, kind, source_genome_id,
+        support_count, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const p of slice.patterns ?? []) {
+      insP.run(p.id, p.runId, p.name, p.direction, p.kind, p.sourceGenomeId, p.supportCount, JSON.stringify(p), p.createdAt);
+    }
+    const insEx = db.prepare(
+      `INSERT OR IGNORE INTO trend_experiments (
+        id, run_id, hypothesis_id, trial_index, dataset_id, symbol, timeframe,
+        config_hash, outcome, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const ex of slice.experiments ?? []) {
+      insEx.run(ex.id, ex.runId, ex.hypothesisId, ex.trialIndex, ex.datasetId, ex.symbol, ex.timeframe, ex.configHash, ex.outcome, JSON.stringify(ex), ex.createdAt);
+    }
+  });
+}
+
 // server/storage.ts
 var MAX_PINNED_RUNS = 100;
 var MAX_CANDLE_CACHE_ENTRIES = 16;
@@ -58559,7 +59480,8 @@ var WORKSPACE_STATE_KEYS = [
   "strategyWorkspace",
   "chartWorkspace",
   "dataManager",
-  "adaptiveWorkspace"
+  "adaptiveWorkspace",
+  "trendForensicsWorkspace"
 ];
 function getWorkspaceState() {
   const db = getDb();
@@ -58594,7 +59516,7 @@ function patchWorkspaceState(patch) {
       if (val === void 0) continue;
       if (!WORKSPACE_STATE_KEYS.includes(key)) continue;
       let valueToStore = val;
-      if ((key === "strategyWorkspace" || key === "chartWorkspace" || key === "dataManager" || key === "adaptiveWorkspace") && val && typeof val === "object") {
+      if ((key === "strategyWorkspace" || key === "chartWorkspace" || key === "dataManager" || key === "adaptiveWorkspace" || key === "trendForensicsWorkspace") && val && typeof val === "object") {
         const existingObj = currentMap.get(key);
         if (existingObj && typeof existingObj === "object") {
           valueToStore = { ...existingObj, ...val };
@@ -59079,7 +60001,8 @@ function exportFullBackup() {
     promotedStrategies,
     optimizationRuns: listOptimizationRuns(void 0, 150),
     adaptiveRuns: listAdaptiveRuns(100),
-    adaptiveOptimizations: listAdaptiveOptimizations(100)
+    adaptiveOptimizations: listAdaptiveOptimizations(100),
+    trendForensics: exportTrendForensicsBackupSlice()
   };
 }
 function saveLocalBackupFile(prefix = "manual_backup") {
@@ -59172,6 +60095,7 @@ function importFullBackup(rawBackup, mode = "merge") {
       db.prepare("DELETE FROM adaptive_optimizations").run();
     });
     candlesCache.clear();
+    clearTrendForensicsTablesForReplace();
   }
   const normalizedPresets = (Array.isArray(bkp.presets) ? bkp.presets : []).filter((p) => p && p.id && p.strategyId).map((p) => ({
     ...p,
@@ -59543,6 +60467,9 @@ function importFullBackup(rawBackup, mode = "merge") {
     warnings.push(
       `\u0628\u0631\u0627\u06CC \u062D\u0641\u0638 \u0627\u0639\u062A\u0628\u0627\u0631 \u0639\u0644\u0645\u06CC\u060C \u0648\u0636\u0639\u06CC\u062A \u0645\u0635\u0631\u0641\u200C\u0634\u062F\u0647 (CONSUMED) \u062F\u0631 ${preservedConsumedCount} \u062A\u0642\u0633\u06CC\u0645\u200C\u0628\u0646\u062F\u06CC Holdout \u062D\u0641\u0638 \u0634\u062F.`
     );
+  }
+  if (bkp.trendForensics) {
+    restoreTrendForensicsBackupSlice(bkp.trendForensics);
   }
   if (processedDatasets.length > 0) {
     setAppMeta("simulator_seeded", "1");
@@ -87881,6 +88808,90 @@ Return JSON object with "proposals" array containing exactly 1 evolved StrategyS
     throw extractGeminiError(err);
   }
 }
+var TREND_HYPOTHESIS_SCHEMA = {
+  type: "object",
+  properties: {
+    hypotheses: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          titleFa: { type: "string" },
+          statementFa: { type: "string" },
+          direction: { type: "string", enum: ["bullish", "bearish"] },
+          stage: {
+            type: "string",
+            enum: [
+              "pre_trend",
+              "early_trigger",
+              "initial_impulse",
+              "trend_development",
+              "maturity_exhaustion",
+              "termination_reversal"
+            ]
+          },
+          featureIds: { type: "array", items: { type: "string" } },
+          rationaleFa: { type: "string" },
+          expectedMechanismFa: { type: "string" }
+        },
+        required: ["titleFa", "statementFa", "direction", "stage", "featureIds", "rationaleFa"]
+      }
+    }
+  },
+  required: ["hypotheses"]
+};
+async function proposeTrendForensicsHypothesesWithGemini(evidence) {
+  const ai = getClient();
+  const allowedFeatureIds = /* @__PURE__ */ new Set([
+    ...evidence.topBullishFeatures.map((f3) => f3.id),
+    ...evidence.topBearishFeatures.map((f3) => f3.id)
+  ]);
+  const systemInstruction = `You are a quantitative market microstructure researcher assisting with Trend Forensics.
+You receive ONLY a compact statistical Evidence Packet. Never invent p-values, returns, or new numbers.
+Never output executable code. Write all fields in clear natural Persian (Farsi).
+Always distinguish association from causality. Return strictly valid JSON matching the schema.`;
+  const prompt = `Propose 2 to 4 testable hypotheses (mix of bullish and bearish if evidence exists) based ONLY on this Evidence Packet:
+${JSON.stringify(evidence)}`;
+  try {
+    const interaction = await ai.interactions.create({
+      model: GEMINI_MODEL,
+      system_instruction: systemInstruction,
+      input: prompt,
+      store: false,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: TREND_HYPOTHESIS_SCHEMA
+      }
+    });
+    incrementBudgetUsage();
+    const parsed = JSON.parse(interaction.output_text || "{}");
+    const list = Array.isArray(parsed.hypotheses) ? parsed.hypotheses : [];
+    const now = Date.now();
+    return list.slice(0, 4).map((h2, idx) => {
+      const fids = Array.isArray(h2.featureIds) ? h2.featureIds.map(String).filter((id) => allowedFeatureIds.has(id)).slice(0, 6) : [];
+      const dir = h2.direction === "bearish" ? "bearish" : "bullish";
+      return {
+        id: `hyp_ai_${evidence.runId}_${now}_${idx}`,
+        runId: evidence.runId,
+        source: "gemini_ai",
+        titleFa: String(h2.titleFa ?? "\u0641\u0631\u0636\u06CC\u0647 \u067E\u0698\u0648\u0647\u0634\u06CC AI").slice(0, 140),
+        statementFa: String(h2.statementFa ?? "").slice(0, 500),
+        direction: dir,
+        stage: typeof h2.stage === "string" ? h2.stage : "pre_trend",
+        featureIds: fids,
+        suggestedConditions: [],
+        rationaleFa: String(h2.rationaleFa ?? "\u067E\u06CC\u0634\u0646\u0647\u0627\u062F \u0645\u0628\u062A\u0646\u06CC \u0628\u0631 Evidence Packet \u0622\u0645\u0627\u0631\u06CC").slice(0, 400),
+        expectedMechanismFa: String(h2.expectedMechanismFa ?? "\u0646\u06CC\u0627\u0632\u0645\u0646\u062F \u0622\u0632\u0645\u0648\u0646 \u0628\u0631\u0648\u0646\u200C\u0646\u0645\u0648\u0646\u0647 \u2014 \u0628\u062F\u0648\u0646 \u0627\u062F\u0639\u0627\u06CC \u0639\u0644\u06CC\u0651\u062A \u0642\u0637\u0639\u06CC").slice(0, 400),
+        status: "proposed",
+        testResultSummary: null,
+        createdAt: now
+      };
+    });
+  } catch (err) {
+    throw extractGeminiError(err);
+  }
+}
 
 // server/discoveryRunner.ts
 var activeControllers = /* @__PURE__ */ new Map();
@@ -92809,6 +93820,4696 @@ function registerAdaptiveRoutes(app) {
   });
 }
 
+// src/core/trendForensics/defaults.ts
+var TREND_FORENSICS_SCHEMA_VERSION = 1;
+var DEFAULT_TREND_FORENSICS_CONFIG = {
+  segmentation: {
+    enabledMethods: [
+      "trend_scanning",
+      "directional_change",
+      "change_point",
+      "triple_barrier"
+    ],
+    trendScanningHorizons: [6, 12, 24],
+    trendScanningMinTStat: 2,
+    directionalChangeAtrMult: 2.2,
+    directionalChangeMinPct: 0.35,
+    changePointPenalty: 3.2,
+    minSegmentBars: 5,
+    tripleBarrierAtrMult: 2,
+    tripleBarrierMaxBars: 24,
+    consensusMinAgreement: 2,
+    consensusToleranceBars: 8,
+    minEventMovePct: 0.4,
+    minEventMoveAtr: 1.2
+  },
+  preTrendOffsets: [-24, -12, -6, -3, -1],
+  sequenceWindowBars: 16,
+  clusteringMethod: "kmeans",
+  clusterCount: 3,
+  motifLengths: [8, 16],
+  matchingThreshold: 0.62,
+  cooldownBars: 10,
+  forecastHorizonBars: 24,
+  successAtrTarget: 1.8,
+  failureAtrStop: 1.2,
+  bootstrapResamples: 200,
+  fdrAlpha: 0.1,
+  seed: 421337,
+  auxDatasetIds: [],
+  runNullMarketCheck: true,
+  strictDataTier: true,
+  splitSegment: "discovery_plus_validation"
+};
+var TREND_STAGE_LABELS_FA = {
+  pre_trend: {
+    label: "\u067E\u06CC\u0634 \u0627\u0632 \u0631\u0648\u0646\u062F",
+    desc: "\u062A\u0635\u0648\u06CC\u0631 \u06A9\u0627\u0645\u0644\u0627\u064B \u0639\u0644\u0651\u06CC \u0628\u0627\u0632\u0627\u0631 \u062F\u0631 \u0686\u0646\u062F \u06A9\u0646\u062F\u0644 \u067E\u06CC\u0634 \u0627\u0632 \u0622\u063A\u0627\u0632 \u0631\u0648\u0646\u062F (\u0645\u062B\u0644\u0627\u064B -24 \u062A\u0627 -1)"
+  },
+  early_trigger: {
+    label: "\u0645\u0627\u0634\u0647 \u0627\u0648\u0644\u06CC\u0647",
+    desc: "\u0646\u0642\u0637\u0647 \u0634\u06A9\u0633\u062A \u06CC\u0627 \u062A\u063A\u06CC\u06CC\u0631 \u0631\u0641\u062A\u0627\u0631 \u06A9\u0647 \u0627\u0648\u0644\u06CC\u0646 \u0646\u0634\u0627\u0646\u0647 \u0642\u0627\u0628\u0644 \u0645\u0634\u0627\u0647\u062F\u0647 \u0622\u063A\u0627\u0632 \u0631\u0648\u0646\u062F \u0631\u0627 \u0627\u06CC\u062C\u0627\u062F \u0645\u06CC\u200C\u06A9\u0646\u062F"
+  },
+  initial_impulse: {
+    label: "\u0634\u062A\u0627\u0628 \u0627\u0648\u0644\u06CC\u0647",
+    desc: "\u0627\u0648\u0644\u06CC\u0646 \u062D\u0631\u06A9\u062A \u062C\u0647\u062A\u200C\u062F\u0627\u0631 \u067E\u0633 \u0627\u0632 \u062A\u0627\u06CC\u06CC\u062F \u0627\u0648\u0644\u06CC\u0647 \u0631\u0648\u0646\u062F"
+  },
+  trend_development: {
+    label: "\u062A\u0648\u0633\u0639\u0647 \u0631\u0648\u0646\u062F",
+    desc: "\u0628\u062E\u0634 \u0645\u06CC\u0627\u0646\u06CC \u0631\u0648\u0646\u062F \u06A9\u0647 \u0633\u0627\u062E\u062A\u0627\u0631 \u0633\u0642\u0641/\u06A9\u0641\u200C\u0647\u0627\u06CC \u0645\u062A\u0648\u0627\u0644\u06CC \u0648 \u0645\u0648\u0645\u0646\u062A\u0648\u0645 \u0634\u06A9\u0644 \u0645\u06CC\u200C\u06AF\u06CC\u0631\u062F"
+  },
+  maturity_exhaustion: {
+    label: "\u0628\u0644\u0648\u063A \u0648 \u0641\u0631\u0633\u0627\u06CC\u0634",
+    desc: "\u0646\u0634\u0627\u0646\u0647\u200C\u0647\u0627\u06CC \u06A9\u0627\u0647\u0634 \u0633\u0631\u0639\u062A\u060C \u0648\u0627\u06AF\u0631\u0627\u06CC\u06CC \u062D\u062C\u0645 \u06CC\u0627 \u0628\u0632\u0631\u06AF \u0634\u062F\u0646 \u0633\u0627\u06CC\u0647\u200C\u0647\u0627\u06CC \u062E\u0644\u0627\u0641 \u062C\u0647\u062A \u067E\u06CC\u0634 \u0627\u0632 \u067E\u0627\u06CC\u0627\u0646"
+  },
+  termination_reversal: {
+    label: "\u067E\u0627\u06CC\u0627\u0646 / \u0628\u0627\u0632\u06AF\u0634\u062A",
+    desc: "\u0644\u062D\u0638\u0647\u200C\u0627\u06CC \u06A9\u0647 \u0631\u0648\u0646\u062F \u067E\u0627\u06CC\u0627\u0646 \u0645\u06CC\u200C\u06CC\u0627\u0628\u062F \u06CC\u0627 \u062D\u0631\u06A9\u062A \u062E\u0644\u0627\u0641 \u062C\u0647\u062A \u0622\u0646 \u0631\u0627 \u0628\u0627\u0637\u0644 \u0645\u06CC\u200C\u06A9\u0646\u062F"
+  }
+};
+var VALIDATED_MODEL_STATUSES = /* @__PURE__ */ new Set([
+  "validation_passed",
+  "frozen_ready",
+  "deployed"
+]);
+function stableFingerprint(input) {
+  const str = typeof input === "string" ? input : JSON.stringify(input);
+  let h1 = 2166136261;
+  let h2 = 2654435769;
+  for (let i2 = 0; i2 < str.length; i2++) {
+    const ch = str.charCodeAt(i2);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619);
+    h2 ^= ch + (i2 & 255);
+    h2 = Math.imul(h2, 2246822507);
+  }
+  const p1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const p2 = (h2 >>> 0).toString(16).padStart(8, "0");
+  return `${p1}${p2}`;
+}
+function clamp5(val, min, max) {
+  if (!Number.isFinite(val)) return min;
+  return val < min ? min : val > max ? max : val;
+}
+function finiteMean(values) {
+  let sum = 0;
+  let count = 0;
+  for (const v of values) {
+    if (Number.isFinite(v)) {
+      sum += v;
+      count++;
+    }
+  }
+  return count > 0 ? sum / count : null;
+}
+function finiteStd(values, mean3) {
+  const m2 = mean3 !== void 0 ? mean3 : finiteMean(values);
+  if (m2 === null) return null;
+  let acc = 0;
+  let count = 0;
+  for (const v of values) {
+    if (Number.isFinite(v)) {
+      const d = v - m2;
+      acc += d * d;
+      count++;
+    }
+  }
+  if (count < 2) return 0;
+  return Math.sqrt(acc / (count - 1));
+}
+function quantileSorted2(sorted, q) {
+  if (sorted.length === 0) return null;
+  const pos = clamp5(q, 0, 1) * (sorted.length - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  if (lo === hi) return sorted[lo];
+  const frac = pos - lo;
+  return sorted[lo] * (1 - frac) + sorted[hi] * frac;
+}
+function medianOf2(values) {
+  const clean = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+  return quantileSorted2(clean, 0.5);
+}
+function normalizeConfig(raw) {
+  const def = DEFAULT_TREND_FORENSICS_CONFIG;
+  const seg = raw?.segmentation ?? {};
+  const methods = Array.isArray(seg.enabledMethods) && seg.enabledMethods.length > 0 ? seg.enabledMethods.filter(
+    (m2) => m2 === "trend_scanning" || m2 === "directional_change" || m2 === "change_point" || m2 === "triple_barrier"
+  ) : def.segmentation.enabledMethods;
+  const horizons = Array.isArray(seg.trendScanningHorizons) && seg.trendScanningHorizons.length > 0 ? seg.trendScanningHorizons.map((h2) => Math.max(4, Math.min(80, Math.round(h2)))) : def.segmentation.trendScanningHorizons;
+  const offsets = Array.isArray(raw?.preTrendOffsets) && raw.preTrendOffsets.length > 0 ? Array.from(new Set(raw.preTrendOffsets.map((o) => -Math.abs(Math.max(1, Math.min(96, Math.round(o))))))).sort((a, b) => a - b) : def.preTrendOffsets;
+  return {
+    segmentation: {
+      enabledMethods: methods.length > 0 ? methods : def.segmentation.enabledMethods,
+      trendScanningHorizons: horizons,
+      trendScanningMinTStat: clamp5(seg.trendScanningMinTStat ?? def.segmentation.trendScanningMinTStat, 0.8, 8),
+      directionalChangeAtrMult: clamp5(seg.directionalChangeAtrMult ?? def.segmentation.directionalChangeAtrMult, 0.8, 8),
+      directionalChangeMinPct: clamp5(seg.directionalChangeMinPct ?? def.segmentation.directionalChangeMinPct, 0.05, 10),
+      changePointPenalty: clamp5(seg.changePointPenalty ?? def.segmentation.changePointPenalty, 1, 20),
+      minSegmentBars: Math.max(3, Math.min(40, Math.round(seg.minSegmentBars ?? def.segmentation.minSegmentBars))),
+      tripleBarrierAtrMult: clamp5(seg.tripleBarrierAtrMult ?? def.segmentation.tripleBarrierAtrMult, 0.8, 8),
+      tripleBarrierMaxBars: Math.max(6, Math.min(120, Math.round(seg.tripleBarrierMaxBars ?? def.segmentation.tripleBarrierMaxBars))),
+      consensusMinAgreement: Math.max(
+        1,
+        Math.min(methods.length || 4, Math.round(seg.consensusMinAgreement ?? def.segmentation.consensusMinAgreement))
+      ),
+      consensusToleranceBars: Math.max(2, Math.min(30, Math.round(seg.consensusToleranceBars ?? def.segmentation.consensusToleranceBars))),
+      minEventMovePct: clamp5(seg.minEventMovePct ?? def.segmentation.minEventMovePct, 0.05, 15),
+      minEventMoveAtr: clamp5(seg.minEventMoveAtr ?? def.segmentation.minEventMoveAtr, 0.4, 10)
+    },
+    preTrendOffsets: offsets,
+    sequenceWindowBars: Math.max(6, Math.min(48, Math.round(raw?.sequenceWindowBars ?? def.sequenceWindowBars))),
+    clusteringMethod: raw?.clusteringMethod === "hierarchical" || raw?.clusteringMethod === "kmedoids" || raw?.clusteringMethod === "cosine" ? raw.clusteringMethod : "kmeans",
+    clusterCount: Math.max(2, Math.min(8, Math.round(raw?.clusterCount ?? def.clusterCount))),
+    motifLengths: Array.isArray(raw?.motifLengths) && raw.motifLengths.length > 0 ? raw.motifLengths.map((l) => Math.max(5, Math.min(32, Math.round(l)))) : def.motifLengths,
+    matchingThreshold: clamp5(raw?.matchingThreshold ?? def.matchingThreshold, 0.25, 0.98),
+    cooldownBars: Math.max(1, Math.min(100, Math.round(raw?.cooldownBars ?? def.cooldownBars))),
+    forecastHorizonBars: Math.max(4, Math.min(120, Math.round(raw?.forecastHorizonBars ?? def.forecastHorizonBars))),
+    successAtrTarget: clamp5(raw?.successAtrTarget ?? def.successAtrTarget, 0.5, 8),
+    failureAtrStop: clamp5(raw?.failureAtrStop ?? def.failureAtrStop, 0.5, 6),
+    bootstrapResamples: Math.max(40, Math.min(600, Math.round(raw?.bootstrapResamples ?? def.bootstrapResamples))),
+    fdrAlpha: clamp5(raw?.fdrAlpha ?? def.fdrAlpha, 0.01, 0.35),
+    seed: Number.isFinite(raw?.seed) ? Math.round(raw.seed) : def.seed,
+    auxDatasetIds: Array.isArray(raw?.auxDatasetIds) ? raw.auxDatasetIds.filter((s2) => typeof s2 === "string" && s2.length > 0) : [],
+    runNullMarketCheck: raw?.runNullMarketCheck !== false,
+    strictDataTier: raw?.strictDataTier !== false,
+    splitSegment: raw?.splitSegment === "discovery" || raw?.splitSegment === "validation" || raw?.splitSegment === "discovery_plus_validation" || raw?.splitSegment === "full" ? raw.splitSegment : "discovery_plus_validation"
+  };
+}
+
+// src/core/trendForensics/features/forensicsFeatures.ts
+var BASE_FEATURE_CATALOG = [
+  // Candle Microstructure
+  { id: "bodyPct", labelFa: "\u0628\u062F\u0646\u0647 \u06A9\u0646\u062F\u0644 (%)", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0627\u0646\u062F\u0627\u0632\u0647 \u0628\u062F\u0646\u0647 \u0646\u0633\u0628\u062A \u0628\u0647 \u0642\u06CC\u0645\u062A \u0628\u0627\u0632\u0634\u062F\u0646" },
+  { id: "bodyToRange", labelFa: "\u0646\u0633\u0628\u062A \u0628\u062F\u0646\u0647 \u0628\u0647 \u0631\u0646\u062C", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0634\u062F\u062A \u0642\u0637\u0639\u06CC\u062A \u06A9\u0646\u062F\u0644 (\u06F0 \u062A\u0627 \u06F1)" },
+  { id: "upperWickRatio", labelFa: "\u0633\u0627\u06CC\u0647 \u0628\u0627\u0644\u0627\u06CC\u06CC", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0633\u0628\u062A \u0633\u0627\u06CC\u0647 \u0628\u0627\u0644\u0627 \u0628\u0647 \u06A9\u0644 \u0631\u0646\u062C \u06A9\u0646\u062F\u0644" },
+  { id: "lowerWickRatio", labelFa: "\u0633\u0627\u06CC\u0647 \u067E\u0627\u06CC\u06CC\u0646\u06CC", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0633\u0628\u062A \u0633\u0627\u06CC\u0647 \u067E\u0627\u06CC\u06CC\u0646 \u0628\u0647 \u06A9\u0644 \u0631\u0646\u062C \u06A9\u0646\u062F\u0644" },
+  { id: "clv", labelFa: "\u0645\u0648\u0642\u0639\u06CC\u062A \u0628\u0633\u062A\u0647 \u0634\u062F\u0646 (CLV)", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "Close Location Value (-1 \u062A\u0627 +1)" },
+  { id: "consecutiveBullBars", labelFa: "\u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0635\u0639\u0648\u062F\u06CC \u0645\u062A\u0648\u0627\u0644\u06CC", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0633\u0628\u0632 \u067E\u06CC\u0627\u067E\u06CC \u062A\u0627 \u0627\u06CC\u0646 \u06A9\u0646\u062F\u0644" },
+  { id: "consecutiveBearBars", labelFa: "\u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0646\u0632\u0648\u0644\u06CC \u0645\u062A\u0648\u0627\u0644\u06CC", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0642\u0631\u0645\u0632 \u067E\u06CC\u0627\u067E\u06CC \u062A\u0627 \u0627\u06CC\u0646 \u06A9\u0646\u062F\u0644" },
+  { id: "isInsideBar", labelFa: "Inside Bar", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0641\u0634\u0631\u062F\u06AF\u06CC \u06A9\u0627\u0645\u0644 \u06A9\u0646\u062F\u0644 \u062F\u0627\u062E\u0644 \u06A9\u0646\u062F\u0644 \u0642\u0628\u0644" },
+  { id: "isOutsideBar", labelFa: "Outside Bar", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u067E\u0648\u0634\u0634 \u06A9\u0627\u0645\u0644 \u0633\u0642\u0641 \u0648 \u06A9\u0641 \u06A9\u0646\u062F\u0644 \u0642\u0628\u0644" },
+  { id: "engulfingStrength", labelFa: "\u0642\u062F\u0631\u062A Engulfing", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0633\u0628\u062A \u0628\u062F\u0646\u0647 \u067E\u0648\u0634\u0634\u06CC \u0635\u0639\u0648\u062F\u06CC (+) \u06CC\u0627 \u0646\u0632\u0648\u0644\u06CC (-)" },
+  { id: "bodyExpansionShift", labelFa: "\u0631\u0634\u062F \u062A\u062F\u0631\u06CC\u062C\u06CC \u0628\u062F\u0646\u0647", group: "candle_micro", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u062A\u063A\u06CC\u06CC\u0631 \u0646\u0633\u0628\u062A \u0628\u062F\u0646\u0647 \u06F3 \u06A9\u0646\u062F\u0644 \u0627\u062E\u06CC\u0631 \u0628\u0647 \u06F1\u06F0 \u06A9\u0646\u062F\u0644 \u0642\u0628\u0644" },
+  // Volatility
+  { id: "atrPct", labelFa: "ATR (%)", group: "volatility", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0648\u0633\u0627\u0646 \u0646\u0633\u0628\u06CC Wilder ATR 14" },
+  { id: "parkinsonVol", labelFa: "\u0646\u0648\u0633\u0627\u0646 Parkinson", group: "volatility", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0628\u0631\u0622\u0648\u0631\u062F\u06AF\u0631 \u0646\u0648\u0633\u0627\u0646 \u0645\u0628\u062A\u0646\u06CC \u0628\u0631 High/Low" },
+  { id: "garmanKlassVol", labelFa: "\u0646\u0648\u0633\u0627\u0646 Garman-Klass", group: "volatility", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0628\u0631\u0622\u0648\u0631\u062F\u06AF\u0631 \u0646\u0648\u0633\u0627\u0646 OHLC \u0628\u062F\u0648\u0646 \u0646\u06AF\u0627\u0647 \u0628\u0647 \u0622\u06CC\u0646\u062F\u0647" },
+  { id: "volOfVol", labelFa: "\u0646\u0648\u0633\u0627\u0646\u0650 \u0646\u0648\u0633\u0627\u0646 (Vol-of-Vol)", group: "volatility", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0627\u0646\u062D\u0631\u0627\u0641 \u0645\u0639\u06CC\u0627\u0631 \u0646\u0648\u0633\u0627\u0646 \u062F\u0631 \u06F2\u06F0 \u06A9\u0646\u062F\u0644 \u0627\u062E\u06CC\u0631" },
+  { id: "compressionStreak", labelFa: "\u062A\u0648\u0627\u0644\u06CC \u0641\u0634\u0631\u062F\u06AF\u06CC \u0646\u0648\u0633\u0627\u0646", group: "volatility", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u067E\u06CC\u0627\u067E\u06CC \u06A9\u0645\u200C\u0646\u0648\u0633\u0627\u0646" },
+  { id: "bbWidthPct", labelFa: "\u0639\u0631\u0636 \u0628\u0627\u0646\u062F \u0628\u0648\u0644\u06CC\u0646\u06AF\u0631", group: "volatility", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u067E\u0647\u0646\u0627\u06CC \u0628\u0627\u0646\u062F \u0628\u0648\u0644\u06CC\u0646\u06AF\u0631 \u06F2\u06F0 \u062A\u0627\u06CC\u06CC (%)" },
+  { id: "realizedVolRatio", labelFa: "\u0646\u0633\u0628\u062A \u0646\u0648\u0633\u0627\u0646 \u06A9\u0648\u062A\u0627\u0647 \u0628\u0647 \u0628\u0644\u0646\u062F", group: "volatility", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0633\u0628\u062A EWMA/Realized Vol (\u0627\u0632 \u0645\u0648\u062A\u0648\u0631 Adaptive)" },
+  // Volume & Activity
+  { id: "volumeRatio", labelFa: "\u0646\u0633\u0628\u062A \u062D\u062C\u0645 \u0628\u0647 \u0645\u06CC\u0627\u0646\u0647", group: "volume_activity", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u062D\u062C\u0645 \u062C\u0627\u0631\u06CC \u0646\u0633\u0628\u062A \u0628\u0647 \u0645\u06CC\u0627\u0646\u0647 \u06AF\u0630\u0634\u062A\u0647" },
+  { id: "avgTradeSizeRatio", labelFa: "\u0646\u0633\u0628\u062A \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u0627\u0646\u062F\u0627\u0632\u0647 \u0645\u0639\u0627\u0645\u0644\u0647", group: "volume_activity", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "QuoteVolume/Trades \u0646\u0633\u0628\u062A \u0628\u0647 \u06AF\u0630\u0634\u062A\u0647 (\u0628\u062F\u0648\u0646 \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u062C\u0639\u0644\u06CC)" },
+  { id: "volPriceDivergence", labelFa: "\u0648\u0627\u06AF\u0631\u0627\u06CC\u06CC \u062D\u062C\u0645-\u0642\u06CC\u0645\u062A", group: "volume_activity", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u062A\u0641\u0627\u0648\u062A \u062C\u0647\u062A \u0645\u0648\u0645\u0646\u062A\u0648\u0645 \u0642\u06CC\u0645\u062A \u0648 \u0641\u0634\u0627\u0631 \u062D\u062C\u0645" },
+  { id: "pricePerVolumeRatio", labelFa: "\u0627\u062B\u0631 \u0642\u06CC\u0645\u062A \u0628\u0631 \u0648\u0627\u062D\u062F \u062D\u062C\u0645", group: "volume_activity", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0645\u06CC\u0632\u0627\u0646 \u062C\u0627\u0628\u0647\u200C\u062C\u0627\u06CC\u06CC \u0642\u06CC\u0645\u062A \u0628\u0647 \u0627\u0632\u0627\u06CC \u062D\u062C\u0645" },
+  // Native Orderflow (strictly null when not orderflow_native)
+  { id: "takerImbalance1", labelFa: "\u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 Taker (\u06F1 \u06A9\u0646\u062F\u0644)", group: "orderflow_native", requiresOrderflowNative: true, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0641\u0642\u0637 \u0628\u0631\u0627\u06CC \u062F\u0627\u062F\u0647\u200C\u0647\u0627\u06CC \u0628\u0627 taker_buy_base_volume \u0648\u0627\u0642\u0639\u06CC" },
+  { id: "takerImbalance3", labelFa: "\u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 Taker (\u06F3 \u06A9\u0646\u062F\u0644)", group: "orderflow_native", requiresOrderflowNative: true, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u0639\u062F\u0645 \u062A\u0639\u0627\u062F\u0644 \u062E\u0631\u06CC\u062F\u0627\u0631/\u0641\u0631\u0648\u0634\u0646\u062F\u0647 \u0648\u0627\u0642\u0639\u06CC" },
+  { id: "orderflowAbsorption", labelFa: "\u062C\u0630\u0628 \u0633\u0641\u0627\u0631\u0634 (Orderflow)", group: "orderflow_native", requiresOrderflowNative: true, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0634\u0627\u0646\u06AF\u0631 \u062C\u0630\u0628 \u062E\u0631\u06CC\u062F \u06CC\u0627 \u0641\u0631\u0648\u0634 \u062F\u0631 \u0633\u0637\u062D \u0642\u06CC\u0645\u062A" },
+  // Momentum & Trend
+  { id: "rsi14", labelFa: "RSI (14)", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0634\u0627\u062E\u0635 \u0642\u062F\u0631\u062A \u0646\u0633\u0628\u06CC" },
+  { id: "roc5", labelFa: "\u0646\u0631\u062E \u062A\u063A\u06CC\u06CC\u0631 ROC (5)", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0628\u0627\u0632\u062F\u0647\u06CC \u06F5 \u06A9\u0646\u062F\u0644 \u06AF\u0630\u0634\u062A\u0647 (%)" },
+  { id: "roc12", labelFa: "\u0646\u0631\u062E \u062A\u063A\u06CC\u06CC\u0631 ROC (12)", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0628\u0627\u0632\u062F\u0647\u06CC \u06F1\u06F2 \u06A9\u0646\u062F\u0644 \u06AF\u0630\u0634\u062A\u0647 (%)" },
+  { id: "roc24", labelFa: "\u0646\u0631\u062E \u062A\u063A\u06CC\u06CC\u0631 ROC (24)", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0628\u0627\u0632\u062F\u0647\u06CC \u06F2\u06F4 \u06A9\u0646\u062F\u0644 \u06AF\u0630\u0634\u062A\u0647 (%)" },
+  { id: "macdHistAtr", labelFa: "\u0647\u06CC\u0633\u062A\u0648\u06AF\u0631\u0627\u0645 MACD / ATR", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0634\u062A\u0627\u0628 \u062A\u0642\u0627\u0637\u0639 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646\u200C\u0647\u0627\u06CC \u06F1\u06F2 \u0648 \u06F2\u06F6 \u0646\u0631\u0645\u0627\u0644\u200C\u0634\u062F\u0647 \u0628\u0627 ATR" },
+  { id: "adx14", labelFa: "ADX (14)", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0642\u062F\u0631\u062A \u06A9\u0644\u06CC \u0631\u0648\u0646\u062F \u0628\u062F\u0648\u0646 \u062C\u0647\u062A" },
+  { id: "diSpread", labelFa: "\u0627\u062E\u062A\u0644\u0627\u0641 DI+ \u0648 DI-", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u062C\u0647\u062A \u0648 \u0628\u0631\u062A\u0631\u06CC \u0641\u0634\u0627\u0631 \u062E\u0631\u06CC\u062F\u0627\u0631 \u06CC\u0627 \u0641\u0631\u0648\u0634\u0646\u062F\u0647 \u062F\u0631 DMI" },
+  { id: "emaSlopeFast", labelFa: "\u0634\u06CC\u0628 EMA \u0633\u0631\u06CC\u0639 (20)", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0631\u062E \u062A\u063A\u06CC\u06CC\u0631 \u0646\u0631\u0645\u0627\u0644\u200C\u0634\u062F\u0647 EMA20" },
+  { id: "emaSlopeSlow", labelFa: "\u0634\u06CC\u0628 EMA \u06A9\u0646\u062F (50)", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0631\u062E \u062A\u063A\u06CC\u06CC\u0631 \u0646\u0631\u0645\u0627\u0644\u200C\u0634\u062F\u0647 EMA50" },
+  { id: "distFromEma20Atr", labelFa: "\u0641\u0627\u0635\u0644\u0647 \u062A\u0627 EMA20 (ATR)", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0641\u0627\u0635\u0644\u0647 \u0642\u06CC\u0645\u062A \u0641\u0639\u0644\u06CC \u062A\u0627 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u06F2\u06F0 \u0628\u0631 \u062D\u0633\u0628 ATR" },
+  { id: "pathEfficiency12", labelFa: "\u06A9\u0627\u0631\u0627\u06CC\u06CC \u0645\u0633\u06CC\u0631 (12)", group: "momentum_trend", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0633\u0628\u062A \u062D\u0631\u06A9\u062A \u062E\u0627\u0644\u0635 \u0628\u0647 \u06A9\u0644 \u0645\u0633\u06CC\u0631 (\u06F0 \u062A\u0627 \u06F1)" },
+  // Structure & HTF
+  { id: "recentHhCount", labelFa: "\u062A\u0639\u062F\u0627\u062F HH \u0627\u062E\u06CC\u0631", group: "structure_htf", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u062A\u0639\u062F\u0627\u062F \u0633\u0642\u0641\u200C\u0647\u0627\u06CC \u0628\u0627\u0644\u0627\u062A\u0631 \u062F\u0631 \u06F2\u06F4 \u06A9\u0646\u062F\u0644 \u06AF\u0630\u0634\u062A\u0647" },
+  { id: "recentLlCount", labelFa: "\u062A\u0639\u062F\u0627\u062F LL \u0627\u062E\u06CC\u0631", group: "structure_htf", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u062A\u0639\u062F\u0627\u062F \u06A9\u0641\u200C\u0647\u0627\u06CC \u067E\u0627\u06CC\u06CC\u0646\u200C\u062A\u0631 \u062F\u0631 \u06F2\u06F4 \u06A9\u0646\u062F\u0644 \u06AF\u0630\u0634\u062A\u0647" },
+  { id: "swingHighDistAtr", labelFa: "\u0641\u0627\u0635\u0644\u0647 \u062A\u0627 \u0633\u0642\u0641 \u0633\u0648\u0626\u06CC\u0646\u06AF (ATR)", group: "structure_htf", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0641\u0627\u0635\u0644\u0647 \u062A\u0627 \u0628\u0627\u0644\u0627\u062A\u0631\u06CC\u0646 \u0633\u0642\u0641 \u06F2\u06F0 \u06A9\u0646\u062F\u0644 \u06AF\u0630\u0634\u062A\u0647" },
+  { id: "swingLowDistAtr", labelFa: "\u0641\u0627\u0635\u0644\u0647 \u062A\u0627 \u06A9\u0641 \u0633\u0648\u0626\u06CC\u0646\u06AF (ATR)", group: "structure_htf", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0641\u0627\u0635\u0644\u0647 \u062A\u0627 \u067E\u0627\u06CC\u06CC\u0646\u200C\u062A\u0631\u06CC\u0646 \u06A9\u0641 \u06F2\u06F0 \u06A9\u0646\u062F\u0644 \u06AF\u0630\u0634\u062A\u0647" },
+  { id: "sweepReclaimSignal", labelFa: "\u0633\u06CC\u06AF\u0646\u0627\u0644 Sweep / Reclaim", group: "structure_htf", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "+1 \u062C\u0627\u0631\u0648\u06CC \u06A9\u0641 \u0648 \u0628\u0627\u0632\u06AF\u0634\u062A\u060C -1 \u062C\u0627\u0631\u0648\u06CC \u0633\u0642\u0641 \u0648 \u0628\u0627\u0632\u06AF\u0634\u062A" },
+  { id: "rangeDwellRatio", labelFa: "\u0632\u0645\u0627\u0646 \u0645\u0627\u0646\u062F\u06AF\u0627\u0631\u06CC \u062F\u0631 \u0631\u0646\u062C", group: "structure_htf", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0633\u0628\u062A \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u06F2\u06F0 \u062F\u0648\u0631\u0647 \u0627\u062E\u06CC\u0631 \u062F\u0627\u062E\u0644 \u0628\u0627\u0646\u062F \u0645\u06CC\u0627\u0646\u06CC" },
+  { id: "htfTrend1h", labelFa: "\u0631\u0648\u0646\u062F \u062A\u0627\u06CC\u0645\u200C\u0641\u0631\u06CC\u0645 1h (\u0639\u0644\u0651\u06CC)", group: "structure_htf", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u062C\u0647\u062A \u0631\u0648\u0646\u062F \u06F1 \u0633\u0627\u0639\u062A\u0647 \u0641\u0642\u0637 \u0627\u0632 \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0628\u0633\u062A\u0647\u200C\u0634\u062F\u0647" },
+  { id: "htfRoomToLongAtr", labelFa: "\u0641\u0627\u0635\u0644\u0647 \u062A\u0627 \u0645\u0642\u0627\u0648\u0645\u062A HTF", group: "structure_htf", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0641\u0636\u0627\u06CC \u062D\u0631\u06A9\u062A\u06CC \u0635\u0639\u0648\u062F\u06CC \u062A\u0627 \u0633\u0637\u062D \u06A9\u0644\u06CC\u062F\u06CC" },
+  // Market Psychology (reused from Discovery v11/v12)
+  { id: "trappedBuyersScore", labelFa: "\u0627\u0645\u062A\u06CC\u0627\u0632 \u062E\u0631\u06CC\u062F\u0627\u0631\u0627\u0646 \u06AF\u06CC\u0631 \u0627\u0641\u062A\u0627\u062F\u0647", group: "psychology", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0627\u062D\u062A\u0645\u0627\u0644 \u062A\u0644\u0647 \u0635\u0639\u0648\u062F\u06CC \u0648 \u0641\u0634\u0627\u0631 \u0627\u0633\u062A\u0627\u067E \u0644\u0627\u0646\u06AF" },
+  { id: "trappedSellersScore", labelFa: "\u0627\u0645\u062A\u06CC\u0627\u0632 \u0641\u0631\u0648\u0634\u0646\u062F\u06AF\u0627\u0646 \u06AF\u06CC\u0631 \u0627\u0641\u062A\u0627\u062F\u0647", group: "psychology", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0627\u062D\u062A\u0645\u0627\u0644 \u062A\u0644\u0647 \u0646\u0632\u0648\u0644\u06CC \u0648 \u0634\u0648\u0631\u062A \u0627\u0633\u06A9\u0648\u0626\u06CC\u0632" },
+  { id: "panicSellIntensity", labelFa: "\u0634\u062F\u062A \u0641\u0631\u0648\u0634 \u0647\u06CC\u062C\u0627\u0646\u06CC", group: "psychology", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0634\u062F\u062A \u06A9\u0627\u067E\u06CC\u062A\u0648\u0644\u0627\u0633\u06CC\u0648\u0646 \u0641\u0631\u0648\u0634 \u062F\u0631 \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0627\u062E\u06CC\u0631" },
+  { id: "greedChaseZ", labelFa: "\u062A\u0639\u0642\u06CC\u0628 \u0647\u06CC\u062C\u0627\u0646\u06CC \u062E\u0631\u06CC\u062F (Z)", group: "psychology", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0634\u062A\u0627\u0628 \u062E\u0631\u06CC\u062F \u0628\u06CC\u0634 \u0627\u0632 \u062D\u062F \u0646\u0633\u0628\u062A \u0628\u0647 \u06AF\u0630\u0634\u062A\u0647" },
+  { id: "effortVsResult", labelFa: "\u062A\u0644\u0627\u0634 \u062F\u0631 \u0628\u0631\u0627\u0628\u0631 \u0646\u062A\u06CC\u062C\u0647", group: "psychology", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0645\u0642\u0627\u06CC\u0633\u0647 \u062D\u062C\u0645 \u0635\u0631\u0641\u200C\u0634\u062F\u0647 \u0628\u0627 \u062A\u063A\u06CC\u06CC\u0631 \u0648\u0627\u0642\u0639\u06CC \u0642\u06CC\u0645\u062A" },
+  { id: "exhaustionCapitulationScore", labelFa: "\u0627\u0645\u062A\u06CC\u0627\u0632 \u0641\u0631\u0633\u0627\u06CC\u0634 \u0648 \u062A\u0633\u0644\u06CC\u0645", group: "psychology", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0646\u0634\u0627\u0646\u0647\u200C\u0647\u0627\u06CC \u067E\u0627\u06CC\u0627\u0646 \u0641\u0634\u0627\u0631 \u06CC\u06A9\u200C\u0637\u0631\u0641\u0647 \u0628\u0627\u0632\u0627\u0631" },
+  // Cross-Asset Causal Context (populated strictly when aux datasets exist)
+  { id: "relativeStrengthVsLeader", labelFa: "\u0642\u062F\u0631\u062A \u0646\u0633\u0628\u06CC \u0628\u0647 \u0646\u0645\u0627\u062F \u0645\u0631\u062C\u0639", group: "cross_asset", requiresOrderflowNative: false, requiresCrossAsset: true, requiresDerivatives: false, descriptionFa: "\u062A\u0641\u0627\u0636\u0644 \u0628\u0627\u0632\u062F\u0647\u06CC \u06F6 \u06A9\u0646\u062F\u0644\u0647 \u0646\u0633\u0628\u062A \u0628\u0647 BTC/\u0645\u0631\u062C\u0639 (\u0647\u0645\u200C\u062A\u0631\u0627\u0632 \u0639\u0644\u0651\u06CC)" },
+  { id: "crossAssetBreadthPct", labelFa: "\u067E\u0647\u0646\u0627\u06CC \u0628\u0627\u0632\u0627\u0631 (%)", group: "cross_asset", requiresOrderflowNative: false, requiresCrossAsset: true, requiresDerivatives: false, descriptionFa: "\u062F\u0631\u0635\u062F \u0646\u0645\u0627\u062F\u0647\u0627\u06CC \u06A9\u0645\u06A9\u06CC \u0628\u0627 \u0628\u0627\u0632\u062F\u0647\u06CC \u0645\u062B\u0628\u062A" },
+  { id: "crossAssetPctAboveEma", labelFa: "\u062F\u0631\u0635\u062F \u0628\u0627\u0644\u0627\u06CC EMA20", group: "cross_asset", requiresOrderflowNative: false, requiresCrossAsset: true, requiresDerivatives: false, descriptionFa: "\u062F\u0631\u0635\u062F \u0646\u0645\u0627\u062F\u0647\u0627\u06CC \u06A9\u0645\u06A9\u06CC \u0628\u0627\u0644\u0627\u06CC \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u06F2\u06F0" },
+  { id: "crossAssetMedianRet", labelFa: "\u0645\u06CC\u0627\u0646\u0647 \u0628\u0627\u0632\u062F\u0647\u06CC \u0628\u0627\u0632\u0627\u0631", group: "cross_asset", requiresOrderflowNative: false, requiresCrossAsset: true, requiresDerivatives: false, descriptionFa: "\u0645\u06CC\u0627\u0646\u0647 \u0628\u0627\u0632\u062F\u0647\u06CC \u0647\u0645\u200C\u0632\u0645\u0627\u0646 \u0646\u0645\u0627\u062F\u0647\u0627\u06CC \u06A9\u0645\u06A9\u06CC" },
+  { id: "crossAssetDispersion", labelFa: "\u067E\u0631\u0627\u06A9\u0646\u062F\u06AF\u06CC \u0628\u0627\u0632\u062F\u0647\u06CC \u0628\u0627\u0632\u0627\u0631", group: "cross_asset", requiresOrderflowNative: false, requiresCrossAsset: true, requiresDerivatives: false, descriptionFa: "\u0627\u0646\u062D\u0631\u0627\u0641 \u0645\u0639\u06CC\u0627\u0631 \u0628\u0627\u0632\u062F\u0647\u06CC \u0646\u0645\u0627\u062F\u0647\u0627\u06CC \u06A9\u0645\u06A9\u06CC" },
+  { id: "crossAssetCorrShift", labelFa: "\u062A\u063A\u06CC\u06CC\u0631 \u0647\u0645\u0628\u0633\u062A\u06AF\u06CC \u0628\u0627 \u0645\u0631\u062C\u0639", group: "cross_asset", requiresOrderflowNative: false, requiresCrossAsset: true, requiresDerivatives: false, descriptionFa: "\u062A\u063A\u06CC\u06CC\u0631 \u0647\u0645\u0628\u0633\u062A\u06AF\u06CC \u063A\u0644\u062A\u0627\u0646 \u06F1\u06F2 \u062F\u0631 \u0628\u0631\u0627\u0628\u0631 \u06F4\u06F8 \u06A9\u0646\u062F\u0644" },
+  // Time / Session
+  { id: "utcHourSin", labelFa: "\u0633\u0627\u0639\u062A UTC (\u0633\u06CC\u0646\u0648\u0633\u06CC)", group: "time_session", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0686\u0631\u062E\u0647 \u06F2\u06F4 \u0633\u0627\u0639\u062A\u0647 \u0628\u0627\u0632\u0627\u0631" },
+  { id: "utcHourCos", labelFa: "\u0633\u0627\u0639\u062A UTC (\u06A9\u0633\u06CC\u0646\u0648\u0633\u06CC)", group: "time_session", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u0686\u0631\u062E\u0647 \u06F2\u06F4 \u0633\u0627\u0639\u062A\u0647 \u0628\u0627\u0632\u0627\u0631" },
+  { id: "dayOfWeek", labelFa: "\u0631\u0648\u0632 \u0647\u0641\u062A\u0647 (UTC)", group: "time_session", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: false, descriptionFa: "\u06F0 \u062A\u0627 \u06F6 (\u06CC\u06A9\u0634\u0646\u0628\u0647 \u062A\u0627 \u0634\u0646\u0628\u0647)" },
+  // Derivatives optional metadata (always null when unavailable — NEVER fabricated)
+  { id: "fundingRate", labelFa: "Funding Rate", group: "derivatives", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: true, descriptionFa: "\u062F\u0627\u062F\u0647 \u0648\u0627\u0642\u0639\u06CC \u0645\u0634\u062A\u0642\u0627\u062A \u2014 \u062F\u0631 \u0646\u0628\u0648\u062F \u0645\u0646\u0628\u0639 null \u0645\u06CC\u200C\u0645\u0627\u0646\u062F" },
+  { id: "openInterestChangePct", labelFa: "\u062A\u063A\u06CC\u06CC\u0631 Open Interest (%)", group: "derivatives", requiresOrderflowNative: false, requiresCrossAsset: false, requiresDerivatives: true, descriptionFa: "\u062F\u0627\u062F\u0647 \u0648\u0627\u0642\u0639\u06CC \u0645\u0634\u062A\u0642\u0627\u062A \u2014 \u062F\u0631 \u0646\u0628\u0648\u062F \u0645\u0646\u0628\u0639 null \u0645\u06CC\u200C\u0645\u0627\u0646\u062F" }
+];
+var TREND_FORENSICS_ALLOWED_FEATURE_IDS = new Set(BASE_FEATURE_CATALOG.map((f3) => f3.id));
+function computeEmaArray2(values, period) {
+  const out = new Array(values.length).fill(null);
+  if (values.length < period) return out;
+  const k = 2 / (period + 1);
+  let sum = 0;
+  for (let i2 = 0; i2 < period; i2++) sum += values[i2];
+  let ema = sum / period;
+  out[period - 1] = ema;
+  for (let i2 = period; i2 < values.length; i2++) {
+    ema = values[i2] * k + ema * (1 - k);
+    out[i2] = ema;
+  }
+  return out;
+}
+function computeAdxDmi(candles, period = 14) {
+  const n = candles.length;
+  const adx = new Array(n).fill(null);
+  const diPlus = new Array(n).fill(null);
+  const diMinus = new Array(n).fill(null);
+  if (n < period * 2 + 1) return { adx, diPlus, diMinus };
+  let trS = 0;
+  let dmPS = 0;
+  let dmMS = 0;
+  const dxArr = [];
+  for (let i2 = 1; i2 < n; i2++) {
+    const c = candles[i2];
+    const p = candles[i2 - 1];
+    const up = c.high - p.high;
+    const dn = p.low - c.low;
+    const dmP = up > dn && up > 0 ? up : 0;
+    const dmM = dn > up && dn > 0 ? dn : 0;
+    const tr = Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close));
+    if (i2 <= period) {
+      trS += tr;
+      dmPS += dmP;
+      dmMS += dmM;
+      if (i2 === period) {
+        const dp = trS > 0 ? dmPS / trS * 100 : 0;
+        const dm = trS > 0 ? dmMS / trS * 100 : 0;
+        diPlus[i2] = dp;
+        diMinus[i2] = dm;
+        dxArr.push(dp + dm > 0 ? Math.abs(dp - dm) / (dp + dm) * 100 : 0);
+      }
+    } else {
+      trS = trS - trS / period + tr;
+      dmPS = dmPS - dmPS / period + dmP;
+      dmMS = dmMS - dmMS / period + dmM;
+      const dp = trS > 0 ? dmPS / trS * 100 : 0;
+      const dm = trS > 0 ? dmMS / trS * 100 : 0;
+      diPlus[i2] = dp;
+      diMinus[i2] = dm;
+      const dx = dp + dm > 0 ? Math.abs(dp - dm) / (dp + dm) * 100 : 0;
+      dxArr.push(dx);
+      if (dxArr.length === period) {
+        let sum = 0;
+        for (const v of dxArr) sum += v;
+        adx[i2] = sum / period;
+      } else if (dxArr.length > period) {
+        const prevAdx = adx[i2 - 1] ?? dx;
+        adx[i2] = (prevAdx * (period - 1) + dx) / period;
+      }
+    }
+  }
+  return { adx, diPlus, diMinus };
+}
+function causalLastIndexAtOrBefore(candles, targetCloseTimeMs, hint) {
+  let idx = Math.max(0, Math.min(candles.length - 1, hint));
+  while (idx + 1 < candles.length && candles[idx + 1].closeTime <= targetCloseTimeMs) {
+    idx++;
+  }
+  if (candles[idx].closeTime > targetCloseTimeMs) return -1;
+  return idx;
+}
+function pearsonCorr(xs, ys) {
+  const n = Math.min(xs.length, ys.length);
+  if (n < 6) return null;
+  let mx = 0;
+  let my = 0;
+  for (let i2 = 0; i2 < n; i2++) {
+    mx += xs[i2];
+    my += ys[i2];
+  }
+  mx /= n;
+  my /= n;
+  let cov = 0;
+  let vx = 0;
+  let vy = 0;
+  for (let i2 = 0; i2 < n; i2++) {
+    const dx = xs[i2] - mx;
+    const dy = ys[i2] - my;
+    cov += dx * dy;
+    vx += dx * dx;
+    vy += dy * dy;
+  }
+  if (vx <= 1e-12 || vy <= 1e-12) return null;
+  return cov / Math.sqrt(vx * vy);
+}
+function buildForensicsFeatureMatrix(params) {
+  const { candles, timeframe, dataTier } = params;
+  const n = candles.length;
+  const auxSeries = (params.auxSeries ?? []).filter((a) => a.candles.length >= 25);
+  const hasCrossAsset = auxSeries.length > 0;
+  const isOrderflowNative = dataTier === "orderflow_native";
+  const adaptiveSeries = buildAdaptiveFeatureSeries({
+    datasetId: params.datasetId ?? "forensics",
+    symbol: params.symbol ?? "SYMBOL",
+    exchange: params.exchange ?? (isOrderflowNative ? "binance" : "simulator"),
+    marketType: params.marketType ?? "futures",
+    timeframe,
+    rawCandles: candles,
+    useOrderflowIfAvailable: isOrderflowNative,
+    useMultiAssetIfAvailable: false
+  });
+  const discMatrix = adaptiveSeries.baseMatrix;
+  const closes = candles.map((c) => c.close);
+  const ema12 = computeEmaArray2(closes, 12);
+  const ema20 = computeEmaArray2(closes, 20);
+  const ema26 = computeEmaArray2(closes, 26);
+  const ema50 = computeEmaArray2(closes, 50);
+  const macdLine = closes.map(
+    (_, i2) => ema12[i2] !== null && ema26[i2] !== null ? ema12[i2] - ema26[i2] : null
+  );
+  const macdValidValues = macdLine.map((v) => v ?? 0);
+  const macdSig = computeEmaArray2(macdValidValues, 9);
+  const { adx, diPlus, diMinus } = computeAdxDmi(candles, 14);
+  const pkSeries = new Array(n).fill(0);
+  const gkSeries = new Array(n).fill(0);
+  const bodyRatioSeries = new Array(n).fill(0);
+  const avgTradeSizeSeries = new Array(n).fill(null);
+  const ret1Series = new Array(n).fill(0);
+  for (let i2 = 0; i2 < n; i2++) {
+    const c = candles[i2];
+    const hl = c.low > 0 ? Math.log(c.high / c.low) : 0;
+    const co = c.open > 0 ? Math.log(c.close / c.open) : 0;
+    pkSeries[i2] = Math.sqrt(hl * hl / (4 * Math.LN2)) * 100;
+    const gkVar = 0.5 * hl * hl - (2 * Math.LN2 - 1) * co * co;
+    gkSeries[i2] = Math.sqrt(Math.max(0, gkVar)) * 100;
+    const rng = Math.max(1e-9, c.high - c.low);
+    bodyRatioSeries[i2] = Math.abs(c.close - c.open) / rng;
+    if (c.quoteVolume !== void 0 && c.quoteVolume !== null && c.tradesCount && c.tradesCount > 0) {
+      avgTradeSizeSeries[i2] = c.quoteVolume / c.tradesCount;
+    }
+    if (i2 > 0 && candles[i2 - 1].close > 0) {
+      ret1Series[i2] = (c.close - candles[i2 - 1].close) / candles[i2 - 1].close;
+    }
+  }
+  const auxPrepared = auxSeries.map((a) => ({
+    symbol: a.symbol,
+    candles: a.candles,
+    ema20: computeEmaArray2(a.candles.map((c) => c.close), 20),
+    ptr: 0
+  }));
+  let consBull = 0;
+  let consBear = 0;
+  const discCols = discMatrix.values;
+  const pickDisc = (idx, key) => {
+    const arr = discCols[key];
+    if (arr && idx < arr.length) {
+      const v = arr[idx];
+      return v !== null && v !== void 0 && Number.isFinite(v) ? v : null;
+    }
+    return null;
+  };
+  const rows = new Array(n);
+  const missingCounts = {};
+  for (const meta of BASE_FEATURE_CATALOG) missingCounts[meta.id] = 0;
+  for (let i2 = 0; i2 < n; i2++) {
+    const c = candles[i2];
+    const prev = i2 > 0 ? candles[i2 - 1] : null;
+    const isBull = c.close > c.open;
+    const isBear = c.close < c.open;
+    if (isBull) {
+      consBull++;
+      consBear = 0;
+    } else if (isBear) {
+      consBear++;
+      consBull = 0;
+    } else {
+      consBull = 0;
+      consBear = 0;
+    }
+    const rng = Math.max(1e-9, c.high - c.low);
+    const body = Math.abs(c.close - c.open);
+    const bodyPct = c.open > 0 ? (c.close - c.open) / c.open * 100 : 0;
+    const bodyToRange = body / rng;
+    const upperWickRatio = (c.high - Math.max(c.open, c.close)) / rng;
+    const lowerWickRatio = (Math.min(c.open, c.close) - c.low) / rng;
+    const clv = (c.close - c.low - (c.high - c.close)) / rng;
+    const isInsideBar = prev ? c.high <= prev.high && c.low >= prev.low ? 1 : 0 : null;
+    const isOutsideBar = prev ? c.high >= prev.high && c.low <= prev.low ? 1 : 0 : null;
+    let engulfingStrength = null;
+    if (prev) {
+      const prevBody = Math.abs(prev.close - prev.open);
+      const bullEng = c.close > c.open && prev.close < prev.open && c.close >= prev.open && c.open <= prev.close;
+      const bearEng = c.close < c.open && prev.close > prev.open && c.close <= prev.open && c.open >= prev.close;
+      if (bullEng) engulfingStrength = prevBody > 0 ? body / prevBody : 1;
+      else if (bearEng) engulfingStrength = prevBody > 0 ? -(body / prevBody) : -1;
+      else engulfingStrength = 0;
+    }
+    let bodyExpansionShift = null;
+    if (i2 >= 13) {
+      const recent3 = (bodyRatioSeries[i2] + bodyRatioSeries[i2 - 1] + bodyRatioSeries[i2 - 2]) / 3;
+      let prior10 = 0;
+      for (let k = i2 - 12; k <= i2 - 3; k++) prior10 += bodyRatioSeries[k];
+      prior10 /= 10;
+      bodyExpansionShift = prior10 > 1e-6 ? recent3 / prior10 : null;
+    }
+    let volOfVol = null;
+    if (i2 >= 20) {
+      let m2 = 0;
+      for (let k = i2 - 19; k <= i2; k++) m2 += pkSeries[k];
+      m2 /= 20;
+      let v = 0;
+      for (let k = i2 - 19; k <= i2; k++) {
+        const d = pkSeries[k] - m2;
+        v += d * d;
+      }
+      volOfVol = Math.sqrt(v / 19);
+    }
+    let avgTradeSizeRatio = null;
+    if (avgTradeSizeSeries[i2] !== null && i2 >= 20) {
+      const priorVals = [];
+      for (let k = i2 - 20; k < i2; k++) {
+        if (avgTradeSizeSeries[k] !== null) priorVals.push(avgTradeSizeSeries[k]);
+      }
+      if (priorVals.length >= 10) {
+        const meanPrior = priorVals.reduce((a, b) => a + b, 0) / priorVals.length;
+        avgTradeSizeRatio = meanPrior > 0 ? avgTradeSizeSeries[i2] / meanPrior : null;
+      }
+    }
+    const atrPct = pickDisc(i2, "atrPct") ?? (adaptiveSeries.realizedVol24[i2] ?? null);
+    const atrAbs = atrPct !== null && c.close > 0 ? atrPct / 100 * c.close : null;
+    const roc = (lag) => {
+      if (i2 < lag || candles[i2 - lag].close <= 0) return null;
+      return (c.close - candles[i2 - lag].close) / candles[i2 - lag].close * 100;
+    };
+    const roc5 = roc(5);
+    const roc12 = roc(12);
+    const roc24 = roc(24);
+    const volumeRatio = pickDisc(i2, "volumeRatio20");
+    const volPriceDivergence = roc5 !== null && volumeRatio !== null ? Number(((roc5 > 0 ? 1 : -1) * (volumeRatio - 1) * -1).toFixed(4)) : null;
+    const pricePerVolumeRatio = c.volume > 0 ? Math.abs(c.close - c.open) / Math.max(1e-9, c.open) / (c.volume / Math.max(1e-9, c.volume + 1)) : null;
+    let macdHistAtr = null;
+    if (macdLine[i2] !== null && macdSig[i2] !== null && atrAbs !== null && atrAbs > 0) {
+      macdHistAtr = (macdLine[i2] - macdSig[i2]) / atrAbs;
+    }
+    const emaSlopeFast = i2 >= 5 && ema20[i2] !== null && ema20[i2 - 5] !== null && ema20[i2 - 5] > 0 ? (ema20[i2] - ema20[i2 - 5]) / ema20[i2 - 5] * 100 : null;
+    const emaSlopeSlow = i2 >= 10 && ema50[i2] !== null && ema50[i2 - 10] !== null && ema50[i2 - 10] > 0 ? (ema50[i2] - ema50[i2 - 10]) / ema50[i2 - 10] * 100 : null;
+    const distFromEma20Atr = ema20[i2] !== null && atrAbs !== null && atrAbs > 0 ? (c.close - ema20[i2]) / atrAbs : null;
+    let pathEfficiency12 = null;
+    if (i2 >= 12) {
+      const net = Math.abs(c.close - candles[i2 - 12].close);
+      let path4 = 0;
+      for (let k = i2 - 11; k <= i2; k++) path4 += Math.abs(candles[k].close - candles[k - 1].close);
+      pathEfficiency12 = path4 > 1e-9 ? net / path4 : 0;
+    }
+    let recentHhCount = null;
+    let recentLlCount = null;
+    let swingHighDistAtr = null;
+    let swingLowDistAtr = null;
+    let sweepReclaimSignal = null;
+    let rangeDwellRatio = null;
+    if (i2 >= 20) {
+      let hi20 = -Infinity;
+      let lo20 = Infinity;
+      let hh = 0;
+      let ll = 0;
+      for (let k = i2 - 20; k < i2; k++) {
+        if (candles[k].high > hi20) {
+          hi20 = candles[k].high;
+          hh++;
+        }
+        if (candles[k].low < lo20) {
+          lo20 = candles[k].low;
+          ll++;
+        }
+      }
+      recentHhCount = hh;
+      recentLlCount = ll;
+      if (atrAbs !== null && atrAbs > 0) {
+        swingHighDistAtr = (hi20 - c.close) / atrAbs;
+        swingLowDistAtr = (c.close - lo20) / atrAbs;
+      }
+      if (c.low < lo20 && c.close > lo20) sweepReclaimSignal = 1;
+      else if (c.high > hi20 && c.close < hi20) sweepReclaimSignal = -1;
+      else sweepReclaimSignal = 0;
+      const midLo = lo20 + (hi20 - lo20) * 0.25;
+      const midHi = lo20 + (hi20 - lo20) * 0.75;
+      let inside = 0;
+      for (let k = i2 - 19; k <= i2; k++) {
+        if (candles[k].close >= midLo && candles[k].close <= midHi) inside++;
+      }
+      rangeDwellRatio = inside / 20;
+    }
+    let relativeStrengthVsLeader = null;
+    let crossAssetBreadthPct = null;
+    let crossAssetPctAboveEma = null;
+    let crossAssetMedianRet = null;
+    let crossAssetDispersion = null;
+    let crossAssetCorrShift = null;
+    if (hasCrossAsset) {
+      const auxRets6 = [];
+      let aboveEmaCount = 0;
+      let emaValidCount = 0;
+      for (let aIdx = 0; aIdx < auxPrepared.length; aIdx++) {
+        const aux = auxPrepared[aIdx];
+        const j = causalLastIndexAtOrBefore(aux.candles, c.closeTime, aux.ptr);
+        if (j >= 0) aux.ptr = j;
+        if (j >= 6 && aux.candles[j - 6].close > 0) {
+          const r6 = (aux.candles[j].close - aux.candles[j - 6].close) / aux.candles[j - 6].close * 100;
+          auxRets6.push(r6);
+          if (aIdx === 0) {
+            const selfR6 = i2 >= 6 && candles[i2 - 6].close > 0 ? (c.close - candles[i2 - 6].close) / candles[i2 - 6].close * 100 : null;
+            if (selfR6 !== null) relativeStrengthVsLeader = selfR6 - r6;
+            if (i2 >= 48 && j >= 48) {
+              const p12 = [];
+              const a12 = [];
+              const p48 = [];
+              const a48 = [];
+              for (let k = 0; k < 48; k++) {
+                const pr = ret1Series[i2 - k];
+                const ar = aux.candles[j - k - 1]?.close > 0 ? (aux.candles[j - k].close - aux.candles[j - k - 1].close) / aux.candles[j - k - 1].close : 0;
+                p48.push(pr);
+                a48.push(ar);
+                if (k < 12) {
+                  p12.push(pr);
+                  a12.push(ar);
+                }
+              }
+              const c12 = pearsonCorr(p12, a12);
+              const c48 = pearsonCorr(p48, a48);
+              if (c12 !== null && c48 !== null) crossAssetCorrShift = c12 - c48;
+            }
+          }
+        }
+        if (j >= 20 && aux.ema20[j] !== null) {
+          emaValidCount++;
+          if (aux.candles[j].close > aux.ema20[j]) aboveEmaCount++;
+        }
+      }
+      if (auxRets6.length > 0) {
+        crossAssetBreadthPct = auxRets6.filter((r2) => r2 > 0).length / auxRets6.length * 100;
+        const sorted = [...auxRets6].sort((a, b) => a - b);
+        crossAssetMedianRet = sorted[Math.floor(sorted.length / 2)];
+        const mean3 = auxRets6.reduce((a, b) => a + b, 0) / auxRets6.length;
+        crossAssetDispersion = Math.sqrt(
+          auxRets6.reduce((acc, r2) => acc + (r2 - mean3) * (r2 - mean3), 0) / Math.max(1, auxRets6.length)
+        );
+      }
+      if (emaValidCount > 0) {
+        crossAssetPctAboveEma = aboveEmaCount / emaValidCount * 100;
+      }
+    }
+    const dt = new Date(c.closeTime);
+    const utcHour = dt.getUTCHours() + dt.getUTCMinutes() / 60;
+    const utcHourSin = Math.sin(2 * Math.PI * utcHour / 24);
+    const utcHourCos = Math.cos(2 * Math.PI * utcHour / 24);
+    const dayOfWeek = dt.getUTCDay();
+    const row = {
+      bodyPct,
+      bodyToRange,
+      upperWickRatio,
+      lowerWickRatio,
+      clv,
+      consecutiveBullBars: consBull,
+      consecutiveBearBars: consBear,
+      isInsideBar,
+      isOutsideBar,
+      engulfingStrength,
+      bodyExpansionShift,
+      atrPct,
+      parkinsonVol: pkSeries[i2],
+      garmanKlassVol: gkSeries[i2],
+      volOfVol,
+      compressionStreak: pickDisc(i2, "compressionBars"),
+      bbWidthPct: pickDisc(i2, "bbWidthPercentile"),
+      realizedVolRatio: adaptiveSeries.ewmaVolRatio[i2] ?? null,
+      volumeRatio,
+      avgTradeSizeRatio,
+      volPriceDivergence,
+      pricePerVolumeRatio: adaptiveSeries.priceImpact[i2] ?? pricePerVolumeRatio,
+      // Strict orderflow gating — never fake with CLV or 0!
+      takerImbalance1: isOrderflowNative ? pickDisc(i2, "takerImbalance") : null,
+      takerImbalance3: isOrderflowNative ? pickDisc(i2, "takerImbalanceMa3") : null,
+      orderflowAbsorption: isOrderflowNative ? pickDisc(i2, "orderflowAbsorption") : null,
+      rsi14: pickDisc(i2, "rsi14"),
+      roc5,
+      roc12,
+      roc24,
+      macdHistAtr,
+      adx14: adx[i2],
+      diSpread: diPlus[i2] !== null && diMinus[i2] !== null ? diPlus[i2] - diMinus[i2] : null,
+      emaSlopeFast,
+      emaSlopeSlow,
+      distFromEma20Atr,
+      pathEfficiency12,
+      recentHhCount,
+      recentLlCount,
+      swingHighDistAtr,
+      swingLowDistAtr,
+      sweepReclaimSignal,
+      rangeDwellRatio,
+      htfTrend1h: pickDisc(i2, "htfTrend1h"),
+      htfRoomToLongAtr: pickDisc(i2, "htfRoomToLongAtr"),
+      trappedBuyersScore: pickDisc(i2, "trappedBuyersScore"),
+      trappedSellersScore: pickDisc(i2, "trappedSellersScore"),
+      panicSellIntensity: pickDisc(i2, "panicSellIntensity"),
+      greedChaseZ: pickDisc(i2, "greedChaseZ"),
+      effortVsResult: pickDisc(i2, "effortVsResult"),
+      exhaustionCapitulationScore: pickDisc(i2, "exhaustionCapitulationScore"),
+      relativeStrengthVsLeader,
+      crossAssetBreadthPct,
+      crossAssetPctAboveEma,
+      crossAssetMedianRet,
+      crossAssetDispersion,
+      crossAssetCorrShift,
+      utcHourSin,
+      utcHourCos,
+      dayOfWeek,
+      // Honest null placeholders for unavailable derivatives data
+      fundingRate: null,
+      openInterestChangePct: null
+    };
+    for (const meta of BASE_FEATURE_CATALOG) {
+      const val = row[meta.id];
+      if (val === null || val === void 0 || !Number.isFinite(val)) {
+        row[meta.id] = null;
+        missingCounts[meta.id]++;
+      }
+    }
+    rows[i2] = row;
+  }
+  const missingRatesPct = {};
+  for (const meta of BASE_FEATURE_CATALOG) {
+    missingRatesPct[meta.id] = n > 0 ? Number((missingCounts[meta.id] / n * 100).toFixed(1)) : 100;
+  }
+  return {
+    catalog: BASE_FEATURE_CATALOG,
+    featureIds: BASE_FEATURE_CATALOG.map((m2) => m2.id),
+    dataTier,
+    rows,
+    missingRatesPct,
+    hasCrossAsset,
+    hasDerivatives: false
+  };
+}
+
+// src/core/trendForensics/clustering/genomeEngine.ts
+function fitDiscoveryScaler(featureIds, discoveryVectors, method = "robust_iqr") {
+  const centers = {};
+  const scales = {};
+  const missingRatePct = {};
+  for (const fid of featureIds) {
+    const vals = [];
+    for (const row of discoveryVectors) {
+      const v = row[fid];
+      if (v !== null && v !== void 0 && Number.isFinite(v)) vals.push(v);
+    }
+    const nTotal = Math.max(1, discoveryVectors.length);
+    missingRatePct[fid] = Number(((nTotal - vals.length) / nTotal * 100).toFixed(1));
+    if (vals.length < 3) {
+      centers[fid] = 0;
+      scales[fid] = 1;
+      continue;
+    }
+    if (method === "robust_iqr") {
+      const sorted = [...vals].sort((a, b) => a - b);
+      const med = quantileSorted2(sorted, 0.5) ?? 0;
+      const p25 = quantileSorted2(sorted, 0.25) ?? med;
+      const p75 = quantileSorted2(sorted, 0.75) ?? med;
+      const iqr = p75 - p25;
+      const stdFallback = finiteStd(vals) ?? 1;
+      centers[fid] = med;
+      scales[fid] = iqr > 1e-6 ? iqr / 1.349 : stdFallback > 1e-6 ? stdFallback : 1;
+    } else {
+      const mean3 = finiteMean(vals) ?? 0;
+      const std = finiteStd(vals, mean3) ?? 1;
+      centers[fid] = mean3;
+      scales[fid] = std > 1e-6 ? std : 1;
+    }
+  }
+  return {
+    method,
+    featureIds,
+    centers,
+    scales,
+    missingRatePct,
+    fitOnSegment: "discovery",
+    fitSampleCount: discoveryVectors.length
+  };
+}
+function applyScaler(row, scaler) {
+  const out = {};
+  for (const fid of scaler.featureIds) {
+    const v = row[fid];
+    if (v === null || v === void 0 || !Number.isFinite(v)) {
+      out[fid] = null;
+    } else {
+      out[fid] = clamp5((v - (scaler.centers[fid] ?? 0)) / Math.max(1e-6, scaler.scales[fid] ?? 1), -6, 6);
+    }
+  }
+  return out;
+}
+function missingAwareDistance(a, b, featureIds) {
+  let sq = 0;
+  let count = 0;
+  for (const fid of featureIds) {
+    const av = a[fid];
+    const bv = b[fid];
+    if (av !== null && av !== void 0 && bv !== null && bv !== void 0 && Number.isFinite(av) && Number.isFinite(bv)) {
+      const d = av - bv;
+      sq += d * d;
+      count++;
+    }
+  }
+  if (count === 0) return 9.99;
+  return Math.sqrt(sq / count);
+}
+function missingAwareCosine(a, b, featureIds) {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (const fid of featureIds) {
+    const av = a[fid];
+    const bv = b[fid];
+    if (av !== null && av !== void 0 && bv !== null && bv !== void 0 && Number.isFinite(av) && Number.isFinite(bv)) {
+      dot += av * bv;
+      na += av * av;
+      nb += bv * bv;
+    }
+  }
+  if (na <= 1e-12 || nb <= 1e-12) return 0;
+  return clamp5(dot / Math.sqrt(na * nb), -1, 1);
+}
+function distanceToSimilarity(dist) {
+  return clamp5(1 / (1 + Math.max(0, dist)), 0, 1);
+}
+function dtwDistanceSakoeChiba(a, b, bandFrac = 0.2) {
+  const n = a.length;
+  const m2 = b.length;
+  if (n === 0 || m2 === 0) return 9.99;
+  const w = Math.max(1, Math.round(Math.max(n, m2) * bandFrac), Math.abs(n - m2));
+  const INF = 1e12;
+  const dp = Array.from({ length: n + 1 }, () => new Float64Array(m2 + 1).fill(INF));
+  dp[0][0] = 0;
+  for (let i2 = 1; i2 <= n; i2++) {
+    const jStart = Math.max(1, i2 - w);
+    const jEnd = Math.min(m2, i2 + w);
+    for (let j = jStart; j <= jEnd; j++) {
+      const cost = (a[i2 - 1] - b[j - 1]) ** 2;
+      const bestPrev = Math.min(dp[i2 - 1][j], dp[i2][j - 1], dp[i2 - 1][j - 1]);
+      dp[i2][j] = cost + bestPrev;
+    }
+  }
+  return Math.sqrt(dp[n][m2] / Math.max(n, m2));
+}
+function zNormalizeSequence(seq) {
+  if (seq.length === 0) return [];
+  const mean3 = finiteMean(seq) ?? 0;
+  const std = finiteStd(seq, mean3) ?? 0;
+  if (std <= 1e-9) return seq.map(() => 0);
+  return seq.map((v) => clamp5((v - mean3) / std, -4, 4));
+}
+function extractCausalCloseSequence(candles, endIdxInclusive, length) {
+  const start = Math.max(0, endIdxInclusive - length + 1);
+  const raw = [];
+  for (let i2 = start; i2 <= endIdxInclusive; i2++) raw.push(candles[i2].close);
+  while (raw.length < length) raw.unshift(raw[0] ?? 1);
+  return zNormalizeSequence(raw);
+}
+function computeMatrixProfileMotifs(params) {
+  const { candles, motifLengths } = params;
+  const limit = Math.min(candles.length, params.maxBars ?? 420);
+  const startOffset = Math.max(0, candles.length - limit);
+  const sub = candles.slice(startOffset);
+  const results = [];
+  if (sub.length < 30) return results;
+  for (const len of motifLengths) {
+    if (sub.length < len * 3) continue;
+    const stride = sub.length > 260 ? 2 : 1;
+    const seqs = [];
+    for (let i2 = 0; i2 <= sub.length - len; i2 += stride) {
+      const raw = new Array(len);
+      for (let k = 0; k < len; k++) raw[k] = sub[i2 + k].close;
+      seqs.push({ idx: i2, norm: zNormalizeSequence(raw) });
+    }
+    if (seqs.length < 6) continue;
+    let bestMotifDist = Infinity;
+    let bestMotifPair = [0, 1];
+    let bestDiscordDist = -1;
+    let bestDiscordIdx = 0;
+    for (let i2 = 0; i2 < seqs.length; i2++) {
+      let nearest = Infinity;
+      let nearestJ = -1;
+      for (let j = 0; j < seqs.length; j++) {
+        if (Math.abs(seqs[i2].idx - seqs[j].idx) < len) continue;
+        let sq = 0;
+        for (let k = 0; k < len; k++) {
+          const d = seqs[i2].norm[k] - seqs[j].norm[k];
+          sq += d * d;
+        }
+        const dist = Math.sqrt(sq / len);
+        if (dist < nearest) {
+          nearest = dist;
+          nearestJ = j;
+        }
+      }
+      if (nearestJ >= 0) {
+        if (nearest < bestMotifDist) {
+          bestMotifDist = nearest;
+          bestMotifPair = [i2, nearestJ];
+        }
+        if (nearest > bestDiscordDist) {
+          bestDiscordDist = nearest;
+          bestDiscordIdx = i2;
+        }
+      }
+    }
+    const mA = seqs[bestMotifPair[0]];
+    const mB = seqs[bestMotifPair[1]];
+    if (mA && mB && Number.isFinite(bestMotifDist)) {
+      const delta = mA.norm[len - 1] - mA.norm[0];
+      results.push({
+        id: `motif_${len}_${startOffset + mA.idx}`,
+        kind: "motif",
+        lengthBars: len,
+        primaryStartIdx: startOffset + mA.idx,
+        primaryStartTimeMs: candles[startOffset + mA.idx].openTime,
+        matchStartIdx: startOffset + mB.idx,
+        matchStartTimeMs: candles[startOffset + mB.idx].openTime,
+        distance: Number(bestMotifDist.toFixed(4)),
+        directionHint: delta > 0.4 ? "bullish" : delta < -0.4 ? "bearish" : "neutral",
+        normalizedPattern: mA.norm.map((v) => Number(v.toFixed(3))),
+        descriptionFa: `\u0645\u0648\u062A\u06CC\u0641 \u062A\u06A9\u0631\u0627\u0631\u0634\u0648\u0646\u062F\u0647 ${len} \u06A9\u0646\u062F\u0644\u06CC (\u0641\u0627\u0635\u0644\u0647 \u0646\u0631\u0645\u0627\u0644\u200C\u0634\u062F\u0647 ${bestMotifDist.toFixed(2)})`
+      });
+    }
+    const disc = seqs[bestDiscordIdx];
+    if (disc && bestDiscordDist > 0) {
+      const delta = disc.norm[len - 1] - disc.norm[0];
+      results.push({
+        id: `discord_${len}_${startOffset + disc.idx}`,
+        kind: "discord",
+        lengthBars: len,
+        primaryStartIdx: startOffset + disc.idx,
+        primaryStartTimeMs: candles[startOffset + disc.idx].openTime,
+        matchStartIdx: null,
+        matchStartTimeMs: null,
+        distance: Number(bestDiscordDist.toFixed(4)),
+        directionHint: delta > 0.4 ? "bullish" : delta < -0.4 ? "bearish" : "neutral",
+        normalizedPattern: disc.norm.map((v) => Number(v.toFixed(3))),
+        descriptionFa: `\u0627\u0644\u06AF\u0648\u06CC \u0646\u0627\u062F\u0631/\u062F\u06CC\u0633\u06A9\u0648\u0631\u062F ${len} \u06A9\u0646\u062F\u0644\u06CC (\u0628\u06CC\u0634\u062A\u0631\u06CC\u0646 \u0641\u0627\u0635\u0644\u0647 \u062A\u0627 \u0633\u0627\u06CC\u0631 \u0628\u062E\u0634\u200C\u0647\u0627: ${bestDiscordDist.toFixed(2)})`
+      });
+    }
+  }
+  return results;
+}
+function extractDiscriminativeShapelets(params) {
+  const { candles, events, controlBarIndices, windowBars } = params;
+  const len = Math.max(6, Math.min(16, Math.floor(windowBars * 0.75)));
+  const ctrlSeqs = controlBarIndices.filter((idx) => idx >= len).slice(0, 60).map((idx) => extractCausalCloseSequence(candles, idx, len));
+  if (ctrlSeqs.length < 4) return [];
+  const shapelets = [];
+  for (const dir of ["bullish", "bearish"]) {
+    const dirEvents = events.filter((e2) => e2.direction === dir && e2.splitSegment === "discovery" && e2.retrospectiveStartIdx > len);
+    if (dirEvents.length < 4) continue;
+    const trendSeqs = dirEvents.slice(0, 40).map((e2) => extractCausalCloseSequence(candles, e2.retrospectiveStartIdx - 1, len));
+    let bestSep = -Infinity;
+    let bestSeq = null;
+    let bestThr = 0.8;
+    for (let i2 = 0; i2 < Math.min(18, trendSeqs.length); i2++) {
+      const cand = trendSeqs[i2];
+      const tDists = trendSeqs.map((s2) => dtwDistanceSakoeChiba(cand, s2, 0.2));
+      const cDists = ctrlSeqs.map((s2) => dtwDistanceSakoeChiba(cand, s2, 0.2));
+      const tm = finiteMean(tDists) ?? 1;
+      const cm = finiteMean(cDists) ?? 1;
+      const sep = cm - tm;
+      if (sep > bestSep) {
+        bestSep = sep;
+        bestSeq = cand;
+        bestThr = (tm + cm) / 2;
+      }
+    }
+    if (bestSeq && bestSep > 0.04) {
+      shapelets.push({
+        id: `shp_${dir}_${len}`,
+        featureId: "close_zscore_seq",
+        direction: dir,
+        lengthBars: len,
+        values: bestSeq.map((v) => Number(v.toFixed(3))),
+        distanceThreshold: Number(bestThr.toFixed(3)),
+        infoGain: Number(clamp5(bestSep * 0.8, 0, 1).toFixed(3)),
+        separationScore: Number(bestSep.toFixed(3)),
+        descriptionFa: dir === "bullish" ? `\u0634\u067E\u0644\u062A \u062A\u0645\u0627\u06CC\u0632\u06AF\u0631 \u0635\u0639\u0648\u062F\u06CC ${len} \u06A9\u0646\u062F\u0644\u06CC (\u0627\u0645\u062A\u06CC\u0627\u0632 \u062C\u062F\u0627\u06CC\u0634 ${bestSep.toFixed(2)})` : `\u0634\u067E\u0644\u062A \u062A\u0645\u0627\u06CC\u0632\u06AF\u0631 \u0646\u0632\u0648\u0644\u06CC ${len} \u06A9\u0646\u062F\u0644\u06CC (\u0627\u0645\u062A\u06CC\u0627\u0632 \u062C\u062F\u0627\u06CC\u0634 ${bestSep.toFixed(2)})`
+      });
+    }
+  }
+  return shapelets;
+}
+function assignClusters(vectors, featureIds, kTarget, method, seed) {
+  const n = vectors.length;
+  const k = Math.max(1, Math.min(kTarget, Math.max(1, Math.floor(n / 3))));
+  if (n <= k || k === 1) return vectors.map((_, i2) => i2 % k);
+  const distFn = (a, b) => method === "cosine" ? 1 - missingAwareCosine(a, b, featureIds) : missingAwareDistance(a, b, featureIds);
+  if (method === "hierarchical") {
+    const clusters = Array.from({ length: n }, (_, i2) => [i2]);
+    while (clusters.length > k) {
+      let bestA = 0;
+      let bestB = 1;
+      let bestD = Infinity;
+      for (let i2 = 0; i2 < clusters.length; i2++) {
+        for (let j = i2 + 1; j < clusters.length; j++) {
+          let sum = 0;
+          let cnt = 0;
+          for (const a of clusters[i2].slice(0, 8)) {
+            for (const b of clusters[j].slice(0, 8)) {
+              sum += distFn(vectors[a], vectors[b]);
+              cnt++;
+            }
+          }
+          const avg = cnt > 0 ? sum / cnt : 9.99;
+          if (avg < bestD) {
+            bestD = avg;
+            bestA = i2;
+            bestB = j;
+          }
+        }
+      }
+      clusters[bestA] = [...clusters[bestA], ...clusters[bestB]];
+      clusters.splice(bestB, 1);
+    }
+    const labels2 = new Array(n).fill(0);
+    clusters.forEach((c, cid) => c.forEach((idx) => labels2[idx] = cid));
+    return labels2;
+  }
+  const rng = createMulberry32(seed);
+  const centers = [{ ...vectors[Math.floor(rng() * n)] }];
+  const centerIdx = [];
+  while (centers.length < k) {
+    let bestIdx = 0;
+    let bestDist = -1;
+    for (let i2 = 0; i2 < n; i2++) {
+      let minD = Infinity;
+      for (const c of centers) minD = Math.min(minD, distFn(vectors[i2], c));
+      if (minD > bestDist) {
+        bestDist = minD;
+        bestIdx = i2;
+      }
+    }
+    centers.push({ ...vectors[bestIdx] });
+    centerIdx.push(bestIdx);
+  }
+  const labels = new Array(n).fill(0);
+  for (let iter = 0; iter < 14; iter++) {
+    let changed = false;
+    for (let i2 = 0; i2 < n; i2++) {
+      let bestC = 0;
+      let bestD = Infinity;
+      for (let c = 0; c < k; c++) {
+        const d = distFn(vectors[i2], centers[c]);
+        if (d < bestD) {
+          bestD = d;
+          bestC = c;
+        }
+      }
+      if (labels[i2] !== bestC) {
+        labels[i2] = bestC;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+    for (let c = 0; c < k; c++) {
+      const members = labels.map((l, idx) => l === c ? idx : -1).filter((idx) => idx >= 0);
+      if (members.length === 0) continue;
+      if (method === "kmedoids") {
+        let bestM = members[0];
+        let bestCost = Infinity;
+        for (const m2 of members.slice(0, 20)) {
+          let cost = 0;
+          for (const other of members.slice(0, 20)) cost += distFn(vectors[m2], vectors[other]);
+          if (cost < bestCost) {
+            bestCost = cost;
+            bestM = m2;
+          }
+        }
+        centers[c] = { ...vectors[bestM] };
+      } else {
+        const nextC = {};
+        for (const fid of featureIds) {
+          const vals = members.map((m2) => vectors[m2][fid]).filter((v) => v !== null && v !== void 0 && Number.isFinite(v));
+          nextC[fid] = vals.length > 0 ? finiteMean(vals) ?? null : null;
+        }
+        centers[c] = nextC;
+      }
+    }
+  }
+  return labels;
+}
+function discoverTrendGenomes(params) {
+  const { runId, candles, events, trendSnapshots, featureStats, clusteringMethod, clusterCount, sequenceWindowBars, seed } = params;
+  const genomes = [];
+  const assignedGenomeByEventId = {};
+  const scalerByDirection = {
+    bullish: fitDiscoveryScaler([], []),
+    bearish: fitDiscoveryScaler([], [])
+  };
+  const latestPreSnap = /* @__PURE__ */ new Map();
+  for (const s2 of trendSnapshots) {
+    if (s2.stage !== "pre_trend" || !s2.eventId) continue;
+    const prev = latestPreSnap.get(s2.eventId);
+    if (!prev || s2.offsetBars > prev.offsetBars) latestPreSnap.set(s2.eventId, s2);
+  }
+  for (const direction of ["bullish", "bearish"]) {
+    let candidateFeats = featureStats.filter(
+      (fs6) => fs6.direction === direction && fs6.stage === "pre_trend" && fs6.unavailableReason === null && fs6.missingRatePct < 55
+    ).sort((a, b) => Math.abs(b.cohensD ?? 0) - Math.abs(a.cohensD ?? 0)).slice(0, 12);
+    if (candidateFeats.length < 2) {
+      candidateFeats = featureStats.filter(
+        (fs6) => fs6.direction === direction && fs6.stage === "pre_trend" && fs6.missingRatePct < 55 && fs6.rawN >= 2
+      ).sort((a, b) => a.missingRatePct - b.missingRatePct).slice(0, 10);
+    }
+    const featureIds = candidateFeats.map((f3) => f3.featureId);
+    const dirEvents = events.filter((e2) => e2.direction === direction && latestPreSnap.has(e2.id));
+    const discEvents = dirEvents.filter((e2) => e2.splitSegment === "discovery");
+    const valEvents = dirEvents.filter((e2) => e2.splitSegment === "validation");
+    if (discEvents.length < 2 || featureIds.length < 2) {
+      scalerByDirection[direction] = fitDiscoveryScaler(featureIds, []);
+      continue;
+    }
+    const discRaw = discEvents.map((e2) => latestPreSnap.get(e2.id).features);
+    const scaler = fitDiscoveryScaler(featureIds, discRaw, "robust_iqr");
+    scalerByDirection[direction] = scaler;
+    const discScaled = discRaw.map((r2) => applyScaler(r2, scaler));
+    const labels = assignClusters(discScaled, featureIds, clusterCount, clusteringMethod, seed + (direction === "bullish" ? 7 : 19));
+    const uniqueClusters = Array.from(new Set(labels)).sort((a, b) => a - b);
+    const bestFdr = candidateFeats.map((f3) => f3.fdrQValue).filter((q) => q !== null).sort((a, b) => a - b)[0] ?? null;
+    const dirGenomes = [];
+    for (let cIdx = 0; cIdx < uniqueClusters.length; cIdx++) {
+      const cid = uniqueClusters[cIdx];
+      const memberPositions = labels.map((l, i2) => l === cid ? i2 : -1).filter((i2) => i2 >= 0);
+      if (memberPositions.length === 0) continue;
+      const memberEvents = memberPositions.map((i2) => discEvents[i2]);
+      const memberScaled = memberPositions.map((i2) => discScaled[i2]);
+      const memberRaw = memberPositions.map((i2) => discRaw[i2]);
+      const repVector = {};
+      const featRanges = {};
+      for (const fid of featureIds) {
+        const sv = memberScaled.map((r2) => r2[fid]).filter((v) => v !== null && Number.isFinite(v));
+        repVector[fid] = sv.length > 0 ? Number((medianOf2(sv) ?? 0).toFixed(4)) : null;
+        const rv = memberRaw.map((r2) => r2[fid]).filter((v) => v !== null && Number.isFinite(v)).sort((a, b) => a - b);
+        if (rv.length > 0) {
+          featRanges[fid] = {
+            p25: Number((quantileSorted2(rv, 0.25) ?? rv[0]).toFixed(4)),
+            median: Number((quantileSorted2(rv, 0.5) ?? rv[0]).toFixed(4)),
+            p75: Number((quantileSorted2(rv, 0.75) ?? rv[rv.length - 1]).toFixed(4))
+          };
+        }
+      }
+      let medoidPos = 0;
+      let bestMedDist = Infinity;
+      const sims = [];
+      for (let i2 = 0; i2 < memberScaled.length; i2++) {
+        const d = missingAwareDistance(memberScaled[i2], repVector, featureIds);
+        sims.push(distanceToSimilarity(d));
+        if (d < bestMedDist) {
+          bestMedDist = d;
+          medoidPos = i2;
+        }
+      }
+      const medoidEv = memberEvents[medoidPos];
+      const repSeq = extractCausalCloseSequence(
+        candles,
+        Math.max(0, medoidEv.retrospectiveStartIdx - 1),
+        sequenceWindowBars
+      ).map((v) => Number(v.toFixed(3)));
+      const instances = memberEvents.map((ev, i2) => ({
+        eventId: ev.id,
+        symbol: ev.symbol,
+        timeframe: ev.timeframe,
+        retrospectiveStartTime: ev.retrospectiveStartTime,
+        firstKnownAt: ev.firstKnownAt,
+        retrospectiveEndTime: ev.retrospectiveEndTime,
+        movePct: ev.movePct,
+        moveAtr: ev.moveAtr,
+        durationBars: ev.durationBars,
+        similarityToMedoid: Number(sims[i2].toFixed(3)),
+        splitSegment: ev.splitSegment
+      }));
+      const gid = `gen_${runId}_${direction}_${cIdx + 1}`;
+      for (const ev of memberEvents) assignedGenomeByEventId[ev.id] = gid;
+      const avgMovePct = Number((finiteMean(memberEvents.map((e2) => e2.movePct)) ?? 0).toFixed(3));
+      const avgMoveAtr = Number((finiteMean(memberEvents.map((e2) => e2.moveAtr)) ?? 0).toFixed(3));
+      const avgDur = Number((finiteMean(memberEvents.map((e2) => e2.durationBars)) ?? 0).toFixed(1));
+      const avgSim = Number((finiteMean(sims) ?? 0).toFixed(3));
+      const effN = computeEffectiveSampleSize(
+        memberEvents.map((e2) => e2.retrospectiveStartIdx).sort((a, b) => a - b),
+        6
+      );
+      const topLabel = candidateFeats[0]?.labelFa ?? "\u0633\u0627\u062E\u062A\u0627\u0631 \u0628\u0627\u0632\u0627\u0631";
+      const fingerprint = stableFingerprint({ direction, featureIds, repVector, repSeq });
+      const lifecycleDistribution = {
+        pre_trend: memberEvents.length,
+        early_trigger: memberEvents.length,
+        initial_impulse: memberEvents.length,
+        trend_development: memberEvents.length,
+        maturity_exhaustion: memberEvents.length,
+        termination_reversal: memberEvents.length
+      };
+      dirGenomes.push({
+        id: gid,
+        runId,
+        name: `\u062E\u0627\u0646\u0648\u0627\u062F\u0647 ${direction === "bullish" ? "\u0635\u0639\u0648\u062F\u06CC" : "\u0646\u0632\u0648\u0644\u06CC"} #${cIdx + 1}`,
+        direction,
+        descriptionFa: `\u0627\u0644\u06AF\u0648\u06CC \u067E\u06CC\u0634\u200C\u0631\u0648\u0646\u062F ${direction === "bullish" ? "\u0635\u0639\u0648\u062F\u06CC" : "\u0646\u0632\u0648\u0644\u06CC"} \u0645\u0628\u062A\u0646\u06CC \u0628\u0631 ${topLabel} \u0648 ${featureIds.length} \u0648\u06CC\u0698\u06AF\u06CC \u0639\u0644\u0651\u06CC (${memberEvents.length} \u0646\u0645\u0648\u0646\u0647 \u062F\u0631 Discovery)`,
+        clusteringMethod,
+        memberCount: memberEvents.length,
+        effectiveSampleSize: effN,
+        medoidEventId: medoidEv.id,
+        featureIds,
+        representativeVector: repVector,
+        representativeSequence: repSeq,
+        featureRanges: featRanges,
+        avgInternalSimilarity: avgSim,
+        symbols: Array.from(new Set(memberEvents.map((e2) => e2.symbol))),
+        timeframes: Array.from(new Set(memberEvents.map((e2) => e2.timeframe))),
+        lifecycleDistribution,
+        discoveryStats: {
+          eventCount: memberEvents.length,
+          avgMovePct,
+          avgMoveAtr,
+          avgDurationBars: avgDur,
+          controlSeparationScore: Number(Math.abs(candidateFeats[0]?.cohensD ?? 0).toFixed(3)),
+          bestFdrQValue: bestFdr
+        },
+        validationStats: null,
+        schemaVersion: TREND_FORENSICS_SCHEMA_VERSION,
+        fingerprint,
+        validityStatus: memberEvents.length < 4 ? "insufficient_data" : "exploratory",
+        instances,
+        createdAt: Date.now()
+      });
+    }
+    const valAssign = /* @__PURE__ */ new Map();
+    for (const ev of valEvents) {
+      const scaled = applyScaler(latestPreSnap.get(ev.id).features, scaler);
+      let bestG = null;
+      let bestD = Infinity;
+      for (const g of dirGenomes) {
+        const d = missingAwareDistance(scaled, g.representativeVector, g.featureIds);
+        if (d < bestD) {
+          bestD = d;
+          bestG = g;
+        }
+      }
+      if (bestG) {
+        assignedGenomeByEventId[ev.id] = bestG.id;
+        const inst = {
+          eventId: ev.id,
+          symbol: ev.symbol,
+          timeframe: ev.timeframe,
+          retrospectiveStartTime: ev.retrospectiveStartTime,
+          firstKnownAt: ev.firstKnownAt,
+          retrospectiveEndTime: ev.retrospectiveEndTime,
+          movePct: ev.movePct,
+          moveAtr: ev.moveAtr,
+          durationBars: ev.durationBars,
+          similarityToMedoid: Number(distanceToSimilarity(bestD).toFixed(3)),
+          splitSegment: ev.splitSegment
+        };
+        bestG.instances.push(inst);
+        const list = valAssign.get(bestG.id) ?? [];
+        list.push(inst);
+        valAssign.set(bestG.id, list);
+      }
+    }
+    for (const g of dirGenomes) {
+      const vList = valAssign.get(g.id) ?? [];
+      if (vList.length > 0) {
+        const vMove = finiteMean(vList.map((v) => v.movePct)) ?? 0;
+        const vAtr = finiteMean(vList.map((v) => v.moveAtr)) ?? 0;
+        const consistency = Math.min(100, Math.round(vList.filter((v) => v.similarityToMedoid >= 0.38).length / vList.length * 100));
+        g.validationStats = {
+          eventCount: vList.length,
+          avgMovePct: Number(vMove.toFixed(3)),
+          avgMoveAtr: Number(vAtr.toFixed(3)),
+          directionConsistencyPct: consistency,
+          blockStabilityPct: consistency
+        };
+        g.validityStatus = vList.length >= 3 && consistency >= 55 && (g.discoveryStats.bestFdrQValue ?? 1) <= 0.15 ? "validated" : vList.length >= 2 && consistency >= 40 ? "candidate" : "weak";
+      }
+      genomes.push(g);
+    }
+  }
+  return { genomes, scalerByDirection, assignedGenomeByEventId };
+}
+
+// src/core/trendForensics/models/patternModels.ts
+var ORDERFLOW_NATIVE_IDS = /* @__PURE__ */ new Set(["takerImbalance1", "takerImbalance3", "orderflowAbsorption"]);
+function sigmoid(x2) {
+  return 1 / (1 + Math.exp(-clamp5(x2, -20, 20)));
+}
+function trainRegularizedLogisticRegression(xs, ys, featureIds, lambda = 0.25, epochs = 120) {
+  const weights = {};
+  for (const fid of featureIds) weights[fid] = 0;
+  let bias = 0;
+  const n = Math.max(1, xs.length);
+  const lr = 0.12;
+  for (let ep = 0; ep < epochs; ep++) {
+    let gBias = 0;
+    const gW = {};
+    for (const fid of featureIds) gW[fid] = 0;
+    for (let i2 = 0; i2 < xs.length; i2++) {
+      let z = bias;
+      const row = xs[i2];
+      for (const fid of featureIds) {
+        const v = row[fid];
+        if (v !== null && v !== void 0 && Number.isFinite(v)) z += weights[fid] * v;
+      }
+      const err = sigmoid(z) - ys[i2];
+      gBias += err;
+      for (const fid of featureIds) {
+        const v = row[fid];
+        if (v !== null && v !== void 0 && Number.isFinite(v)) gW[fid] += err * v;
+      }
+    }
+    bias -= lr * (gBias / n);
+    for (const fid of featureIds) {
+      weights[fid] -= lr * (gW[fid] / n + lambda * weights[fid]);
+    }
+  }
+  return { weights, bias: Number(bias.toFixed(5)) };
+}
+function trainShallowDecisionTree(xs, ys, featureIds, depth = 0, maxDepth = 2) {
+  const pos = ys.reduce((a, b) => a + b, 0);
+  const baseScore = ys.length > 0 ? pos / ys.length : 0.5;
+  if (depth >= maxDepth || ys.length < 8 || pos === 0 || pos === ys.length) {
+    return { kind: "leaf", score: Number(baseScore.toFixed(4)), count: ys.length };
+  }
+  const gini = (arr) => {
+    if (arr.length === 0) return 0;
+    const p = arr.reduce((a, b) => a + b, 0) / arr.length;
+    return 1 - (p * p + (1 - p) * (1 - p));
+  };
+  const parentGini = gini(ys);
+  let bestGain = 0;
+  let bestFeat = null;
+  let bestThr = 0;
+  for (const fid of featureIds) {
+    const vals = xs.map((r2) => r2[fid]).filter((v) => v !== null && v !== void 0 && Number.isFinite(v)).sort((a, b) => a - b);
+    if (vals.length < 6) continue;
+    const candidates = [
+      vals[Math.floor(vals.length * 0.25)],
+      vals[Math.floor(vals.length * 0.5)],
+      vals[Math.floor(vals.length * 0.75)]
+    ];
+    for (const thr of candidates) {
+      const leftY2 = [];
+      const rightY2 = [];
+      for (let i2 = 0; i2 < xs.length; i2++) {
+        const v = xs[i2][fid];
+        if (v === null || v === void 0 || !Number.isFinite(v)) continue;
+        if (v <= thr) leftY2.push(ys[i2]);
+        else rightY2.push(ys[i2]);
+      }
+      if (leftY2.length < 3 || rightY2.length < 3) continue;
+      const tot = leftY2.length + rightY2.length;
+      const gain = parentGini - (leftY2.length / tot * gini(leftY2) + rightY2.length / tot * gini(rightY2));
+      if (gain > bestGain) {
+        bestGain = gain;
+        bestFeat = fid;
+        bestThr = thr;
+      }
+    }
+  }
+  if (!bestFeat || bestGain < 0.015) {
+    return { kind: "leaf", score: Number(baseScore.toFixed(4)), count: ys.length };
+  }
+  const leftX = [];
+  const leftY = [];
+  const rightX = [];
+  const rightY = [];
+  for (let i2 = 0; i2 < xs.length; i2++) {
+    const v = xs[i2][bestFeat];
+    if (v === null || v === void 0 || !Number.isFinite(v)) continue;
+    if (v <= bestThr) {
+      leftX.push(xs[i2]);
+      leftY.push(ys[i2]);
+    } else {
+      rightX.push(xs[i2]);
+      rightY.push(ys[i2]);
+    }
+  }
+  return {
+    kind: "split",
+    featureId: bestFeat,
+    threshold: Number(bestThr.toFixed(4)),
+    left: trainShallowDecisionTree(leftX, leftY, featureIds, depth + 1, maxDepth),
+    right: trainShallowDecisionTree(rightX, rightY, featureIds, depth + 1, maxDepth)
+  };
+}
+function evalDecisionTree(node, row) {
+  if (!node) return 0.5;
+  if (node.kind === "leaf") return clamp5(node.score ?? 0.5, 0, 1);
+  const v = node.featureId ? row[node.featureId] : null;
+  if (v === null || v === void 0 || !Number.isFinite(v)) {
+    const l = evalDecisionTree(node.left, row);
+    const r2 = evalDecisionTree(node.right, row);
+    return (l + r2) / 2;
+  }
+  return v <= (node.threshold ?? 0) ? evalDecisionTree(node.left, row) : evalDecisionTree(node.right, row);
+}
+function scoreModelAtBar(params) {
+  const { artifact, rawFeatures, candles, barIdx } = params;
+  const scaled = applyScaler(rawFeatures, artifact.scaler);
+  switch (artifact.algorithm) {
+    case "prototype_matching": {
+      if (!artifact.prototypeVector) return 0;
+      const d = missingAwareDistance(scaled, artifact.prototypeVector, artifact.featureIds);
+      return distanceToSimilarity(d);
+    }
+    case "sequence_dtw": {
+      const tmpl = artifact.sequenceTemplate;
+      if (!tmpl || tmpl.length < 4) return 0;
+      const seq = extractCausalCloseSequence(candles, barIdx, artifact.sequenceLength ?? tmpl.length);
+      const d = dtwDistanceSakoeChiba(seq, tmpl, artifact.dtwSakoeChibaBand ?? 0.2);
+      return distanceToSimilarity(d * 0.9);
+    }
+    case "rule_based": {
+      const rules = artifact.rules ?? [];
+      if (rules.length === 0) return 0;
+      let totalW = 0;
+      let passedW = 0;
+      for (const r2 of rules) {
+        const w = Math.max(0.1, r2.weight ?? 1);
+        const v = rawFeatures[r2.featureId];
+        if (v === null || v === void 0 || !Number.isFinite(v)) continue;
+        totalW += w;
+        const ok = r2.op === ">" ? v > r2.threshold : r2.op === ">=" ? v >= r2.threshold : r2.op === "<" ? v < r2.threshold : v <= r2.threshold;
+        if (ok) passedW += w;
+      }
+      return totalW > 0 ? clamp5(passedW / totalW, 0, 1) : 0;
+    }
+    case "logistic_regression": {
+      const weights = artifact.weights ?? {};
+      let z = artifact.bias ?? 0;
+      for (const fid of artifact.featureIds) {
+        const v = scaled[fid];
+        if (v !== null && v !== void 0 && Number.isFinite(v)) z += (weights[fid] ?? 0) * v;
+      }
+      return clamp5(sigmoid(z), 0, 1);
+    }
+    case "shallow_decision_tree":
+      return evalDecisionTree(artifact.tree, scaled);
+    default:
+      return 0;
+  }
+}
+function fitModelCalibration(valScores, valLabels) {
+  const n = Math.min(valScores.length, valLabels.length);
+  if (n < 20) {
+    return {
+      isCalibrated: false,
+      method: "none",
+      validationEce: null,
+      validationBrier: null,
+      sampleCount: n,
+      noteFa: "\u0646\u0645\u0648\u0646\u0647 \u0627\u0639\u062A\u0628\u0627\u0631\u0633\u0646\u062C\u06CC \u0628\u0631\u0627\u06CC \u06A9\u0627\u0644\u06CC\u0628\u0631\u0627\u0633\u06CC\u0648\u0646 \u0627\u062D\u062A\u0645\u0627\u0644 \u06A9\u0627\u0641\u06CC \u0646\u06CC\u0633\u062A (\u062D\u062F\u0627\u0642\u0644 \u06F2\u06F0 \u0646\u0645\u0648\u0646\u0647). \u0641\u0642\u0637 \u0627\u0645\u062A\u06CC\u0627\u0632 \u062E\u0627\u0645 \u0634\u0628\u0627\u0647\u062A \u0646\u0645\u0627\u06CC\u0634 \u062F\u0627\u062F\u0647 \u0645\u06CC\u200C\u0634\u0648\u062F."
+    };
+  }
+  const bins = [];
+  const edges = [0, 0.35, 0.5, 0.65, 0.8, 1.01];
+  let ece = 0;
+  let brier = 0;
+  for (let b = 0; b < edges.length - 1; b++) {
+    const lo = edges[b];
+    const hi = edges[b + 1];
+    let cnt = 0;
+    let sumP = 0;
+    let sumY = 0;
+    for (let i2 = 0; i2 < n; i2++) {
+      if (valScores[i2] >= lo && valScores[i2] < hi) {
+        cnt++;
+        sumP += valScores[i2];
+        sumY += valLabels[i2];
+      }
+    }
+    if (cnt > 0) {
+      const avgP = sumP / cnt;
+      const emp = sumY / cnt;
+      ece += cnt / n * Math.abs(avgP - emp);
+      bins.push({
+        scoreMin: Number(lo.toFixed(2)),
+        scoreMax: Number(Math.min(1, hi).toFixed(2)),
+        empProb: Number(emp.toFixed(4)),
+        count: cnt
+      });
+    }
+  }
+  for (let i2 = 0; i2 < n; i2++) {
+    const e2 = valScores[i2] - valLabels[i2];
+    brier += e2 * e2;
+  }
+  brier /= n;
+  const calibrated = bins.length >= 2 && ece <= 0.25;
+  return {
+    isCalibrated: calibrated,
+    method: calibrated ? "isotonic_binned" : "none",
+    bins: calibrated ? bins : void 0,
+    validationEce: Number(ece.toFixed(4)),
+    validationBrier: Number(brier.toFixed(4)),
+    sampleCount: n,
+    noteFa: calibrated ? `\u06A9\u0627\u0644\u06CC\u0628\u0631\u0627\u0633\u06CC\u0648\u0646 \u0627\u0639\u062A\u0628\u0627\u0631\u0633\u0646\u062C\u06CC\u200C\u0634\u062F\u0647 (ECE=${ece.toFixed(3)}, Brier=${brier.toFixed(3)})` : `\u062E\u0637\u0627\u06CC \u06A9\u0627\u0644\u06CC\u0628\u0631\u0627\u0633\u06CC\u0648\u0646 \u0628\u0627\u0644\u0627 \u0627\u0633\u062A (ECE=${ece.toFixed(3)})\u061B \u0641\u0642\u0637 \u0627\u0645\u062A\u06CC\u0627\u0632 \u062E\u0627\u0645 \u0646\u0645\u0627\u06CC\u0634 \u062F\u0627\u062F\u0647 \u0645\u06CC\u200C\u0634\u0648\u062F.`
+  };
+}
+function applyCalibration(rawScore, cal) {
+  if (!cal.isCalibrated || !cal.bins || cal.bins.length === 0) return null;
+  for (const b of cal.bins) {
+    if (rawScore >= b.scoreMin && rawScore <= b.scoreMax) {
+      return Number(clamp5(b.empProb, 0.01, 0.99).toFixed(4));
+    }
+  }
+  return null;
+}
+function checkModelCompatibility(params) {
+  const { modelVersion, targetDatasetId, targetSymbol, targetTimeframe, targetDataTier, availableFeatures } = params;
+  const req = modelVersion.artifact.featureIds;
+  const availSet = new Set(availableFeatures);
+  const missing = req.filter((f3) => !availSet.has(f3));
+  const needsOrderflow = modelVersion.policy.requireDataTier === "orderflow_native" || req.some((f3) => ORDERFLOW_NATIVE_IDS.has(f3));
+  const orderflowMismatch = needsOrderflow && targetDataTier !== "orderflow_native";
+  const timeframeMismatch = modelVersion.sourceTimeframe !== targetTimeframe;
+  const warnings = [];
+  if (orderflowMismatch) {
+    warnings.push("\u0645\u062F\u0644 \u0627\u0632 \u0648\u06CC\u0698\u06AF\u06CC\u200C\u0647\u0627\u06CC Orderflow \u0648\u0627\u0642\u0639\u06CC \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0645\u06CC\u200C\u06A9\u0646\u062F \u0627\u0645\u0627 \u062F\u06CC\u062A\u0627\u0633\u062A \u0645\u0642\u0635\u062F \u0641\u0627\u0642\u062F \u0622\u0646 \u0627\u0633\u062A (\u0639\u062F\u0645 \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u062C\u0639\u0644\u06CC).");
+  }
+  if (missing.length > 0) {
+    warnings.push(`\u0648\u06CC\u0698\u06AF\u06CC\u200C\u0647\u0627\u06CC \u0645\u0641\u0642\u0648\u062F \u062F\u0631 \u0645\u0642\u0635\u062F: ${missing.slice(0, 6).join(", ")}`);
+  }
+  if (timeframeMismatch) {
+    warnings.push(`\u062A\u0641\u0627\u0648\u062A \u062A\u0627\u06CC\u0645\u200C\u0641\u0631\u06CC\u0645: \u0645\u062F\u0644 \u0631\u0648\u06CC ${modelVersion.sourceTimeframe} \u0633\u0627\u062E\u062A\u0647 \u0634\u062F\u0647 \u0648\u0644\u06CC \u0631\u0648\u06CC ${targetTimeframe} \u0627\u062C\u0631\u0627 \u0645\u06CC\u200C\u0634\u0648\u062F.`);
+  }
+  const missingFrac = req.length > 0 ? missing.length / req.length : 0;
+  const compatible = !orderflowMismatch && missingFrac <= 0.35;
+  return {
+    compatible,
+    transferMode: "zero_shot",
+    targetDatasetId,
+    targetSymbol,
+    targetTimeframe,
+    targetDataTier,
+    requiredFeatures: req,
+    availableFeatures: req.filter((f3) => availSet.has(f3)),
+    missingFeatures: missing,
+    orderflowMismatch,
+    timeframeMismatch,
+    warnings,
+    canRunZeroShot: compatible,
+    canRunTargetCalibrated: !orderflowMismatch && missingFrac <= 0.5
+  };
+}
+function buildModelArtifactFromGenome(params) {
+  const { genome, algorithm, candles, featureRows, events, controlIndices, sequenceWindowBars } = params;
+  const featureIds = genome.featureIds;
+  const dirDiscEvents = events.filter(
+    (e2) => e2.direction === genome.direction && e2.splitSegment === "discovery" && e2.retrospectiveStartIdx > 1
+  );
+  const posRaw = dirDiscEvents.map((e2) => featureRows[e2.retrospectiveStartIdx - 1] ?? {});
+  const negRaw = controlIndices.slice(0, Math.max(12, posRaw.length * 2)).map((idx) => featureRows[idx] ?? {});
+  const allDiscRaw = [...posRaw, ...negRaw];
+  const scaler = fitDiscoveryScaler(featureIds, allDiscRaw, "robust_iqr");
+  if (algorithm === "rule_based") {
+    const rules = [];
+    for (const fid of featureIds.slice(0, 5)) {
+      const range = genome.featureRanges[fid];
+      if (!range) continue;
+      rules.push({
+        featureId: fid,
+        op: (genome.representativeVector[fid] ?? 0) >= 0 ? ">=" : "<=",
+        threshold: range.median,
+        weight: 1
+      });
+    }
+    return { algorithm, scaler, featureIds, rules };
+  }
+  if (algorithm === "sequence_dtw") {
+    return {
+      algorithm,
+      scaler,
+      featureIds,
+      sequenceTemplate: genome.representativeSequence,
+      sequenceLength: genome.representativeSequence.length || sequenceWindowBars,
+      dtwSakoeChibaBand: 0.2
+    };
+  }
+  if (algorithm === "logistic_regression") {
+    const xs = allDiscRaw.map((r2) => applyScaler(r2, scaler));
+    const ys = [...posRaw.map(() => 1), ...negRaw.map(() => 0)];
+    const { weights, bias } = trainRegularizedLogisticRegression(xs, ys, featureIds);
+    return { algorithm, scaler, featureIds, weights, bias };
+  }
+  if (algorithm === "shallow_decision_tree") {
+    const xs = allDiscRaw.map((r2) => applyScaler(r2, scaler));
+    const ys = [...posRaw.map(() => 1), ...negRaw.map(() => 0)];
+    const tree = trainShallowDecisionTree(xs, ys, featureIds, 0, 2);
+    return { algorithm, scaler, featureIds, tree };
+  }
+  return {
+    algorithm: "prototype_matching",
+    scaler,
+    featureIds,
+    prototypeVector: genome.representativeVector
+  };
+}
+function computeModelFingerprint(artifact, policy) {
+  return stableFingerprint({
+    schema: TREND_FORENSICS_SCHEMA_VERSION,
+    algorithm: artifact.algorithm,
+    featureIds: artifact.featureIds,
+    scaler: artifact.scaler,
+    policy
+  });
+}
+function generateModelPredictions(params) {
+  const {
+    modelId,
+    modelName,
+    modelVersion,
+    deploymentId,
+    direction,
+    artifact,
+    calibration,
+    policy,
+    datasetId,
+    symbol,
+    timeframe,
+    transferMode,
+    candles,
+    featureRows,
+    atrSeries,
+    isSyntheticData,
+    similarSource
+  } = params;
+  const preds = [];
+  const start = Math.max(25, params.startBarIdx ?? 25);
+  const end = Math.min(candles.length - 1, params.endBarIdx ?? candles.length - 1);
+  let lastTriggerIdx = -9999;
+  for (let i2 = start; i2 <= end; i2++) {
+    const c = candles[i2];
+    if (c.status === "forming") continue;
+    if (i2 - lastTriggerIdx < Math.max(policy.cooldownBars, policy.deduplicationBars)) continue;
+    const rawFeats = featureRows[i2];
+    if (!rawFeats) continue;
+    const rawScore = Number(
+      scoreModelAtBar({ artifact, rawFeatures: rawFeats, candles, barIdx: i2 }).toFixed(4)
+    );
+    if (rawScore < policy.threshold) continue;
+    const atr = atrSeries[i2] ?? c.close * 8e-3;
+    const sign = direction === "bullish" ? 1 : -1;
+    const targetAtrPrice = Number((c.close + sign * atr * policy.successAtrTarget).toFixed(6));
+    const invalidationPrice = Number((c.close - sign * atr * policy.failureAtrStop).toFixed(6));
+    const barMs = i2 > 0 ? Math.max(6e4, c.openTime - candles[i2 - 1].openTime) : 3e5;
+    const expiresAtMs = c.closeTime + barMs * policy.horizonBars;
+    const calibratedProb = applyCalibration(rawScore, calibration);
+    const snapshot = {};
+    for (const fid of artifact.featureIds) {
+      snapshot[fid] = rawFeats[fid] ?? null;
+    }
+    const similarInstances = similarSource ? similarSource.instances.slice(0, 4).map((inst) => ({
+      eventId: inst.eventId,
+      symbol: inst.symbol,
+      timeMs: inst.firstKnownAt,
+      movePct: inst.movePct,
+      similarity: inst.similarityToMedoid
+    })) : [];
+    lastTriggerIdx = i2;
+    preds.push({
+      id: `pred_${modelId}_v${modelVersion}_${datasetId}_${c.closeTime}_${direction[0]}`,
+      deploymentId,
+      modelId,
+      modelVersion,
+      modelName,
+      datasetId,
+      symbol,
+      timeframe,
+      direction,
+      transferMode,
+      triggerBarIdx: i2,
+      triggerTimeMs: c.closeTime,
+      triggerPrice: c.close,
+      atrAtTrigger: Number(atr.toFixed(6)),
+      rawScore,
+      calibratedProbability: calibratedProb,
+      horizonBars: policy.horizonBars,
+      targetAtrPrice,
+      invalidationPrice,
+      expiresAtMs,
+      status: "PENDING",
+      featureSnapshot: snapshot,
+      matchedGenomeId: similarSource?.id ?? null,
+      similarInstances,
+      triggerReasonFa: `\u0627\u0645\u062A\u06CC\u0627\u0632 \u0634\u0628\u0627\u0647\u062A ${rawScore.toFixed(2)} \u2265 \u0622\u0633\u062A\u0627\u0646\u0647 ${policy.threshold.toFixed(2)} (${transferMode === "zero_shot" ? "\u0627\u0646\u062A\u0642\u0627\u0644 \u0645\u0633\u062A\u0642\u06CC\u0645 Zero-Shot" : "\u06A9\u0627\u0644\u06CC\u0628\u0631\u0647\u200C\u0634\u062F\u0647 \u062F\u0631 \u0645\u0642\u0635\u062F"})`,
+      isSyntheticData,
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    });
+  }
+  return preds;
+}
+
+// src/core/trendForensics/resolver/outcomeResolver.ts
+function resolveSinglePrediction(params) {
+  const { prediction, existingOutcome, candles, realEvents = [] } = params;
+  if (existingOutcome) return existingOutcome;
+  if (prediction.status !== "PENDING") return null;
+  let startIdx = -1;
+  for (let i2 = 0; i2 < candles.length; i2++) {
+    if (candles[i2].status === "forming") continue;
+    if (candles[i2].closeTime >= prediction.triggerTimeMs) {
+      startIdx = i2;
+      break;
+    }
+  }
+  if (startIdx < 0) return null;
+  const maxIdx = Math.min(candles.length - 1, startIdx + prediction.horizonBars);
+  const availableBars = maxIdx - startIdx;
+  if (availableBars <= 0) return null;
+  const sign = prediction.direction === "bullish" ? 1 : -1;
+  const entry = prediction.triggerPrice;
+  const atr = Math.max(1e-9, prediction.atrAtTrigger);
+  let mfeAbs = 0;
+  let maeAbs = 0;
+  let resolvedStatus = null;
+  let resolvedIdx = maxIdx;
+  let reasonFa = "";
+  for (let i2 = startIdx + 1; i2 <= maxIdx; i2++) {
+    const c = candles[i2];
+    if (c.status === "forming") continue;
+    if (sign > 0) {
+      mfeAbs = Math.max(mfeAbs, c.high - entry);
+      maeAbs = Math.max(maeAbs, entry - c.low);
+      const hitTarget = c.high >= prediction.targetAtrPrice;
+      const hitStop = c.low <= prediction.invalidationPrice;
+      if (hitTarget && hitStop) {
+        resolvedStatus = c.close >= entry ? "SUCCESS" : "FAILED";
+        resolvedIdx = i2;
+        reasonFa = "\u0628\u0631\u062E\u0648\u0631\u062F \u0647\u0645\u0632\u0645\u0627\u0646 \u0628\u0647 \u0647\u062F\u0641 \u0648 \u062D\u062F \u0627\u0628\u0637\u0627\u0644 \u062F\u0631 \u06CC\u06A9 \u06A9\u0646\u062F\u0644 (\u062A\u0641\u06A9\u06CC\u06A9 \u0628\u0627 \u0642\u06CC\u0645\u062A \u0628\u0633\u062A\u0647 \u0634\u062F\u0646)";
+        break;
+      }
+      if (hitTarget) {
+        resolvedStatus = "SUCCESS";
+        resolvedIdx = i2;
+        reasonFa = `\u0631\u0633\u06CC\u062F\u0646 \u0628\u0647 \u0647\u062F\u0641 \u0635\u0639\u0648\u062F\u06CC ${prediction.targetAtrPrice.toFixed(4)} \u067E\u06CC\u0634 \u0627\u0632 \u067E\u0627\u06CC\u0627\u0646 \u0627\u0641\u0642`;
+        break;
+      }
+      if (hitStop) {
+        resolvedStatus = "FAILED";
+        resolvedIdx = i2;
+        reasonFa = `\u0628\u0631\u062E\u0648\u0631\u062F \u0628\u0647 \u062D\u062F \u0627\u0628\u0637\u0627\u0644 ${prediction.invalidationPrice.toFixed(4)} \u067E\u06CC\u0634 \u0627\u0632 \u0647\u062F\u0641`;
+        break;
+      }
+    } else {
+      mfeAbs = Math.max(mfeAbs, entry - c.low);
+      maeAbs = Math.max(maeAbs, c.high - entry);
+      const hitTarget = c.low <= prediction.targetAtrPrice;
+      const hitStop = c.high >= prediction.invalidationPrice;
+      if (hitTarget && hitStop) {
+        resolvedStatus = c.close <= entry ? "SUCCESS" : "FAILED";
+        resolvedIdx = i2;
+        reasonFa = "\u0628\u0631\u062E\u0648\u0631\u062F \u0647\u0645\u0632\u0645\u0627\u0646 \u0628\u0647 \u0647\u062F\u0641 \u0648 \u062D\u062F \u0627\u0628\u0637\u0627\u0644 \u062F\u0631 \u06CC\u06A9 \u06A9\u0646\u062F\u0644 (\u062A\u0641\u06A9\u06CC\u06A9 \u0628\u0627 \u0642\u06CC\u0645\u062A \u0628\u0633\u062A\u0647 \u0634\u062F\u0646)";
+        break;
+      }
+      if (hitTarget) {
+        resolvedStatus = "SUCCESS";
+        resolvedIdx = i2;
+        reasonFa = `\u0631\u0633\u06CC\u062F\u0646 \u0628\u0647 \u0647\u062F\u0641 \u0646\u0632\u0648\u0644\u06CC ${prediction.targetAtrPrice.toFixed(4)} \u067E\u06CC\u0634 \u0627\u0632 \u067E\u0627\u06CC\u0627\u0646 \u0627\u0641\u0642`;
+        break;
+      }
+      if (hitStop) {
+        resolvedStatus = "FAILED";
+        resolvedIdx = i2;
+        reasonFa = `\u0628\u0631\u062E\u0648\u0631\u062F \u0628\u0647 \u062D\u062F \u0627\u0628\u0637\u0627\u0644 ${prediction.invalidationPrice.toFixed(4)} \u067E\u06CC\u0634 \u0627\u0632 \u0647\u062F\u0641`;
+        break;
+      }
+    }
+  }
+  if (!resolvedStatus && availableBars < prediction.horizonBars) {
+    return null;
+  }
+  const finalClose = candles[resolvedIdx].close;
+  const directedMoveAbs = sign * (finalClose - entry);
+  const finalMovePct = entry > 0 ? directedMoveAbs / entry * 100 : 0;
+  const finalMoveAtr = directedMoveAbs / atr;
+  if (!resolvedStatus) {
+    if (finalMoveAtr >= 0.45) {
+      resolvedStatus = "SUCCESS";
+      reasonFa = `\u067E\u0627\u06CC\u0627\u0646 \u0627\u0641\u0642 \u0628\u0627 \u062D\u0631\u06A9\u062A \u0645\u062B\u0628\u062A ${finalMoveAtr.toFixed(2)} ATR`;
+    } else if (finalMoveAtr <= -0.45) {
+      resolvedStatus = "FAILED";
+      reasonFa = `\u067E\u0627\u06CC\u0627\u0646 \u0627\u0641\u0642 \u0628\u0627 \u062D\u0631\u06A9\u062A \u0645\u0639\u06A9\u0648\u0633 ${finalMoveAtr.toFixed(2)} ATR`;
+    } else {
+      resolvedStatus = "NEUTRAL";
+      reasonFa = `\u067E\u0627\u06CC\u0627\u0646 \u0627\u0641\u0642 \u0628\u062F\u0648\u0646 \u062D\u0631\u06A9\u062A \u062A\u0639\u06CC\u06CC\u0646\u200C\u06A9\u0646\u0646\u062F\u0647 (${finalMoveAtr.toFixed(2)} ATR)`;
+    }
+  }
+  const barMs = startIdx > 0 ? Math.max(6e4, candles[startIdx].openTime - candles[startIdx - 1].openTime) : 3e5;
+  let matchedEvent = null;
+  let bestDelta = Infinity;
+  for (const ev of realEvents) {
+    if (ev.direction !== prediction.direction) continue;
+    const dMs = Math.abs(ev.firstKnownAt - prediction.triggerTimeMs);
+    if (dMs <= barMs * prediction.horizonBars * 1.2 && dMs < bestDelta) {
+      bestDelta = dMs;
+      matchedEvent = ev;
+    }
+  }
+  const leadRetro = matchedEvent ? Number(((matchedEvent.retrospectiveStartTime - prediction.triggerTimeMs) / barMs).toFixed(2)) : null;
+  const leadFirstKnown = matchedEvent ? Number(((matchedEvent.firstKnownAt - prediction.triggerTimeMs) / barMs).toFixed(2)) : null;
+  return {
+    id: `out_${prediction.id}`,
+    predictionId: prediction.id,
+    resolvedStatus,
+    resolvedBarIdx: resolvedIdx,
+    resolvedTimeMs: candles[resolvedIdx].closeTime,
+    resolvedPrice: finalClose,
+    matchedEventId: matchedEvent?.id ?? null,
+    retrospectiveStartTime: matchedEvent?.retrospectiveStartTime ?? null,
+    firstKnownAt: matchedEvent?.firstKnownAt ?? null,
+    leadTimeFromRetroBars: leadRetro,
+    leadTimeFromFirstKnownBars: leadFirstKnown,
+    mfePct: Number((mfeAbs / Math.max(1e-9, entry) * 100).toFixed(3)),
+    maePct: Number((maeAbs / Math.max(1e-9, entry) * 100).toFixed(3)),
+    mfeAtr: Number((mfeAbs / atr).toFixed(3)),
+    maeAtr: Number((maeAbs / atr).toFixed(3)),
+    finalMovePct: Number(finalMovePct.toFixed(3)),
+    finalMoveAtr: Number(finalMoveAtr.toFixed(3)),
+    resolutionReasonFa: reasonFa,
+    resolvedAt: Date.now()
+  };
+}
+function computeRocAuc(scores, labels) {
+  const pos = scores.filter((_, i2) => labels[i2] === 1);
+  const neg = scores.filter((_, i2) => labels[i2] === 0);
+  if (pos.length < 2 || neg.length < 2) return null;
+  let win = 0;
+  for (const p of pos) {
+    for (const n of neg) {
+      if (p > n) win += 1;
+      else if (p === n) win += 0.5;
+    }
+  }
+  return Number((win / (pos.length * neg.length)).toFixed(4));
+}
+function computePrAuc(scores, labels) {
+  const totalPos = labels.reduce((a, b) => a + b, 0);
+  if (totalPos < 2 || scores.length < 4) return null;
+  const pairs = scores.map((s2, i2) => ({ s: s2, y: labels[i2] })).sort((a, b) => b.s - a.s);
+  let tp = 0;
+  let fp = 0;
+  let prevRec = 0;
+  let auc = 0;
+  for (const p of pairs) {
+    if (p.y === 1) tp++;
+    else fp++;
+    const rec = tp / totalPos;
+    const prec = tp / Math.max(1, tp + fp);
+    auc += (rec - prevRec) * prec;
+    prevRec = rec;
+  }
+  return Number(clamp5(auc, 0, 1).toFixed(4));
+}
+function computePredictionMetrics(params) {
+  const {
+    modelId,
+    modelVersion,
+    datasetId,
+    symbol,
+    timeframe,
+    splitSegment,
+    transferMode,
+    predictions,
+    outcomesByPredictionId,
+    realEvents = [],
+    totalBarsInWindow
+  } = params;
+  const statusBreakdown = {
+    PENDING: 0,
+    SUCCESS: 0,
+    FAILED: 0,
+    NEUTRAL: 0,
+    EXPIRED: 0,
+    INVALIDATED: 0
+  };
+  const scores = [];
+  const calProbs = [];
+  const labels = [];
+  const leadFirstKnown = [];
+  const leadRetro = [];
+  const mfeAtrs = [];
+  const maeAtrs = [];
+  const directedMoves = [];
+  const matchedEventIds = /* @__PURE__ */ new Set();
+  for (const p of predictions) {
+    const out = outcomesByPredictionId.get(p.id);
+    const st = out ? out.resolvedStatus : p.status;
+    statusBreakdown[st]++;
+    if (!out) continue;
+    mfeAtrs.push(out.mfeAtr);
+    maeAtrs.push(out.maeAtr);
+    directedMoves.push(out.finalMovePct);
+    if (out.leadTimeFromFirstKnownBars !== null) leadFirstKnown.push(out.leadTimeFromFirstKnownBars);
+    if (out.leadTimeFromRetroBars !== null) leadRetro.push(out.leadTimeFromRetroBars);
+    if (out.matchedEventId && out.resolvedStatus === "SUCCESS") matchedEventIds.add(out.matchedEventId);
+    if (out.resolvedStatus === "SUCCESS" || out.resolvedStatus === "FAILED") {
+      const y = out.resolvedStatus === "SUCCESS" ? 1 : 0;
+      labels.push(y);
+      scores.push(p.rawScore);
+      calProbs.push(p.calibratedProbability ?? p.rawScore);
+    }
+  }
+  const tp = statusBreakdown.SUCCESS;
+  const fp = statusBreakdown.FAILED;
+  const evaluated = tp + fp;
+  const precision = evaluated > 0 ? Number((tp / evaluated).toFixed(4)) : null;
+  const totalReal = realEvents.length;
+  const trueTrendRecall = totalReal > 0 ? Number((matchedEventIds.size / totalReal).toFixed(4)) : null;
+  const recall = trueTrendRecall ?? (predictions.length > 0 ? Number((tp / Math.max(1, predictions.length)).toFixed(4)) : null);
+  const f1 = precision !== null && recall !== null && precision + recall > 0 ? Number((2 * precision * recall / (precision + recall)).toFixed(4)) : null;
+  const falseAlarmsPer1000Bars = totalBarsInWindow > 0 ? Number((fp / totalBarsInWindow * 1e3).toFixed(2)) : null;
+  let brierScore = null;
+  let logLoss = null;
+  let ece = null;
+  if (calProbs.length >= 4 && predictions.some((p) => p.calibratedProbability !== null)) {
+    let bSum = 0;
+    let llSum = 0;
+    for (let i2 = 0; i2 < calProbs.length; i2++) {
+      const pr = clamp5(calProbs[i2], 5e-3, 0.995);
+      const y = labels[i2];
+      bSum += (pr - y) * (pr - y);
+      llSum += -(y * Math.log(pr) + (1 - y) * Math.log(1 - pr));
+    }
+    brierScore = Number((bSum / calProbs.length).toFixed(4));
+    logLoss = Number((llSum / calProbs.length).toFixed(4));
+    let eSum = 0;
+    const edges = [0, 0.4, 0.6, 0.8, 1.01];
+    for (let b = 0; b < edges.length - 1; b++) {
+      const idxs = calProbs.map((v, idx) => v >= edges[b] && v < edges[b + 1] ? idx : -1).filter((i2) => i2 >= 0);
+      if (idxs.length === 0) continue;
+      const avgP = idxs.reduce((a, i2) => a + calProbs[i2], 0) / idxs.length;
+      const avgY = idxs.reduce((a, i2) => a + labels[i2], 0) / idxs.length;
+      eSum += idxs.length / calProbs.length * Math.abs(avgP - avgY);
+    }
+    ece = Number(eSum.toFixed(4));
+  }
+  let blockStabilityPct = null;
+  const resolvedPreds = predictions.filter((p) => {
+    const o = outcomesByPredictionId.get(p.id);
+    return o && (o.resolvedStatus === "SUCCESS" || o.resolvedStatus === "FAILED");
+  }).sort((a, b) => a.triggerTimeMs - b.triggerTimeMs);
+  if (resolvedPreds.length >= 6) {
+    const blocks = resolvedPreds.length >= 12 ? 3 : 2;
+    let good = 0;
+    for (let b = 0; b < blocks; b++) {
+      const slice = resolvedPreds.slice(
+        Math.floor(b * resolvedPreds.length / blocks),
+        Math.floor((b + 1) * resolvedPreds.length / blocks)
+      );
+      const ok = slice.filter((p) => outcomesByPredictionId.get(p.id)?.resolvedStatus === "SUCCESS").length;
+      if (ok / Math.max(1, slice.length) >= 0.45) good++;
+    }
+    blockStabilityPct = Number((good / blocks * 100).toFixed(1));
+  }
+  const nEff = computeEffectiveSampleSize(
+    predictions.map((p) => p.triggerBarIdx).sort((a, b) => a - b),
+    Math.max(4, predictions[0]?.horizonBars ?? 12)
+  );
+  return {
+    id: `met_${modelId}_v${modelVersion}_${datasetId}_${splitSegment}`,
+    modelId,
+    modelVersion,
+    datasetId,
+    symbol,
+    timeframe,
+    splitSegment,
+    transferMode,
+    sampleCount: predictions.length,
+    effectiveSampleSize: nEff,
+    statusBreakdown,
+    predictionMetrics: {
+      precision,
+      recall,
+      f1,
+      prAuc: computePrAuc(scores, labels),
+      rocAuc: computeRocAuc(scores, labels),
+      brierScore,
+      logLoss,
+      calibrationErrorEce: ece,
+      falsePositiveRate: evaluated > 0 ? Number((fp / evaluated).toFixed(4)) : null,
+      falseAlarmsPer1000Bars,
+      trueTrendRecall,
+      meanLeadTimeBars: finiteMean(leadFirstKnown) !== null ? Number(finiteMean(leadFirstKnown).toFixed(2)) : null,
+      medianLeadTimeBars: medianOf2(leadFirstKnown) !== null ? Number(medianOf2(leadFirstKnown).toFixed(2)) : null,
+      meanRetroLeadTimeBars: finiteMean(leadRetro) !== null ? Number(finiteMean(leadRetro).toFixed(2)) : null,
+      blockStabilityPct,
+      avgMfeAtr: finiteMean(mfeAtrs) !== null ? Number(finiteMean(mfeAtrs).toFixed(3)) : null,
+      avgMaeAtr: finiteMean(maeAtrs) !== null ? Number(finiteMean(maeAtrs).toFixed(3)) : null
+    },
+    directionalProxyNoteFa: "\u0627\u06CC\u0646 \u0645\u0639\u06CC\u0627\u0631 \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u062A\u063A\u06CC\u06CC\u0631 \u0642\u06CC\u0645\u062A \u0647\u0645\u200C\u062C\u0647\u062A \u062F\u0631 \u067E\u0627\u06CC\u0627\u0646 \u0627\u0641\u0642 \u067E\u06CC\u0634\u200C\u0628\u06CC\u0646\u06CC \u0627\u0633\u062A \u0648 \u0628\u0647\u200C\u0647\u06CC\u0686\u200C\u0648\u062C\u0647 \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646 \u0628\u06A9\u200C\u062A\u0633\u062A \u0648\u0627\u0642\u0639\u06CC \u0645\u0639\u0627\u0645\u0644\u0627\u062A\u06CC (\u0628\u0627 \u06A9\u0627\u0631\u0645\u0632\u062F/\u0627\u0633\u0644\u06CC\u067E\u06CC\u062C) \u0646\u06CC\u0633\u062A.",
+    avgDirectedMovePct: finiteMean(directedMoves) !== null ? Number(finiteMean(directedMoves).toFixed(3)) : null,
+    evaluatedAt: Date.now()
+  };
+}
+
+// src/core/trendForensics/segmentation/trendSegmentation.ts
+function computeOlsSlopeTStat(closes, startIdx, endIdx) {
+  const n = endIdx - startIdx + 1;
+  if (n < 3) return { slopePctPerBar: 0, tStat: 0 };
+  const xMean = (n - 1) / 2;
+  let ySum = 0;
+  const ys = new Array(n);
+  for (let i2 = 0; i2 < n; i2++) {
+    const c = closes[startIdx + i2];
+    const y = c > 0 ? Math.log(c) : 0;
+    ys[i2] = y;
+    ySum += y;
+  }
+  const yMean = ySum / n;
+  let sxx = 0;
+  let sxy = 0;
+  for (let i2 = 0; i2 < n; i2++) {
+    const dx = i2 - xMean;
+    sxx += dx * dx;
+    sxy += dx * (ys[i2] - yMean);
+  }
+  if (sxx <= 1e-12) return { slopePctPerBar: 0, tStat: 0 };
+  const beta = sxy / sxx;
+  let rss = 0;
+  for (let i2 = 0; i2 < n; i2++) {
+    const pred = yMean + beta * (i2 - xMean);
+    const err = ys[i2] - pred;
+    rss += err * err;
+  }
+  const df = Math.max(1, n - 2);
+  const seBeta = Math.sqrt(Math.max(1e-16, rss / df) / sxx);
+  const tStat = seBeta > 1e-12 ? beta / seBeta : 0;
+  return { slopePctPerBar: beta * 100, tStat };
+}
+function detectTrendScanning(candles, cfg) {
+  const n = candles.length;
+  if (n < 15) return [];
+  const closes = candles.map((c) => c.close);
+  const horizons = cfg.trendScanningHorizons.filter((h2) => h2 >= 4);
+  if (horizons.length === 0) return [];
+  const minT = cfg.trendScanningMinTStat;
+  const maxH = Math.max(...horizons);
+  const detections = [];
+  let i2 = 0;
+  while (i2 < n - Math.min(...horizons)) {
+    let bestT = 0;
+    let bestAbsT = 0;
+    let bestEnd = i2;
+    for (const h2 of horizons) {
+      const end = Math.min(n - 1, i2 + h2);
+      if (end - i2 + 1 < 4) continue;
+      const { tStat } = computeOlsSlopeTStat(closes, i2, end);
+      if (Math.abs(tStat) > bestAbsT) {
+        bestAbsT = Math.abs(tStat);
+        bestT = tStat;
+        bestEnd = end;
+      }
+    }
+    if (bestAbsT >= minT && bestEnd - i2 >= Math.max(3, Math.floor(cfg.minSegmentBars * 0.75))) {
+      const direction = bestT > 0 ? "bullish" : "bearish";
+      const firstKnownIdx = Math.min(n - 1, i2 + Math.min(...horizons));
+      detections.push({
+        method: "trend_scanning",
+        direction,
+        retrospectiveStartIdx: i2,
+        retrospectiveStartTime: candles[i2].openTime,
+        firstKnownIdx,
+        firstKnownAt: candles[firstKnownIdx].closeTime,
+        retrospectiveEndIdx: bestEnd,
+        retrospectiveEndTime: candles[bestEnd].closeTime,
+        endConfirmedAt: candles[Math.min(n - 1, bestEnd)].closeTime,
+        isLabelOnly: true,
+        strengthScore: clamp5(bestAbsT / 5, 0, 1),
+        tStat: Number(bestT.toFixed(3)),
+        exitReason: "ols_horizon_end"
+      });
+      i2 = Math.max(i2 + Math.max(3, Math.floor(cfg.minSegmentBars / 2)), bestEnd - Math.floor(maxH * 0.25));
+    } else {
+      i2 += 2;
+    }
+  }
+  return detections;
+}
+function detectDirectionalChange(candles, atr, cfg) {
+  const n = candles.length;
+  if (n < 10) return [];
+  const detections = [];
+  const getThreshold = (idx, refPrice) => {
+    const a = atr[idx];
+    const atrFrac = a !== null && refPrice > 0 ? a * cfg.directionalChangeAtrMult / refPrice : 0;
+    const minFrac = cfg.directionalChangeMinPct / 100;
+    return Math.max(minFrac, atrFrac);
+  };
+  let mode = "init";
+  let extPrice = candles[0].close;
+  let extIdx = 0;
+  let activeStartIdx = 0;
+  let activeConfirmIdx = 0;
+  for (let i2 = 1; i2 < n; i2++) {
+    const c = candles[i2];
+    const thr = getThreshold(i2, extPrice);
+    if (mode === "init") {
+      if (c.high >= extPrice * (1 + thr)) {
+        mode = "bullish";
+        activeStartIdx = extIdx;
+        activeConfirmIdx = i2;
+        extPrice = c.high;
+        extIdx = i2;
+      } else if (c.low <= extPrice * (1 - thr)) {
+        mode = "bearish";
+        activeStartIdx = extIdx;
+        activeConfirmIdx = i2;
+        extPrice = c.low;
+        extIdx = i2;
+      } else if (c.high > extPrice) {
+        extPrice = c.high;
+        extIdx = i2;
+      } else if (c.low < extPrice) {
+        extPrice = c.low;
+        extIdx = i2;
+      }
+      continue;
+    }
+    if (mode === "bullish") {
+      if (c.high >= extPrice) {
+        extPrice = c.high;
+        extIdx = i2;
+      } else if (c.low <= extPrice * (1 - thr)) {
+        if (extIdx - activeStartIdx >= cfg.minSegmentBars) {
+          const move = Math.abs(candles[extIdx].high - candles[activeStartIdx].low) / Math.max(1e-9, candles[activeStartIdx].low);
+          detections.push({
+            method: "directional_change",
+            direction: "bullish",
+            retrospectiveStartIdx: activeStartIdx,
+            retrospectiveStartTime: candles[activeStartIdx].openTime,
+            firstKnownIdx: activeConfirmIdx,
+            firstKnownAt: candles[activeConfirmIdx].closeTime,
+            retrospectiveEndIdx: extIdx,
+            retrospectiveEndTime: candles[extIdx].closeTime,
+            endConfirmedAt: c.closeTime,
+            isLabelOnly: false,
+            strengthScore: clamp5(move / (thr * 2.5), 0, 1),
+            tStat: null,
+            exitReason: "dc_reversal"
+          });
+        }
+        mode = "bearish";
+        activeStartIdx = extIdx;
+        activeConfirmIdx = i2;
+        extPrice = c.low;
+        extIdx = i2;
+      }
+    } else {
+      if (c.low <= extPrice) {
+        extPrice = c.low;
+        extIdx = i2;
+      } else if (c.high >= extPrice * (1 + thr)) {
+        if (extIdx - activeStartIdx >= cfg.minSegmentBars) {
+          const move = Math.abs(candles[activeStartIdx].high - candles[extIdx].low) / Math.max(1e-9, candles[activeStartIdx].high);
+          detections.push({
+            method: "directional_change",
+            direction: "bearish",
+            retrospectiveStartIdx: activeStartIdx,
+            retrospectiveStartTime: candles[activeStartIdx].openTime,
+            firstKnownIdx: activeConfirmIdx,
+            firstKnownAt: candles[activeConfirmIdx].closeTime,
+            retrospectiveEndIdx: extIdx,
+            retrospectiveEndTime: candles[extIdx].closeTime,
+            endConfirmedAt: c.closeTime,
+            isLabelOnly: false,
+            strengthScore: clamp5(move / (thr * 2.5), 0, 1),
+            tStat: null,
+            exitReason: "dc_reversal"
+          });
+        }
+        mode = "bullish";
+        activeStartIdx = extIdx;
+        activeConfirmIdx = i2;
+        extPrice = c.high;
+        extIdx = i2;
+      }
+    }
+  }
+  if (mode !== "init" && extIdx - activeStartIdx >= cfg.minSegmentBars) {
+    detections.push({
+      method: "directional_change",
+      direction: mode,
+      retrospectiveStartIdx: activeStartIdx,
+      retrospectiveStartTime: candles[activeStartIdx].openTime,
+      firstKnownIdx: activeConfirmIdx,
+      firstKnownAt: candles[activeConfirmIdx].closeTime,
+      retrospectiveEndIdx: extIdx,
+      retrospectiveEndTime: candles[extIdx].closeTime,
+      endConfirmedAt: candles[n - 1].closeTime,
+      isLabelOnly: false,
+      strengthScore: 0.5,
+      tStat: null,
+      exitReason: "series_end"
+    });
+  }
+  return detections;
+}
+function detectChangePoints(candles, cfg) {
+  const n = candles.length;
+  if (n < cfg.minSegmentBars * 2 + 2) return [];
+  const rets = new Array(n).fill(0);
+  for (let i2 = 1; i2 < n; i2++) {
+    const prev = candles[i2 - 1].close;
+    const curr = candles[i2].close;
+    rets[i2] = prev > 0 && curr > 0 ? Math.log(curr / prev) : 0;
+  }
+  const pref = new Array(n + 1).fill(0);
+  const prefSq = new Array(n + 1).fill(0);
+  for (let i2 = 0; i2 < n; i2++) {
+    pref[i2 + 1] = pref[i2] + rets[i2];
+    prefSq[i2 + 1] = prefSq[i2] + rets[i2] * rets[i2];
+  }
+  const segCost = (lo, hi) => {
+    const len = hi - lo;
+    if (len <= 1) return 0;
+    const sum = pref[hi] - pref[lo];
+    const sq = prefSq[hi] - prefSq[lo];
+    return Math.max(0, sq - sum * sum / len);
+  };
+  const globalVar = Math.max(1e-10, segCost(1, n) / Math.max(1, n - 1));
+  const penalty = globalVar * Math.log(Math.max(4, n)) * cfg.changePointPenalty;
+  const minSeg = Math.max(4, cfg.minSegmentBars);
+  const breakpoints = /* @__PURE__ */ new Set([0, n - 1]);
+  const stack = [[0, n]];
+  let splits = 0;
+  const maxSplits = Math.min(80, Math.floor(n / minSeg));
+  while (stack.length > 0 && splits < maxSplits) {
+    const [lo, hi] = stack.pop();
+    if (hi - lo < minSeg * 2) continue;
+    const baseCost = segCost(lo, hi);
+    let bestGain = 0;
+    let bestIdx = -1;
+    const step = hi - lo > 400 ? 2 : 1;
+    for (let k = lo + minSeg; k <= hi - minSeg; k += step) {
+      const gain = baseCost - (segCost(lo, k) + segCost(k, hi));
+      if (gain > bestGain) {
+        bestGain = gain;
+        bestIdx = k;
+      }
+    }
+    if (bestIdx > 0 && bestGain > penalty) {
+      breakpoints.add(bestIdx);
+      stack.push([lo, bestIdx], [bestIdx, hi]);
+      splits++;
+    }
+  }
+  const sortedBp = Array.from(breakpoints).sort((a, b) => a - b);
+  const closes = candles.map((c) => c.close);
+  const detections = [];
+  for (let b = 0; b < sortedBp.length - 1; b++) {
+    const s2 = sortedBp[b];
+    const e2 = sortedBp[b + 1];
+    if (e2 - s2 < minSeg) continue;
+    const netRet = candles[s2].close > 0 ? (candles[e2].close - candles[s2].close) / candles[s2].close : 0;
+    if (Math.abs(netRet) * 100 < cfg.minEventMovePct * 0.7) continue;
+    const { tStat } = computeOlsSlopeTStat(closes, s2, e2);
+    const direction = netRet >= 0 ? "bullish" : "bearish";
+    const firstKnownIdx = Math.min(e2, s2 + minSeg);
+    detections.push({
+      method: "change_point",
+      direction,
+      retrospectiveStartIdx: s2,
+      retrospectiveStartTime: candles[s2].openTime,
+      firstKnownIdx,
+      firstKnownAt: candles[firstKnownIdx].closeTime,
+      retrospectiveEndIdx: e2,
+      retrospectiveEndTime: candles[e2].closeTime,
+      endConfirmedAt: candles[Math.min(n - 1, e2)].closeTime,
+      isLabelOnly: true,
+      strengthScore: clamp5(Math.abs(tStat) / 4.5, 0, 1),
+      tStat: Number(tStat.toFixed(3)),
+      exitReason: "change_point_shift"
+    });
+  }
+  return detections;
+}
+function detectTripleBarrierEvents(candles, atr, cfg) {
+  const n = candles.length;
+  if (n < 12) return [];
+  const detections = [];
+  const step = Math.max(2, Math.floor(cfg.minSegmentBars * 0.75));
+  let i2 = 0;
+  while (i2 < n - cfg.minSegmentBars) {
+    const entry = candles[i2].close;
+    const a = atr[i2];
+    if (!Number.isFinite(entry) || entry <= 0 || a === null || a <= 0) {
+      i2 += step;
+      continue;
+    }
+    const upper = entry + a * cfg.tripleBarrierAtrMult;
+    const lower2 = entry - a * cfg.tripleBarrierAtrMult;
+    const maxEnd = Math.min(n - 1, i2 + cfg.tripleBarrierMaxBars);
+    let hitDir = null;
+    let hitIdx = maxEnd;
+    let exitReason = "vertical_barrier";
+    for (let j = i2 + 1; j <= maxEnd; j++) {
+      const hitUp = candles[j].high >= upper;
+      const hitDn = candles[j].low <= lower2;
+      if (hitUp && hitDn) {
+        hitDir = candles[j].close >= entry ? "bullish" : "bearish";
+        hitIdx = j;
+        exitReason = "both_barriers_close_tiebreak";
+        break;
+      }
+      if (hitUp) {
+        hitDir = "bullish";
+        hitIdx = j;
+        exitReason = "upper_barrier";
+        break;
+      }
+      if (hitDn) {
+        hitDir = "bearish";
+        hitIdx = j;
+        exitReason = "lower_barrier";
+        break;
+      }
+    }
+    if (hitDir && hitIdx - i2 >= Math.max(2, Math.floor(cfg.minSegmentBars * 0.5))) {
+      detections.push({
+        method: "triple_barrier",
+        direction: hitDir,
+        retrospectiveStartIdx: i2,
+        retrospectiveStartTime: candles[i2].openTime,
+        firstKnownIdx: hitIdx,
+        firstKnownAt: candles[hitIdx].closeTime,
+        retrospectiveEndIdx: hitIdx,
+        retrospectiveEndTime: candles[hitIdx].closeTime,
+        endConfirmedAt: candles[hitIdx].closeTime,
+        isLabelOnly: true,
+        strengthScore: clamp5((cfg.tripleBarrierMaxBars - (hitIdx - i2)) / cfg.tripleBarrierMaxBars + 0.3, 0, 1),
+        tStat: null,
+        exitReason
+      });
+      i2 = Math.max(i2 + step, hitIdx);
+    } else {
+      i2 += step;
+    }
+  }
+  return detections;
+}
+function computeSwingCountsAndPullbacks(candles, startIdx, endIdx, direction) {
+  let hhCount = 0;
+  let hlCount = 0;
+  let lhCount = 0;
+  let llCount = 0;
+  let prevSwingHigh = null;
+  let prevSwingLow = null;
+  for (let i2 = startIdx + 1; i2 < endIdx; i2++) {
+    const isHigh = candles[i2].high >= candles[i2 - 1].high && candles[i2].high >= candles[i2 + 1].high;
+    const isLow = candles[i2].low <= candles[i2 - 1].low && candles[i2].low <= candles[i2 + 1].low;
+    if (isHigh) {
+      if (prevSwingHigh !== null) {
+        if (candles[i2].high > prevSwingHigh) hhCount++;
+        else if (candles[i2].high < prevSwingHigh) lhCount++;
+      }
+      prevSwingHigh = candles[i2].high;
+    }
+    if (isLow) {
+      if (prevSwingLow !== null) {
+        if (candles[i2].low > prevSwingLow) hlCount++;
+        else if (candles[i2].low < prevSwingLow) llCount++;
+      }
+      prevSwingLow = candles[i2].low;
+    }
+  }
+  let runningExt = direction === "bullish" ? candles[startIdx].low : candles[startIdx].high;
+  let maxPullbackPct = 0;
+  let inPullback = false;
+  let currentPbMax = 0;
+  const pullbacks = [];
+  for (let i2 = startIdx + 1; i2 <= endIdx; i2++) {
+    if (direction === "bullish") {
+      if (candles[i2].high >= runningExt) {
+        if (inPullback && currentPbMax > 0.1) pullbacks.push(currentPbMax);
+        runningExt = candles[i2].high;
+        inPullback = false;
+        currentPbMax = 0;
+      } else {
+        const dd = (runningExt - candles[i2].low) / Math.max(1e-9, runningExt) * 100;
+        if (dd > 0.08) {
+          inPullback = true;
+          currentPbMax = Math.max(currentPbMax, dd);
+          maxPullbackPct = Math.max(maxPullbackPct, dd);
+        }
+      }
+    } else {
+      if (candles[i2].low <= runningExt) {
+        if (inPullback && currentPbMax > 0.1) pullbacks.push(currentPbMax);
+        runningExt = candles[i2].low;
+        inPullback = false;
+        currentPbMax = 0;
+      } else {
+        const dd = (candles[i2].high - runningExt) / Math.max(1e-9, runningExt) * 100;
+        if (dd > 0.08) {
+          inPullback = true;
+          currentPbMax = Math.max(currentPbMax, dd);
+          maxPullbackPct = Math.max(maxPullbackPct, dd);
+        }
+      }
+    }
+  }
+  if (inPullback && currentPbMax > 0.1) pullbacks.push(currentPbMax);
+  return {
+    hhCount,
+    hlCount,
+    lhCount,
+    llCount,
+    maxPullbackPct: Number(maxPullbackPct.toFixed(3)),
+    pullbackCount: pullbacks.length,
+    avgPullbackDepthPct: Number((finiteMean(pullbacks) ?? 0).toFixed(3))
+  };
+}
+function runTrendSegmentation(params) {
+  const { candles, config } = params;
+  const n = candles.length;
+  const atrSeries = computeWilderAtr(candles, 14);
+  const closes = candles.map((c) => c.close);
+  const methodCounts = {
+    trend_scanning: 0,
+    directional_change: 0,
+    change_point: 0,
+    triple_barrier: 0
+  };
+  const allDetections = [];
+  const enabled = new Set(config.enabledMethods);
+  if (enabled.has("trend_scanning")) {
+    const res = detectTrendScanning(candles, config);
+    methodCounts.trend_scanning = res.length;
+    allDetections.push(...res);
+  }
+  if (enabled.has("directional_change")) {
+    const res = detectDirectionalChange(candles, atrSeries, config);
+    methodCounts.directional_change = res.length;
+    allDetections.push(...res);
+  }
+  if (enabled.has("change_point")) {
+    const res = detectChangePoints(candles, config);
+    methodCounts.change_point = res.length;
+    allDetections.push(...res);
+  }
+  if (enabled.has("triple_barrier")) {
+    const res = detectTripleBarrierEvents(candles, atrSeries, config);
+    methodCounts.triple_barrier = res.length;
+    allDetections.push(...res);
+  }
+  allDetections.sort((a, b) => a.retrospectiveStartIdx - b.retrospectiveStartIdx);
+  const used = new Array(allDetections.length).fill(false);
+  const events = [];
+  const totalMethodsEvaluated = Math.max(1, enabled.size);
+  const segmentForIdx = (idx) => {
+    if (idx <= params.discoveryEndIdx) return "discovery";
+    if (idx <= params.validationEndIdx) return "validation";
+    return "holdout";
+  };
+  const anchorOrder = allDetections.map((d, idx) => ({ d, idx })).sort((a, b) => {
+    const aScore = a.d.method === "directional_change" ? 0 : 1;
+    const bScore = b.d.method === "directional_change" ? 0 : 1;
+    if (aScore !== bScore) return aScore - bScore;
+    return a.d.retrospectiveStartIdx - b.d.retrospectiveStartIdx;
+  });
+  for (const { d: anchor, idx: anchorIdx } of anchorOrder) {
+    if (used[anchorIdx]) continue;
+    used[anchorIdx] = true;
+    const group = [anchor];
+    const methodsSeen = /* @__PURE__ */ new Set([anchor.method]);
+    let oppositeVotes = 0;
+    for (let j = 0; j < allDetections.length; j++) {
+      if (used[j]) continue;
+      const cand = allDetections[j];
+      const startClose = Math.abs(cand.retrospectiveStartIdx - anchor.retrospectiveStartIdx) <= config.consensusToleranceBars;
+      const overlapStart = Math.max(cand.retrospectiveStartIdx, anchor.retrospectiveStartIdx);
+      const overlapEnd = Math.min(cand.retrospectiveEndIdx, anchor.retrospectiveEndIdx);
+      const minDur = Math.max(1, Math.min(anchor.retrospectiveEndIdx - anchor.retrospectiveStartIdx, cand.retrospectiveEndIdx - cand.retrospectiveStartIdx));
+      const strongOverlap = (overlapEnd - overlapStart) / minDur >= 0.4;
+      if (!startClose && !strongOverlap) continue;
+      if (cand.direction === anchor.direction) {
+        if (!methodsSeen.has(cand.method)) {
+          group.push(cand);
+          methodsSeen.add(cand.method);
+          used[j] = true;
+        }
+      } else {
+        oppositeVotes++;
+      }
+    }
+    const agreementCount = methodsSeen.size;
+    if (agreementCount < config.consensusMinAgreement) continue;
+    const dc = group.find((g) => g.method === "directional_change");
+    const starts = group.map((g) => g.retrospectiveStartIdx).sort((a, b) => a - b);
+    const ends = group.map((g) => g.retrospectiveEndIdx).sort((a, b) => a - b);
+    const firstKnowns = group.map((g) => g.firstKnownIdx).sort((a, b) => a - b);
+    const startIdx = clamp5(Math.round(dc ? dc.retrospectiveStartIdx : starts[Math.floor(starts.length / 2)]), 0, n - 1);
+    const endIdx = clamp5(Math.round(dc ? dc.retrospectiveEndIdx : ends[Math.floor(ends.length / 2)]), startIdx + 1, n - 1);
+    const firstKnownIdx = clamp5(
+      Math.round(dc ? dc.firstKnownIdx : Math.min(...firstKnowns)),
+      startIdx,
+      endIdx
+    );
+    const startPrice = anchor.direction === "bullish" ? candles[startIdx].low : candles[startIdx].high;
+    const endPrice = anchor.direction === "bullish" ? candles[endIdx].high : candles[endIdx].low;
+    const moveAbs = Math.abs(endPrice - startPrice);
+    const movePct = startPrice > 0 ? moveAbs / startPrice * 100 : 0;
+    const atrStart = atrSeries[startIdx] ?? atrSeries[firstKnownIdx] ?? startPrice * 5e-3;
+    const moveAtr = atrStart > 0 ? moveAbs / atrStart : 0;
+    if (movePct < config.minEventMovePct || moveAtr < config.minEventMoveAtr) continue;
+    const duplicate = events.some(
+      (ev) => ev.direction === anchor.direction && Math.abs(ev.retrospectiveStartIdx - startIdx) <= Math.max(3, Math.floor(config.minSegmentBars * 0.8))
+    );
+    if (duplicate) continue;
+    let mfeAbs = 0;
+    let maeAbs = 0;
+    for (let k = startIdx; k <= endIdx; k++) {
+      if (anchor.direction === "bullish") {
+        mfeAbs = Math.max(mfeAbs, candles[k].high - candles[startIdx].close);
+        maeAbs = Math.max(maeAbs, candles[startIdx].close - candles[k].low);
+      } else {
+        mfeAbs = Math.max(mfeAbs, candles[startIdx].close - candles[k].low);
+        maeAbs = Math.max(maeAbs, candles[k].high - candles[startIdx].close);
+      }
+    }
+    const baseC = Math.max(1e-9, candles[startIdx].close);
+    const { slopePctPerBar, tStat } = computeOlsSlopeTStat(closes, startIdx, endIdx);
+    const er = computePathEfficiency(candles, endIdx, Math.max(2, endIdx - startIdx)) ?? 0;
+    const structure = computeSwingCountsAndPullbacks(candles, startIdx, endIdx, anchor.direction);
+    const startDeltaBars = starts[starts.length - 1] - starts[0];
+    const confirmationDeltaBars = firstKnowns[firstKnowns.length - 1] - firstKnowns[0];
+    const directionAgreementPct = Number(
+      (agreementCount / Math.max(1, agreementCount + oppositeVotes) * 100).toFixed(1)
+    );
+    const avgStrength = finiteMean(group.map((g) => g.strengthScore)) ?? 0.5;
+    const consensusConfidence = Number(
+      clamp5(
+        0.55 * (agreementCount / totalMethodsEvaluated) + 0.25 * (directionAgreementPct / 100) + 0.2 * avgStrength,
+        0,
+        1
+      ).toFixed(3)
+    );
+    const eventId = `te_${params.runId}_${events.length + 1}_${anchor.direction[0]}`;
+    events.push({
+      id: eventId,
+      runId: params.runId,
+      datasetId: params.datasetId,
+      symbol: params.symbol,
+      timeframe: params.timeframe,
+      direction: anchor.direction,
+      retrospectiveStartIdx: startIdx,
+      retrospectiveStartTime: candles[startIdx].openTime,
+      firstKnownIdx,
+      firstKnownAt: candles[firstKnownIdx].closeTime,
+      retrospectiveEndIdx: endIdx,
+      retrospectiveEndTime: candles[endIdx].closeTime,
+      endConfirmedAt: Math.max(...group.map((g) => g.endConfirmedAt)),
+      startPrice,
+      endPrice,
+      firstKnownPrice: candles[firstKnownIdx].close,
+      durationBars: endIdx - startIdx,
+      confirmationLagBars: firstKnownIdx - startIdx,
+      movePct: Number(movePct.toFixed(3)),
+      moveAtr: Number(moveAtr.toFixed(3)),
+      slopePerBarPct: Number(slopePctPerBar.toFixed(4)),
+      tStat: Number.isFinite(tStat) ? Number(tStat.toFixed(3)) : null,
+      pathEfficiency: Number(er.toFixed(3)),
+      mfePct: Number((mfeAbs / baseC * 100).toFixed(3)),
+      maePct: Number((maeAbs / baseC * 100).toFixed(3)),
+      mfeAtr: Number((atrStart > 0 ? mfeAbs / atrStart : 0).toFixed(3)),
+      maeAtr: Number((atrStart > 0 ? maeAbs / atrStart : 0).toFixed(3)),
+      maxPullbackPct: structure.maxPullbackPct,
+      pullbackCount: structure.pullbackCount,
+      avgPullbackDepthPct: structure.avgPullbackDepthPct,
+      hhCount: structure.hhCount,
+      hlCount: structure.hlCount,
+      lhCount: structure.lhCount,
+      llCount: structure.llCount,
+      volatilityAtrPct: Number((atrStart / baseC * 100).toFixed(3)),
+      exitReason: dc?.exitReason ?? anchor.exitReason,
+      agreementCount,
+      totalMethodsEvaluated,
+      agreedMethods: Array.from(methodsSeen),
+      directionAgreementPct,
+      startDeltaBars,
+      confirmationDeltaBars,
+      consensusConfidence,
+      splitSegment: segmentForIdx(firstKnownIdx),
+      dataTier: params.dataTier,
+      isSyntheticData: params.isSyntheticData,
+      genomeId: null,
+      methodDetections: group
+    });
+  }
+  events.sort((a, b) => a.retrospectiveStartIdx - b.retrospectiveStartIdx);
+  return { events, methodCounts, atrSeries };
+}
+
+// src/core/trendForensics/snapshots/anatomy.ts
+function countMissing(features) {
+  let miss = 0;
+  for (const v of Object.values(features)) {
+    if (v === null || v === void 0 || !Number.isFinite(v)) miss++;
+  }
+  return miss;
+}
+function buildTrendStageSnapshots(params) {
+  const { runId, events, candles, featureRows, preTrendOffsets } = params;
+  const snapshots = [];
+  const n = candles.length;
+  if (n === 0) return snapshots;
+  const makeSnap = (event, stage, offsetBars, barIdx) => {
+    if (barIdx < 0 || barIdx >= n) return null;
+    const feats = featureRows[barIdx];
+    if (!feats) return null;
+    return {
+      id: `snap_${event.id}_${stage}_${offsetBars}`,
+      runId,
+      eventId: event.id,
+      isControl: false,
+      direction: event.direction,
+      stage,
+      offsetBars,
+      barIdx,
+      barTimeMs: candles[barIdx].openTime,
+      observedCloseTimeMs: candles[barIdx].closeTime,
+      features: { ...feats },
+      missingFeatureCount: countMissing(feats),
+      splitSegment: event.splitSegment
+    };
+  };
+  for (const ev of events) {
+    for (const off of preTrendOffsets) {
+      const safeOff = off < 0 ? off : -Math.abs(off || 1);
+      const barIdx = ev.retrospectiveStartIdx + safeOff;
+      if (barIdx >= 0 && barIdx < ev.retrospectiveStartIdx) {
+        const snap = makeSnap(ev, "pre_trend", safeOff, barIdx);
+        if (snap) snapshots.push(snap);
+      }
+    }
+    const dur = Math.max(1, ev.retrospectiveEndIdx - ev.retrospectiveStartIdx);
+    const earlySnap = makeSnap(ev, "early_trigger", ev.firstKnownIdx - ev.retrospectiveStartIdx, ev.firstKnownIdx);
+    if (earlySnap) snapshots.push(earlySnap);
+    const impIdx = Math.min(ev.retrospectiveEndIdx, ev.retrospectiveStartIdx + Math.max(1, Math.round(dur * 0.25)));
+    const impSnap = makeSnap(ev, "initial_impulse", impIdx - ev.retrospectiveStartIdx, impIdx);
+    if (impSnap) snapshots.push(impSnap);
+    const devIdx = Math.min(ev.retrospectiveEndIdx, ev.retrospectiveStartIdx + Math.max(2, Math.round(dur * 0.55)));
+    const devSnap = makeSnap(ev, "trend_development", devIdx - ev.retrospectiveStartIdx, devIdx);
+    if (devSnap) snapshots.push(devSnap);
+    const matIdx = Math.min(ev.retrospectiveEndIdx, ev.retrospectiveStartIdx + Math.max(2, Math.round(dur * 0.85)));
+    const matSnap = makeSnap(ev, "maturity_exhaustion", matIdx - ev.retrospectiveStartIdx, matIdx);
+    if (matSnap) snapshots.push(matSnap);
+    const termSnap = makeSnap(ev, "termination_reversal", dur, ev.retrospectiveEndIdx);
+    if (termSnap) snapshots.push(termSnap);
+  }
+  return snapshots;
+}
+
+// src/core/trendForensics/controls/matchedControls.ts
+function buildMatchedControls(params) {
+  const { runId, events, candles, featureRows, atrSeries, discoveryEndIdx, validationEndIdx } = params;
+  const n = candles.length;
+  const cooldown = params.cooldownBars ?? 8;
+  const controls = [];
+  const controlSnapshots = [];
+  if (n < 30 || events.length === 0) return { controls, controlSnapshots };
+  const blocked = new Uint8Array(n);
+  for (const ev of events) {
+    const lo = Math.max(0, ev.retrospectiveStartIdx - cooldown);
+    const hi = Math.min(n - 1, ev.retrospectiveEndIdx + cooldown);
+    for (let i2 = lo; i2 <= hi; i2++) blocked[i2] = 1;
+  }
+  const atrTertiles = computeCausalAtrTertiles(atrSeries, 120);
+  const tertileNum = (t2) => t2 === "low" ? 0 : t2 === "high" ? 2 : 1;
+  const sessionNum = (s2) => s2 === "00-08" ? 0 : s2 === "08-16" ? 1 : 2;
+  const volumeBandAt = (idx) => {
+    const vr = featureRows[idx]?.volumeRatio;
+    if (vr === null || vr === void 0 || !Number.isFinite(vr)) return 1;
+    if (vr < 0.75) return 0;
+    if (vr > 1.35) return 2;
+    return 1;
+  };
+  const usedControlBars = new Uint8Array(n);
+  const segFor = (idx) => {
+    if (idx <= discoveryEndIdx) return "discovery";
+    if (idx <= validationEndIdx) return "validation";
+    return "holdout";
+  };
+  const candidatesByKey = /* @__PURE__ */ new Map();
+  for (let i2 = 24; i2 < n - 12; i2 += 2) {
+    if (blocked[i2]) continue;
+    const tert = tertileNum(atrTertiles[i2]);
+    const sess = sessionNum(getUtcSessionBlock(candles[i2].closeTime));
+    const volB = volumeBandAt(i2);
+    const key = `${segFor(i2)}:${tert}:${sess}:${volB}`;
+    let list = candidatesByKey.get(key);
+    if (!list) {
+      list = [];
+      candidatesByKey.set(key, list);
+    }
+    list.push(i2);
+  }
+  for (const ev of events) {
+    const refIdx = Math.max(0, ev.retrospectiveStartIdx - 1);
+    const tert = tertileNum(atrTertiles[refIdx]);
+    const sess = sessionNum(getUtcSessionBlock(candles[refIdx].closeTime));
+    const volB = volumeBandAt(refIdx);
+    const seg = ev.splitSegment;
+    const keysToTry = [
+      `${seg}:${tert}:${sess}:${volB}`,
+      `${seg}:${tert}:${sess}:0`,
+      `${seg}:${tert}:${sess}:1`,
+      `${seg}:${tert}:${sess}:2`,
+      `${seg}:${tert}:0:${volB}`,
+      `${seg}:${tert}:1:${volB}`,
+      `${seg}:${tert}:2:${volB}`,
+      `${seg}:${tert}:3:${volB}`
+    ];
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    const refAtr = featureRows[refIdx]?.atrPct ?? 0;
+    const refVol = featureRows[refIdx]?.volumeRatio ?? 1;
+    for (let kIdx = 0; kIdx < keysToTry.length; kIdx++) {
+      const pool = candidatesByKey.get(keysToTry[kIdx]);
+      if (!pool || pool.length === 0) continue;
+      const relaxPenalty = kIdx === 0 ? 0 : kIdx <= 3 ? 0.35 : 0.7;
+      for (let p = 0; p < pool.length; p++) {
+        const cIdx = pool[p];
+        if (usedControlBars[cIdx]) continue;
+        const cAtr = featureRows[cIdx]?.atrPct ?? 0;
+        const cVol = featureRows[cIdx]?.volumeRatio ?? 1;
+        const dist = Math.abs(cAtr - refAtr) / Math.max(0.05, Math.abs(refAtr)) + 0.5 * Math.abs(cVol - refVol) + relaxPenalty;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = cIdx;
+        }
+      }
+      if (bestIdx >= 0 && kIdx === 0) break;
+    }
+    if (bestIdx >= 0) {
+      usedControlBars[bestIdx] = 1;
+      for (let j = Math.max(0, bestIdx - 3); j <= Math.min(n - 1, bestIdx + 3); j++) {
+        usedControlBars[j] = 1;
+      }
+      const feats = featureRows[bestIdx] ?? {};
+      let missing = 0;
+      for (const v of Object.values(feats)) {
+        if (v === null || v === void 0 || !Number.isFinite(v)) missing++;
+      }
+      controls.push({
+        eventId: ev.id,
+        controlBarIdx: bestIdx,
+        controlTimeMs: candles[bestIdx].closeTime,
+        direction: ev.direction,
+        priorVolTertile: tert,
+        utcSessionBlock: sess,
+        volumeBand: volB,
+        matchDistance: Number(bestDist.toFixed(4)),
+        features: { ...feats }
+      });
+      controlSnapshots.push({
+        id: `ctrl_${ev.id}_pre_trend_-1`,
+        runId,
+        eventId: ev.id,
+        isControl: true,
+        direction: ev.direction,
+        stage: "pre_trend",
+        offsetBars: -1,
+        barIdx: bestIdx,
+        barTimeMs: candles[bestIdx].openTime,
+        observedCloseTimeMs: candles[bestIdx].closeTime,
+        features: { ...feats },
+        missingFeatureCount: missing,
+        splitSegment: seg
+      });
+    }
+  }
+  return { controls, controlSnapshots };
+}
+
+// src/core/trendForensics/statistics/discoveryStats.ts
+function erf(x2) {
+  const sign = x2 < 0 ? -1 : 1;
+  const ax = Math.abs(x2);
+  const t2 = 1 / (1 + 0.3275911 * ax);
+  const y = 1 - ((((1.061405429 * t2 - 1.453152027) * t2 + 1.421413741) * t2 - 0.284496736) * t2 + 0.254829592) * t2 * Math.exp(-ax * ax);
+  return sign * y;
+}
+function welchApproxPValue(xs, ys) {
+  if (xs.length < 3 || ys.length < 3) return null;
+  const mx = finiteMean(xs);
+  const my = finiteMean(ys);
+  const sx = finiteStd(xs, mx);
+  const sy = finiteStd(ys, my);
+  if (mx === null || my === null || sx === null || sy === null) return null;
+  const se = Math.sqrt(sx * sx / xs.length + sy * sy / ys.length);
+  if (se <= 1e-12) return mx === my ? 1 : 1e-4;
+  const z = Math.abs(mx - my) / se;
+  const p = 1 - erf(z / Math.SQRT2);
+  return Math.max(1e-6, Math.min(1, p));
+}
+function computeCohensD(xs, ys) {
+  if (xs.length < 2 || ys.length < 2) return null;
+  const mx = finiteMean(xs);
+  const my = finiteMean(ys);
+  const sx = finiteStd(xs, mx);
+  const sy = finiteStd(ys, my);
+  if (mx === null || my === null || sx === null || sy === null) return null;
+  const df = Math.max(1, xs.length + ys.length - 2);
+  const pooledVar = ((xs.length - 1) * sx * sx + (ys.length - 1) * sy * sy) / df;
+  const pooledStd = Math.sqrt(Math.max(1e-12, pooledVar));
+  if (pooledStd <= 1e-9) return 0;
+  return (mx - my) / pooledStd;
+}
+function computeCliffsDelta(xs, ys) {
+  if (xs.length === 0 || ys.length === 0) return null;
+  const xStep = Math.max(1, Math.ceil(xs.length / 80));
+  const yStep = Math.max(1, Math.ceil(ys.length / 80));
+  let greater = 0;
+  let less = 0;
+  let pairs = 0;
+  for (let i2 = 0; i2 < xs.length; i2 += xStep) {
+    for (let j = 0; j < ys.length; j += yStep) {
+      if (xs[i2] > ys[j]) greater++;
+      else if (xs[i2] < ys[j]) less++;
+      pairs++;
+    }
+  }
+  return pairs > 0 ? (greater - less) / pairs : null;
+}
+function applyBenjaminiHochbergFdr(pValues) {
+  const valid = [];
+  for (let i2 = 0; i2 < pValues.length; i2++) {
+    const p = pValues[i2];
+    if (p !== null && Number.isFinite(p)) {
+      valid.push({ idx: i2, p: Math.max(0, Math.min(1, p)) });
+    }
+  }
+  const out = new Array(pValues.length).fill(null);
+  const m2 = valid.length;
+  if (m2 === 0) return out;
+  valid.sort((a, b) => a.p - b.p);
+  const qTemp = new Array(m2);
+  let minSoFar = 1;
+  for (let k = m2 - 1; k >= 0; k--) {
+    const rank = k + 1;
+    const rawQ = valid[k].p * m2 / rank;
+    minSoFar = Math.min(minSoFar, rawQ);
+    qTemp[k] = Math.max(0, Math.min(1, minSoFar));
+  }
+  for (let k = 0; k < m2; k++) {
+    out[valid[k].idx] = Number(qTemp[k].toFixed(5));
+  }
+  return out;
+}
+function blockBootstrapDiffCi(xs, ys, resamples, seed) {
+  if (xs.length < 4 || ys.length < 4) return { low: null, high: null };
+  const rng = createMulberry32(seed);
+  const bx = Math.max(1, Math.min(4, Math.floor(xs.length / 4)));
+  const by = Math.max(1, Math.min(4, Math.floor(ys.length / 4)));
+  const diffs = [];
+  const drawMean = (arr, blockLen) => {
+    let sum = 0;
+    let cnt = 0;
+    const maxStart = Math.max(0, arr.length - blockLen);
+    while (cnt < arr.length) {
+      const start = Math.floor(rng() * (maxStart + 1));
+      for (let k = 0; k < blockLen && cnt < arr.length; k++) {
+        sum += arr[start + k];
+        cnt++;
+      }
+    }
+    return sum / Math.max(1, cnt);
+  };
+  const runs = Math.min(240, Math.max(40, resamples));
+  for (let r2 = 0; r2 < runs; r2++) {
+    diffs.push(drawMean(xs, bx) - drawMean(ys, by));
+  }
+  diffs.sort((a, b) => a - b);
+  const lo = quantileSorted2(diffs, 0.025);
+  const hi = quantileSorted2(diffs, 0.975);
+  return {
+    low: lo !== null ? Number(lo.toFixed(4)) : null,
+    high: hi !== null ? Number(hi.toFixed(4)) : null
+  };
+}
+function computeBlockSignStability(trendPairs, controlMedian, overallDiff) {
+  if (trendPairs.length < 6 || controlMedian === null || Math.abs(overallDiff) < 1e-9) {
+    return { stabilityPct: 0, blocksCount: 0 };
+  }
+  const sorted = [...trendPairs].sort((a, b) => a.timeMs - b.timeMs);
+  const blocksCount = sorted.length >= 12 ? 4 : 3;
+  const targetSign = overallDiff >= 0 ? 1 : -1;
+  let matching = 0;
+  let validBlocks = 0;
+  for (let b = 0; b < blocksCount; b++) {
+    const lo = Math.floor(b * sorted.length / blocksCount);
+    const hi = Math.floor((b + 1) * sorted.length / blocksCount);
+    const slice = sorted.slice(lo, hi).map((p) => p.val);
+    if (slice.length < 2) continue;
+    validBlocks++;
+    const m2 = finiteMean(slice);
+    if (m2 !== null && (m2 - controlMedian) * targetSign > 0) matching++;
+  }
+  return {
+    stabilityPct: validBlocks > 0 ? Number((matching / validBlocks * 100).toFixed(1)) : 0,
+    blocksCount: validBlocks
+  };
+}
+function computeTrendFeatureStatistics(params) {
+  const { catalog, trendSnapshots, controlSnapshots, preTrendOffsets, fdrAlpha, bootstrapResamples, seed } = params;
+  const stages = [
+    "pre_trend",
+    "early_trigger",
+    "initial_impulse",
+    "trend_development",
+    "maturity_exhaustion",
+    "termination_reversal"
+  ];
+  const directions = ["bullish", "bearish"];
+  const hasDisc = trendSnapshots.some((s2) => s2.splitSegment === "discovery");
+  const tSnaps = hasDisc ? trendSnapshots.filter((s2) => s2.splitSegment === "discovery") : trendSnapshots;
+  const cSnaps = hasDisc ? controlSnapshots.filter((s2) => s2.splitSegment === "discovery") : controlSnapshots;
+  const featureStats = [];
+  for (const direction of directions) {
+    const dirControls = cSnaps.filter((s2) => s2.direction === direction);
+    for (const stage of stages) {
+      const stageSnaps = tSnaps.filter((s2) => s2.direction === direction && s2.stage === stage);
+      const mainSnaps = stage === "pre_trend" ? stageSnaps.filter((s2) => s2.offsetBars === Math.max(...preTrendOffsets)) : stageSnaps;
+      for (let fIdx = 0; fIdx < catalog.length; fIdx++) {
+        const meta = catalog[fIdx];
+        const tPairs = [];
+        for (const s2 of mainSnaps) {
+          const v = s2.features[meta.id];
+          if (v !== null && v !== void 0 && Number.isFinite(v)) {
+            tPairs.push({ timeMs: s2.observedCloseTimeMs, barIdx: s2.barIdx, val: v });
+          }
+        }
+        const cVals = [];
+        for (const s2 of dirControls) {
+          const v = s2.features[meta.id];
+          if (v !== null && v !== void 0 && Number.isFinite(v)) {
+            cVals.push(v);
+          }
+        }
+        const totalAttempted = mainSnaps.length;
+        const missingRatePct = totalAttempted > 0 ? Number(((totalAttempted - tPairs.length) / totalAttempted * 100).toFixed(1)) : 100;
+        let unavailableReason = null;
+        if (meta.requiresDerivatives) {
+          unavailableReason = "\u062F\u0627\u062F\u0647 \u0648\u0627\u0642\u0639\u06CC \u0645\u0634\u062A\u0642\u0627\u062A (Funding/OI) \u062F\u0631 \u062F\u06CC\u062A\u0627\u0633\u062A \u0645\u0648\u062C\u0648\u062F \u0646\u06CC\u0633\u062A";
+        } else if (meta.requiresOrderflowNative && tPairs.length === 0) {
+          unavailableReason = "\u062F\u06CC\u062A\u0627\u0633\u062A \u0641\u0627\u0642\u062F \u062F\u0627\u062F\u0647 \u0628\u0648\u0645\u06CC Orderflow \u0627\u0633\u062A (\u0639\u062F\u0645 \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u0628\u0627 CLV)";
+        } else if (meta.requiresCrossAsset && tPairs.length === 0) {
+          unavailableReason = "\u0646\u0645\u0627\u062F \u06A9\u0645\u06A9\u06CC \u0647\u0645\u200C\u0632\u0645\u0627\u0646 \u0627\u0646\u062A\u062E\u0627\u0628 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A";
+        } else if (tPairs.length < 4 || cVals.length < 4) {
+          unavailableReason = "\u0646\u0645\u0648\u0646\u0647 \u06A9\u0627\u0641\u06CC \u0628\u0631\u0627\u06CC \u0622\u0632\u0645\u0648\u0646 \u0622\u0645\u0627\u0631\u06CC \u0645\u0648\u062C\u0648\u062F \u0646\u06CC\u0633\u062A";
+        }
+        const tVals = tPairs.map((p) => p.val);
+        const sortedT = [...tVals].sort((a, b) => a - b);
+        const trendMean = finiteMean(tVals);
+        const trendStd = finiteStd(tVals, trendMean);
+        const controlMean = finiteMean(cVals);
+        const controlStd = finiteStd(cVals, controlMean);
+        const controlMedian = medianOf2(cVals);
+        const effN = tPairs.length > 0 ? computeEffectiveSampleSize(
+          tPairs.map((p) => p.barIdx).sort((a, b) => a - b),
+          6
+        ) : 0;
+        let cohensD = null;
+        let cliffsDelta = null;
+        let ciLow = null;
+        let ciHigh = null;
+        let pValue = null;
+        let blockStabilityPct = 0;
+        let blocksCount = 0;
+        if (!unavailableReason) {
+          cohensD = computeCohensD(tVals, cVals);
+          cliffsDelta = computeCliffsDelta(tVals, cVals);
+          const boot = blockBootstrapDiffCi(tVals, cVals, bootstrapResamples, seed + fIdx * 13);
+          ciLow = boot.low;
+          ciHigh = boot.high;
+          pValue = welchApproxPValue(tVals, cVals);
+          const diff = (trendMean ?? 0) - (controlMean ?? 0);
+          const stab = computeBlockSignStability(tPairs, controlMedian, diff);
+          blockStabilityPct = stab.stabilityPct;
+          blocksCount = stab.blocksCount;
+        }
+        const permutationImportance = cohensD !== null && Number.isFinite(cohensD) ? Number(Math.min(1, Math.abs(cohensD) * 0.45 * (blockStabilityPct / 100)).toFixed(3)) : null;
+        featureStats.push({
+          featureId: meta.id,
+          labelFa: meta.labelFa,
+          group: meta.group,
+          direction,
+          stage,
+          offsetBars: stage === "pre_trend" ? Math.max(...preTrendOffsets) : null,
+          rawN: tVals.length,
+          controlN: cVals.length,
+          effectiveN: effN,
+          missingRatePct,
+          trendMean: trendMean !== null ? Number(trendMean.toFixed(4)) : null,
+          trendMedian: medianOf2(tVals) !== null ? Number(medianOf2(tVals).toFixed(4)) : null,
+          trendStd: trendStd !== null ? Number(trendStd.toFixed(4)) : null,
+          trendP25: quantileSorted2(sortedT, 0.25) !== null ? Number(quantileSorted2(sortedT, 0.25).toFixed(4)) : null,
+          trendP75: quantileSorted2(sortedT, 0.75) !== null ? Number(quantileSorted2(sortedT, 0.75).toFixed(4)) : null,
+          controlMean: controlMean !== null ? Number(controlMean.toFixed(4)) : null,
+          controlMedian: controlMedian !== null ? Number(controlMedian.toFixed(4)) : null,
+          controlStd: controlStd !== null ? Number(controlStd.toFixed(4)) : null,
+          cohensD: cohensD !== null ? Number(cohensD.toFixed(3)) : null,
+          cliffsDelta: cliffsDelta !== null ? Number(cliffsDelta.toFixed(3)) : null,
+          ciLow,
+          ciHigh,
+          pValue: pValue !== null ? Number(pValue.toFixed(5)) : null,
+          fdrQValue: null,
+          fdrSignificant: false,
+          blockStabilityPct,
+          blocksCount,
+          permutationImportance,
+          // Honest inference labeling: descriptive association only (never falsely claim causality)
+          inferenceLevel: stage === "pre_trend" ? "association" : "association",
+          unavailableReason
+        });
+      }
+    }
+  }
+  const qValues = applyBenjaminiHochbergFdr(featureStats.map((fs6) => fs6.pValue));
+  let fdrSurvivorsCount = 0;
+  for (let i2 = 0; i2 < featureStats.length; i2++) {
+    featureStats[i2].fdrQValue = qValues[i2];
+    const sig = qValues[i2] !== null && qValues[i2] <= fdrAlpha;
+    featureStats[i2].fdrSignificant = sig;
+    if (sig && featureStats[i2].stage === "pre_trend") {
+      fdrSurvivorsCount++;
+    }
+  }
+  const anatomies = [];
+  for (const direction of directions) {
+    const dirControls = cSnaps.filter((s2) => s2.direction === direction);
+    for (const stage of stages) {
+      const stageStats = featureStats.filter((fs6) => fs6.direction === direction && fs6.stage === stage && fs6.unavailableReason === null).sort((a, b) => Math.abs(b.cohensD ?? 0) - Math.abs(a.cohensD ?? 0));
+      const topFeatures = stageStats.slice(0, 12);
+      const stageSnapsForEff = stage === "pre_trend" ? tSnaps.filter((s2) => s2.direction === direction && s2.stage === "pre_trend" && s2.offsetBars === Math.max(...preTrendOffsets)) : tSnaps.filter((s2) => s2.direction === direction && s2.stage === stage);
+      const sampleCount = stageSnapsForEff.length;
+      const stageEffN = sampleCount > 0 ? computeEffectiveSampleSize(
+        stageSnapsForEff.map((s2) => s2.barIdx).sort((a, b) => a - b),
+        6
+      ) : 0;
+      let preTrendTrajectory;
+      if (stage === "pre_trend" && topFeatures.length > 0) {
+        const focusFeats = topFeatures.slice(0, 5);
+        preTrendTrajectory = [];
+        for (const off of preTrendOffsets) {
+          const offSnaps = tSnaps.filter(
+            (s2) => s2.direction === direction && s2.stage === "pre_trend" && s2.offsetBars === off
+          );
+          for (const ff of focusFeats) {
+            const tv = offSnaps.map((s2) => s2.features[ff.featureId]).filter((v) => v !== null && v !== void 0 && Number.isFinite(v));
+            const cv = dirControls.map((s2) => s2.features[ff.featureId]).filter((v) => v !== null && v !== void 0 && Number.isFinite(v));
+            preTrendTrajectory.push({
+              offsetBars: off,
+              featureId: ff.featureId,
+              labelFa: ff.labelFa,
+              trendMedian: medianOf2(tv) !== null ? Number(medianOf2(tv).toFixed(4)) : null,
+              controlMedian: medianOf2(cv) !== null ? Number(medianOf2(cv).toFixed(4)) : null,
+              cohensD: computeCohensD(tv, cv) !== null ? Number(computeCohensD(tv, cv).toFixed(3)) : null
+            });
+          }
+        }
+      }
+      anatomies.push({
+        stage,
+        labelFa: TREND_STAGE_LABELS_FA[stage].label,
+        descriptionFa: TREND_STAGE_LABELS_FA[stage].desc,
+        direction,
+        sampleCount,
+        effectiveSampleSize: stageEffN,
+        topFeatures,
+        preTrendTrajectory
+      });
+    }
+  }
+  return { featureStats, anatomies, fdrSurvivorsCount };
+}
+
+// src/core/trendForensics/optimizer/forensicsOptimizer.ts
+function runTrendForensicsOptimizer(params) {
+  const started = Date.now();
+  const { datasetId, symbol, timeframe, dataTier, candlesNoHoldout, baseConfig } = params;
+  const closed = candlesNoHoldout.filter((c) => c.status !== "forming");
+  const n = closed.length;
+  const discoveryEndIdx = Math.floor(n * 0.72);
+  const validationEndIdx = n - 1;
+  const rng = createMulberry32(params.seed ?? baseConfig.seed + 911);
+  const budget = Math.max(6, Math.min(18, Math.round(params.budget ?? 10)));
+  const featMatrix = buildForensicsFeatureMatrix({
+    candles: closed,
+    timeframe,
+    dataTier,
+    symbol,
+    datasetId
+  });
+  const dcGrid = [1.8, 2.2, 2.8, 3.3];
+  const agreeGrid = [2, 3];
+  const thrGrid = [0.54, 0.62, 0.7, 0.78];
+  const horizonGrid = [12, 18, 24, 32];
+  const clusterGrid = [2, 3, 4];
+  const evaluated = [];
+  const seenKeys = /* @__PURE__ */ new Set();
+  for (let i2 = 0; i2 < budget * 2 && evaluated.length < budget; i2++) {
+    const patch = {
+      directionalChangeAtrMult: dcGrid[Math.floor(rng() * dcGrid.length)],
+      consensusMinAgreement: agreeGrid[Math.floor(rng() * agreeGrid.length)],
+      matchingThreshold: thrGrid[Math.floor(rng() * thrGrid.length)],
+      forecastHorizonBars: horizonGrid[Math.floor(rng() * horizonGrid.length)],
+      clusterCount: clusterGrid[Math.floor(rng() * clusterGrid.length)],
+      sequenceWindowBars: baseConfig.sequenceWindowBars
+    };
+    const key = JSON.stringify(patch);
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    const seg = runTrendSegmentation({
+      runId: `opt_${i2}`,
+      datasetId,
+      symbol,
+      timeframe,
+      candles: closed,
+      config: {
+        ...baseConfig.segmentation,
+        directionalChangeAtrMult: patch.directionalChangeAtrMult,
+        consensusMinAgreement: Math.min(patch.consensusMinAgreement, baseConfig.segmentation.enabledMethods.length)
+      },
+      dataTier,
+      isSyntheticData: false,
+      discoveryEndIdx,
+      validationEndIdx
+    });
+    if (seg.events.length < 4) continue;
+    const snaps = buildTrendStageSnapshots({
+      runId: `opt_${i2}`,
+      events: seg.events,
+      candles: closed,
+      featureRows: featMatrix.rows,
+      preTrendOffsets: [-1]
+    });
+    const { controls, controlSnapshots } = buildMatchedControls({
+      runId: `opt_${i2}`,
+      events: seg.events,
+      candles: closed,
+      featureRows: featMatrix.rows,
+      atrSeries: seg.atrSeries,
+      discoveryEndIdx,
+      validationEndIdx
+    });
+    const stats = computeTrendFeatureStatistics({
+      catalog: featMatrix.catalog,
+      trendSnapshots: snaps,
+      controlSnapshots,
+      preTrendOffsets: [-1],
+      fdrAlpha: baseConfig.fdrAlpha,
+      bootstrapResamples: 40,
+      seed: baseConfig.seed + i2
+    });
+    const genRes = discoverTrendGenomes({
+      runId: `opt_${i2}`,
+      candles: closed,
+      events: seg.events,
+      trendSnapshots: snaps,
+      featureStats: stats.featureStats,
+      clusteringMethod: baseConfig.clusteringMethod,
+      clusterCount: patch.clusterCount,
+      sequenceWindowBars: patch.sequenceWindowBars,
+      seed: baseConfig.seed + i2
+    });
+    if (genRes.genomes.length === 0) continue;
+    const topGenome = [...genRes.genomes].sort((a, b) => b.memberCount - a.memberCount)[0];
+    const artifact = buildModelArtifactFromGenome({
+      genome: topGenome,
+      algorithm: "prototype_matching",
+      candles: closed,
+      featureRows: featMatrix.rows,
+      events: seg.events,
+      controlIndices: controls.map((c) => c.controlBarIdx),
+      sequenceWindowBars: patch.sequenceWindowBars
+    });
+    const preds = generateModelPredictions({
+      modelId: `opt_m_${i2}`,
+      modelName: topGenome.name,
+      modelVersion: 1,
+      deploymentId: null,
+      direction: topGenome.direction,
+      artifact,
+      calibration: {
+        isCalibrated: false,
+        method: "none",
+        validationEce: null,
+        validationBrier: null,
+        sampleCount: 0,
+        noteFa: ""
+      },
+      policy: {
+        threshold: patch.matchingThreshold,
+        cooldownBars: baseConfig.cooldownBars,
+        deduplicationBars: baseConfig.cooldownBars,
+        invalidationAtrMult: baseConfig.failureAtrStop,
+        horizonBars: patch.forecastHorizonBars,
+        successAtrTarget: baseConfig.successAtrTarget,
+        failureAtrStop: baseConfig.failureAtrStop,
+        requireDataTier: "any"
+      },
+      datasetId,
+      symbol,
+      timeframe,
+      transferMode: "zero_shot",
+      candles: closed,
+      featureRows: featMatrix.rows,
+      atrSeries: seg.atrSeries,
+      isSyntheticData: false
+    });
+    const outcomes = /* @__PURE__ */ new Map();
+    for (const p of preds) {
+      const o = resolveSinglePrediction({ prediction: p, candles: closed, realEvents: seg.events });
+      if (o) outcomes.set(p.id, o);
+    }
+    const discPreds = preds.filter((p) => p.triggerBarIdx <= discoveryEndIdx);
+    const valPreds = preds.filter((p) => p.triggerBarIdx > discoveryEndIdx);
+    const discEvents = seg.events.filter((e2) => e2.splitSegment === "discovery");
+    const valEvents = seg.events.filter((e2) => e2.splitSegment === "validation");
+    const discMet = computePredictionMetrics({
+      modelId: `opt_m_${i2}`,
+      modelVersion: 1,
+      datasetId,
+      symbol,
+      timeframe,
+      splitSegment: "discovery",
+      transferMode: "in_sample",
+      predictions: discPreds,
+      outcomesByPredictionId: outcomes,
+      realEvents: discEvents,
+      totalBarsInWindow: Math.max(1, discoveryEndIdx)
+    });
+    const valMet = computePredictionMetrics({
+      modelId: `opt_m_${i2}`,
+      modelVersion: 1,
+      datasetId,
+      symbol,
+      timeframe,
+      splitSegment: "validation",
+      transferMode: "in_sample",
+      predictions: valPreds,
+      outcomesByPredictionId: outcomes,
+      realEvents: valEvents,
+      totalBarsInWindow: Math.max(1, n - discoveryEndIdx)
+    });
+    const f1 = valMet.predictionMetrics.f1 ?? discMet.predictionMetrics.f1 ?? 0;
+    const recall = valMet.predictionMetrics.recall ?? discMet.predictionMetrics.recall ?? 0;
+    const falseAlarm = valMet.predictionMetrics.falseAlarmsPer1000Bars ?? 25;
+    const stability = valMet.predictionMetrics.blockStabilityPct ?? discMet.predictionMetrics.blockStabilityPct ?? 0;
+    const discF1 = discMet.predictionMetrics.f1 ?? 0;
+    const valF1 = valMet.predictionMetrics.f1 ?? 0;
+    const overfitGap = Number((discF1 - valF1).toFixed(3));
+    const samplePenalty = valPreds.length < 3 ? 0.25 : 0;
+    const valScore = Number(
+      clamp5(f1 * 0.5 + stability / 100 * 0.3 + clamp5(1 - falseAlarm / 30, 0, 1) * 0.2 - samplePenalty - Math.max(0, overfitGap) * 0.25, 0, 1).toFixed(4)
+    );
+    evaluated.push({
+      id: `tf_opt_cand_${i2 + 1}`,
+      labelFa: `\u06A9\u0627\u0646\u062F\u06CC\u062F #${evaluated.length + 1}`,
+      profile: "balanced_robust",
+      configPatch: patch,
+      discoveryScore: Number(discF1.toFixed(4)),
+      validationScore: valScore,
+      f1Score: Number(f1.toFixed(4)),
+      recallScore: Number(recall.toFixed(4)),
+      falseAlarmsPer1000Bars: Number(falseAlarm.toFixed(2)),
+      blockStabilityPct: stability,
+      sampleCount: preds.length,
+      paretoRank: 1,
+      overfitGap
+    });
+  }
+  for (let i2 = 0; i2 < evaluated.length; i2++) {
+    let dominated = 0;
+    for (let j = 0; j < evaluated.length; j++) {
+      if (i2 === j) continue;
+      const a = evaluated[i2];
+      const b = evaluated[j];
+      const bBetterOrEq = b.validationScore >= a.validationScore && b.recallScore >= a.recallScore && b.falseAlarmsPer1000Bars <= a.falseAlarmsPer1000Bars;
+      const bStrict = b.validationScore > a.validationScore || b.recallScore > a.recallScore || b.falseAlarmsPer1000Bars < a.falseAlarmsPer1000Bars;
+      if (bBetterOrEq && bStrict) dominated++;
+    }
+    evaluated[i2].paretoRank = dominated + 1;
+  }
+  const pickBest = (list, scoreFn) => {
+    if (list.length === 0) return null;
+    return [...list].sort((a, b) => scoreFn(b) - scoreFn(a))[0];
+  };
+  const balanced = pickBest(evaluated, (c) => c.validationScore - Math.max(0, c.overfitGap) * 0.3);
+  const highRecall = pickBest(evaluated, (c) => c.recallScore * 0.7 + c.f1Score * 0.3);
+  const lowFalse = pickBest(evaluated, (c) => -c.falseAlarmsPer1000Bars + c.validationScore * 20);
+  const selected = [];
+  if (balanced) selected.push({ ...balanced, profile: "balanced_robust", labelFa: "\u0645\u062A\u0639\u0627\u062F\u0644 \u0648 \u0645\u0642\u0627\u0648\u0645" });
+  if (highRecall) selected.push({ ...highRecall, profile: "high_recall", labelFa: "\u0642\u062F\u0631\u062A \u062A\u0634\u062E\u06CC\u0635 \u0628\u06CC\u0634\u062A\u0631" });
+  if (lowFalse) selected.push({ ...lowFalse, profile: "low_false_alarm", labelFa: "\u0645\u062D\u0627\u0641\u0638\u0647\u200C\u06A9\u0627\u0631\u0627\u0646\u0647 \u0628\u0627 \u0647\u0634\u062F\u0627\u0631 \u06A9\u0627\u0630\u0628 \u06A9\u0645\u062A\u0631" });
+  const warningsFa = [
+    "\u0627\u06CC\u0646 \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632 \u0647\u0631\u06AF\u0632 \u0628\u0647 \u0628\u062E\u0634 Holdout \u0642\u0641\u0644\u200C\u0634\u062F\u0647 \u062F\u0633\u062A\u0631\u0633\u06CC \u0646\u062F\u0627\u0631\u062F."
+  ];
+  if (n < 400) {
+    warningsFa.push("\u062A\u0639\u062F\u0627\u062F \u06A9\u0646\u062F\u0644\u200C\u0647\u0627 \u06A9\u0645 \u0627\u0633\u062A\u061B \u0646\u062A\u0627\u06CC\u062C \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632\u06CC \u0628\u0627\u06CC\u062F \u0628\u0627 \u0627\u062D\u062A\u06CC\u0627\u0637 \u0632\u06CC\u0627\u062F \u062A\u0641\u0633\u06CC\u0631 \u0634\u0648\u0646\u062F.");
+  }
+  if (evaluated.length === 0) {
+    warningsFa.push("\u0647\u06CC\u0686 \u062A\u0631\u06A9\u06CC\u0628 \u067E\u0627\u0631\u0627\u0645\u062A\u0631\u06CC \u062D\u062F\u0627\u0642\u0644 \u062A\u0639\u062F\u0627\u062F \u0631\u0648\u06CC\u062F\u0627\u062F \u0644\u0627\u0632\u0645 \u0631\u0627 \u062A\u0648\u0644\u06CC\u062F \u0646\u06A9\u0631\u062F.");
+  }
+  return {
+    id: `tf_opt_${Date.now()}`,
+    datasetId,
+    symbol,
+    timeframe,
+    evaluationsCount: evaluated.length,
+    holdoutTouched: false,
+    candidates: selected,
+    allEvaluated: evaluated.sort((a, b) => b.validationScore - a.validationScore),
+    warningsFa,
+    durationMs: Date.now() - started,
+    createdAt: Date.now()
+  };
+}
+
+// src/core/trendForensics/adapter/knowledgeAdapter.ts
+function buildTrendKnowledgeSignals(params) {
+  if (!params.enabled) {
+    return {
+      enabled: false,
+      eligibleModelsCount: 0,
+      rejectedModelsCount: params.models.length,
+      signals: [],
+      noteFa: "\u0622\u062F\u0627\u067E\u062A\u0648\u0631 \u062F\u0627\u0646\u0634 \u0627\u0644\u06AF\u0648\u0647\u0627\u06CC \u0631\u0648\u0646\u062F \u0628\u0647\u200C\u0637\u0648\u0631 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A. \u0628\u0631\u0627\u06CC \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0627\u062E\u062A\u06CC\u0627\u0631\u06CC \u062F\u0631 \u0645\u0645\u06CC\u0632\u06CC Adaptive v13 \u0622\u0646 \u0631\u0627 \u0641\u0639\u0627\u0644 \u06A9\u0646\u06CC\u062F."
+    };
+  }
+  const eligibleModels = params.models.filter(
+    (m2) => !m2.archivedAt && VALIDATED_MODEL_STATUSES.has(m2.status) && params.versionsByModelId.has(m2.id)
+  );
+  const rejectedCount = params.models.length - eligibleModels.length;
+  const indices = params.barIndices && params.barIndices.length > 0 ? params.barIndices : params.candles.length > 0 ? [params.candles.length - 1] : [];
+  const signals = [];
+  for (const model of eligibleModels) {
+    const version = params.versionsByModelId.get(model.id);
+    for (const barIdx of indices) {
+      if (barIdx < 0 || barIdx >= params.candles.length) continue;
+      const c = params.candles[barIdx];
+      if (c.status === "forming") continue;
+      const rawFeats = params.featureRows[barIdx];
+      if (!rawFeats) continue;
+      const rawScore = Number(
+        scoreModelAtBar({ artifact: version.artifact, rawFeatures: rawFeats, candles: params.candles, barIdx }).toFixed(4)
+      );
+      if (rawScore < version.policy.threshold) continue;
+      signals.push({
+        modelId: model.id,
+        modelName: model.name,
+        modelVersion: version.version,
+        modelStatus: model.status,
+        direction: model.direction,
+        barIdx,
+        barTimeMs: c.closeTime,
+        rawScore,
+        calibratedProbability: applyCalibration(rawScore, version.calibration),
+        readOnly: true,
+        noteFa: "\u0633\u06CC\u06AF\u0646\u0627\u0644 \u0641\u0642\u0637\u200C\u062E\u0648\u0627\u0646\u062F\u0646\u06CC \u0627\u0632 \u0645\u062F\u0644 \u062A\u0627\u06CC\u06CC\u062F\u0634\u062F\u0647 \u2014 \u0628\u062F\u0648\u0646 \u0627\u062C\u0631\u0627\u06CC \u062E\u0648\u062F\u06A9\u0627\u0631 \u0645\u0639\u0627\u0645\u0644\u0647"
+      });
+    }
+  }
+  return {
+    enabled: true,
+    eligibleModelsCount: eligibleModels.length,
+    rejectedModelsCount: rejectedCount,
+    signals,
+    noteFa: `${eligibleModels.length} \u0645\u062F\u0644 \u062A\u0627\u06CC\u06CC\u062F\u0634\u062F\u0647 \u0628\u0647 \u0635\u0648\u0631\u062A \u0641\u0642\u0637\u200C\u062E\u0648\u0627\u0646\u062F\u0646\u06CC \u0645\u062A\u0635\u0644 \u0627\u0633\u062A (${rejectedCount} \u0645\u062F\u0644 \u063A\u06CC\u0631\u0645\u0639\u062A\u0628\u0631 \u0641\u06CC\u0644\u062A\u0631 \u0634\u062F).`
+  };
+}
+
+// src/core/trendForensics/orchestrator.ts
+function runTrendNullMarketSanityCheck(params) {
+  const { timeframe, config, realFdrSurvivorsCount } = params;
+  const bars = Math.max(220, Math.min(700, params.bars));
+  const modes = ["random_walk", "volatility_clustered_rw"];
+  const nullCounts = [];
+  for (let i2 = 0; i2 < modes.length; i2++) {
+    const nullCandles = generateNullMarketCandles({
+      seed: config.seed + 5e3 + i2 * 97,
+      mode: modes[i2],
+      bars,
+      timeframe
+    });
+    const dEnd = Math.floor(nullCandles.length * 0.72);
+    const seg = runTrendSegmentation({
+      runId: `null_${i2}`,
+      datasetId: `null_${modes[i2]}`,
+      symbol: `NULL_${modes[i2].toUpperCase()}`,
+      timeframe,
+      candles: nullCandles,
+      config: { ...config.segmentation, consensusMinAgreement: Math.min(2, config.segmentation.enabledMethods.length) },
+      dataTier: "ohlcv_only",
+      isSyntheticData: true,
+      discoveryEndIdx: dEnd,
+      validationEndIdx: nullCandles.length - 1
+    });
+    if (seg.events.length < 4) {
+      nullCounts.push(0);
+      continue;
+    }
+    const fm = buildForensicsFeatureMatrix({
+      candles: nullCandles,
+      timeframe,
+      dataTier: "ohlcv_only"
+    });
+    const snaps = buildTrendStageSnapshots({
+      runId: `null_${i2}`,
+      events: seg.events,
+      candles: nullCandles,
+      featureRows: fm.rows,
+      preTrendOffsets: [-1]
+    });
+    const { controlSnapshots } = buildMatchedControls({
+      runId: `null_${i2}`,
+      events: seg.events,
+      candles: nullCandles,
+      featureRows: fm.rows,
+      atrSeries: seg.atrSeries,
+      discoveryEndIdx: dEnd,
+      validationEndIdx: nullCandles.length - 1
+    });
+    const st = computeTrendFeatureStatistics({
+      catalog: fm.catalog,
+      trendSnapshots: snaps,
+      controlSnapshots,
+      preTrendOffsets: [-1],
+      fdrAlpha: config.fdrAlpha,
+      bootstrapResamples: 40,
+      seed: config.seed + 700 + i2
+    });
+    nullCounts.push(st.fdrSurvivorsCount);
+  }
+  const avgNull = nullCounts.length > 0 ? nullCounts.reduce((a, b) => a + b, 0) / nullCounts.length : 0;
+  const fdrPct = realFdrSurvivorsCount > 0 ? Number((avgNull / Math.max(1, realFdrSurvivorsCount + avgNull) * 100).toFixed(1)) : 0;
+  const passed = avgNull <= Math.max(3, realFdrSurvivorsCount * 0.65);
+  return {
+    runsCount: modes.length,
+    models: modes,
+    realFdrSurvivorsCount,
+    nullAvgFdrSurvivorsCount: Number(avgNull.toFixed(1)),
+    nullFalseDiscoveryRatePct: fdrPct,
+    passedSanityCheck: passed,
+    summaryFa: passed ? `\u0622\u0632\u0645\u0648\u0646 \u0628\u0627\u0632\u0627\u0631 \u062A\u0635\u0627\u062F\u0641\u06CC (Null-Market) \u0645\u0648\u0641\u0642 \u0628\u0648\u062F: \u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u06CC\u0627\u0641\u062A\u0647\u200C\u0647\u0627\u06CC \u06A9\u0627\u0630\u0628 ${avgNull.toFixed(1)} \u062F\u0631 \u0628\u0631\u0627\u0628\u0631 ${realFdrSurvivorsCount} \u06CC\u0627\u0641\u062A\u0647 \u0648\u0627\u0642\u0639\u06CC.` : `\u0647\u0634\u062F\u0627\u0631 Null-Market: \u062A\u0639\u062F\u0627\u062F \u06CC\u0627\u0641\u062A\u0647\u200C\u0647\u0627\u06CC \u062A\u0635\u0627\u062F\u0641\u06CC (${avgNull.toFixed(1)}) \u0646\u0632\u062F\u06CC\u06A9 \u06CC\u0627 \u0628\u06CC\u0634\u062A\u0631 \u0627\u0632 \u062F\u0627\u062F\u0647 \u0648\u0627\u0642\u0639\u06CC (${realFdrSurvivorsCount}) \u0627\u0633\u062A\u061B \u06CC\u0627\u0641\u062A\u0647\u200C\u0647\u0627 \u0628\u0627\u06CC\u062F \u0628\u0627 \u0627\u062D\u062A\u06CC\u0627\u0637 \u0632\u06CC\u0627\u062F \u0628\u0631\u0631\u0633\u06CC \u0634\u0648\u0646\u062F.`
+  };
+}
+function generateOfflineHypotheses(params) {
+  const { runId, featureStats, genomes } = params;
+  const hyps = [];
+  const now = Date.now();
+  for (const dir of ["bullish", "bearish"]) {
+    const top = featureStats.filter((f3) => f3.direction === dir && f3.stage === "pre_trend" && f3.unavailableReason === null && f3.cohensD !== null).sort((a, b) => Math.abs(b.cohensD ?? 0) - Math.abs(a.cohensD ?? 0)).slice(0, 2);
+    for (const fs6 of top) {
+      const above = (fs6.cohensD ?? 0) >= 0;
+      const cond = fs6.trendMedian !== null ? [{ featureId: fs6.featureId, op: above ? ">=" : "<=", threshold: fs6.trendMedian }] : [];
+      hyps.push({
+        id: `hyp_off_${runId}_${dir[0]}_${fs6.featureId}`,
+        runId,
+        source: "offline_engine",
+        titleFa: `\u067E\u06CC\u0634\u200C\u0646\u0634\u0627\u0646\u0647 ${dir === "bullish" ? "\u0635\u0639\u0648\u062F\u06CC" : "\u0646\u0632\u0648\u0644\u06CC"}: ${fs6.labelFa}`,
+        statementFa: `\u0648\u0642\u062A\u06CC ${fs6.labelFa} \u062F\u0631 \u0622\u0633\u062A\u0627\u0646\u0647 \u0622\u063A\u0627\u0632 \u0631\u0648\u0646\u062F ${above ? "\u0628\u0627\u0644\u0627\u062A\u0631" : "\u067E\u0627\u06CC\u06CC\u0646\u200C\u062A\u0631"} \u0627\u0632 \u06A9\u0646\u062A\u0631\u0644 \u0647\u0645\u200C\u062A\u0631\u0627\u0632 (${fs6.controlMedian ?? "\u2014"}) \u0628\u0627\u0634\u062F\u060C \u0627\u062D\u062A\u0645\u0627\u0644 \u0634\u06A9\u0644\u200C\u06AF\u06CC\u0631\u06CC \u0631\u0648\u0646\u062F ${dir === "bullish" ? "\u0635\u0639\u0648\u062F\u06CC" : "\u0646\u0632\u0648\u0644\u06CC"} \u0645\u0631\u062A\u0628\u0637\u200C\u062A\u0631 \u062F\u06CC\u062F\u0647 \u0645\u06CC\u200C\u0634\u0648\u062F.`,
+        direction: dir,
+        stage: "pre_trend",
+        featureIds: [fs6.featureId],
+        suggestedConditions: cond,
+        rationaleFa: `Cohen's d = ${fs6.cohensD} | Cliff's \u0394 = ${fs6.cliffsDelta} | q-value (BH-FDR) = ${fs6.fdrQValue ?? "\u2014"} | \u067E\u0627\u06CC\u062F\u0627\u0631\u06CC \u0628\u0644\u0648\u06A9\u200C\u0647\u0627\u06CC \u0632\u0645\u0627\u0646\u06CC = ${fs6.blockStabilityPct}%`,
+        expectedMechanismFa: "\u0647\u0645\u0628\u0633\u062A\u06AF\u06CC \u0645\u0634\u0627\u0647\u062F\u0647\u200C\u0634\u062F\u0647 \u067E\u06CC\u0634 \u0627\u0632 \u0634\u0631\u0648\u0639 \u0631\u0648\u0646\u062F (Association) \u2014 \u0646\u06CC\u0627\u0632\u0645\u0646\u062F \u0627\u0639\u062A\u0628\u0627\u0631\u0633\u0646\u062C\u06CC \u0628\u0631\u0648\u0646\u200C\u0646\u0645\u0648\u0646\u0647 \u0648 \u0628\u062F\u0648\u0646 \u0627\u062F\u0639\u0627\u06CC \u0639\u0644\u06CC\u0651\u062A \u0642\u0637\u0639\u06CC.",
+        status: fs6.fdrSignificant && fs6.blockStabilityPct >= 60 ? "tested_supported" : "inconclusive",
+        testResultSummary: {
+          rawN: fs6.rawN,
+          effectiveN: fs6.effectiveN,
+          cohensD: fs6.cohensD,
+          fdrQValue: fs6.fdrQValue,
+          blockStabilityPct: fs6.blockStabilityPct,
+          inferenceLevel: "association",
+          noteFa: fs6.fdrSignificant ? "\u0627\u0632 \u0641\u06CC\u0644\u062A\u0631 \u0686\u0646\u062F\u0622\u0632\u0645\u0648\u0646\u06CC BH-FDR \u0639\u0628\u0648\u0631 \u06A9\u0631\u062F (\u0647\u0645\u0628\u0633\u062A\u06AF\u06CC \u067E\u06CC\u0634\u200C\u0631\u0648\u0646\u062F)." : "\u0647\u0646\u0648\u0632 \u0627\u0632 \u0622\u0633\u062A\u0627\u0646\u0647 FDR \u0639\u0628\u0648\u0631 \u0646\u06A9\u0631\u062F\u0647 \u0627\u0633\u062A."
+        },
+        createdAt: now
+      });
+    }
+  }
+  if (genomes.length > 0 && hyps.length < 6) {
+    const g = genomes[0];
+    hyps.push({
+      id: `hyp_off_${runId}_gen_${g.id}`,
+      runId,
+      source: "offline_engine",
+      titleFa: `\u0641\u0631\u0636\u06CC\u0647 \u0633\u0627\u062E\u062A\u0627\u0631\u06CC \u0698\u0646\u0648\u0645: ${g.name}`,
+      statementFa: `${g.name} \u0628\u0647\u200C\u0639\u0646\u0648\u0627\u0646 \u06CC\u06A9 \u062E\u0627\u0646\u0648\u0627\u062F\u0647 \u062A\u06A9\u0631\u0627\u0631\u0634\u0648\u0646\u062F\u0647 \u0627\u0632 \u0631\u0648\u0646\u062F\u0647\u0627\u06CC ${g.direction === "bullish" ? "\u0635\u0639\u0648\u062F\u06CC" : "\u0646\u0632\u0648\u0644\u06CC"} \u0628\u0627 ${g.memberCount} \u0646\u0645\u0648\u0646\u0647 \u0634\u0646\u0627\u0633\u0627\u06CC\u06CC \u0634\u062F\u0647 \u0627\u0633\u062A.`,
+      direction: g.direction,
+      stage: "pre_trend",
+      featureIds: g.featureIds.slice(0, 5),
+      suggestedConditions: [],
+      rationaleFa: `\u0645\u06CC\u0627\u0646\u06AF\u06CC\u0646 \u062D\u0631\u06A9\u062A ${g.discoveryStats.avgMovePct}% (${g.discoveryStats.avgMoveAtr} ATR) \u062F\u0631 Discovery.`,
+      expectedMechanismFa: "\u062A\u0633\u062A\u200C\u067E\u0630\u06CC\u0631 \u0628\u0647\u200C\u0635\u0648\u0631\u062A Zero-Shot \u0631\u0648\u06CC \u0633\u0627\u06CC\u0631 \u0646\u0645\u0627\u062F\u0647\u0627 \u06CC\u0627 \u0630\u062E\u06CC\u0631\u0647 \u0628\u0647\u200C\u0639\u0646\u0648\u0627\u0646 \u0645\u062F\u0644 \u0627\u0644\u06AF\u0648.",
+      status: g.validityStatus === "validated" ? "tested_supported" : "proposed",
+      testResultSummary: null,
+      createdAt: now
+    });
+  }
+  return hyps;
+}
+function executeTrendForensicsPipeline(params) {
+  const startedAt = Date.now();
+  const config = normalizeConfig(params.rawConfig);
+  const runId = params.runId ?? `tfr_${Date.now()}_${stableFingerprint(params.datasetId + startedAt).slice(0, 6)}`;
+  const report = (pct, step) => params.onProgress?.(pct, step);
+  report(8, "\u067E\u0627\u0644\u0627\u06CC\u0634 \u06A9\u0646\u062F\u0644\u200C\u0647\u0627\u06CC \u0628\u0633\u062A\u0647\u200C\u0634\u062F\u0647 \u0648 \u0622\u0645\u0627\u062F\u0647\u200C\u0633\u0627\u0632\u06CC \u0633\u0631\u06CC \u0632\u0645\u0627\u0646\u06CC...");
+  const closedCandles = params.candles.filter((c) => c.status !== "forming" && Number.isFinite(c.close) && c.close > 0).sort((a, b) => a.openTime - b.openTime);
+  const formingExcluded = Math.max(0, params.candles.length - closedCandles.length);
+  if (closedCandles.length < 40) {
+    throw new Error("\u062D\u062F\u0627\u0642\u0644 \u06F4\u06F0 \u06A9\u0646\u062F\u0644 \u0628\u0633\u062A\u0647\u200C\u0634\u062F\u0647 \u0628\u0631\u0627\u06CC \u062A\u062D\u0644\u06CC\u0644 \u0631\u0648\u0646\u062F \u0644\u0627\u0632\u0645 \u0627\u0633\u062A.");
+  }
+  const discoveryEndIdx = Math.floor(closedCandles.length * 0.72);
+  const validationEndIdx = closedCandles.length - 1;
+  report(20, "\u062A\u0634\u062E\u06CC\u0635 \u0686\u0646\u062F\u0631\u0648\u0634\u06CC \u0631\u0648\u0646\u062F\u0647\u0627 (Trend Scanning, DC, Change Point, Triple Barrier)...");
+  const seg = runTrendSegmentation({
+    runId,
+    datasetId: params.datasetId,
+    symbol: params.symbol,
+    timeframe: params.timeframe,
+    candles: closedCandles,
+    config: config.segmentation,
+    dataTier: params.dataTier,
+    isSyntheticData: params.isSyntheticData,
+    discoveryEndIdx,
+    validationEndIdx
+  });
+  report(36, "\u0633\u0627\u062E\u062A \u0645\u0627\u062A\u0631\u06CC\u0633 \u062C\u0627\u0645\u0639 \u0648\u06CC\u0698\u06AF\u06CC\u200C\u0647\u0627\u06CC \u0639\u0644\u0651\u06CC (\u0628\u062F\u0648\u0646 \u0646\u06AF\u0627\u0647 \u0628\u0647 \u0622\u06CC\u0646\u062F\u0647)...");
+  const featMatrix = buildForensicsFeatureMatrix({
+    candles: closedCandles,
+    timeframe: params.timeframe,
+    dataTier: params.dataTier,
+    datasetId: params.datasetId,
+    symbol: params.symbol,
+    exchange: params.exchange,
+    marketType: params.marketType,
+    auxSeries: params.auxSeries
+  });
+  report(50, "\u0627\u0633\u062A\u062E\u0631\u0627\u062C \u062A\u0635\u0627\u0648\u06CC\u0631 \u06F6 \u0645\u0631\u062D\u0644\u0647\u200C\u0627\u06CC \u0631\u0648\u0646\u062F\u0647\u0627 \u0648 \u0633\u0627\u062E\u062A \u0646\u0645\u0648\u0646\u0647\u200C\u0647\u0627\u06CC \u06A9\u0646\u062A\u0631\u0644 \u0647\u0645\u200C\u062A\u0631\u0627\u0632...");
+  const trendSnapshots = buildTrendStageSnapshots({
+    runId,
+    events: seg.events,
+    candles: closedCandles,
+    featureRows: featMatrix.rows,
+    preTrendOffsets: config.preTrendOffsets
+  });
+  const { controls, controlSnapshots } = buildMatchedControls({
+    runId,
+    events: seg.events,
+    candles: closedCandles,
+    featureRows: featMatrix.rows,
+    atrSeries: seg.atrSeries,
+    discoveryEndIdx,
+    validationEndIdx,
+    cooldownBars: Math.max(5, config.cooldownBars)
+  });
+  report(64, "\u062A\u062D\u0644\u06CC\u0644 \u0622\u0645\u0627\u0631\u06CC\u060C Cohen\u2019s d\u060C Cliff\u2019s Delta \u0648 \u0627\u0635\u0644\u0627\u062D \u0686\u0646\u062F\u0622\u0632\u0645\u0648\u0646\u06CC BH-FDR...");
+  const stats = computeTrendFeatureStatistics({
+    catalog: featMatrix.catalog,
+    trendSnapshots,
+    controlSnapshots,
+    preTrendOffsets: config.preTrendOffsets,
+    fdrAlpha: config.fdrAlpha,
+    bootstrapResamples: config.bootstrapResamples,
+    seed: config.seed
+  });
+  report(76, "\u06A9\u0634\u0641 \u0698\u0646\u0648\u0645\u200C\u0647\u0627\u06CC \u0631\u0648\u0646\u062F\u060C \u0645\u0648\u062A\u06CC\u0641\u200C\u0647\u0627\u060C \u062F\u06CC\u0633\u06A9\u0648\u0631\u062F\u0647\u0627 \u0648 \u0634\u067E\u0644\u062A\u200C\u0647\u0627...");
+  const genomeRes = discoverTrendGenomes({
+    runId,
+    candles: closedCandles,
+    events: seg.events,
+    trendSnapshots,
+    featureStats: stats.featureStats,
+    clusteringMethod: config.clusteringMethod,
+    clusterCount: config.clusterCount,
+    sequenceWindowBars: config.sequenceWindowBars,
+    seed: config.seed
+  });
+  for (const ev of seg.events) {
+    ev.genomeId = genomeRes.assignedGenomeByEventId[ev.id] ?? null;
+  }
+  const motifsAndDiscords = computeMatrixProfileMotifs({
+    candles: closedCandles,
+    motifLengths: config.motifLengths,
+    maxBars: 360
+  });
+  const shapelets = extractDiscriminativeShapelets({
+    candles: closedCandles,
+    events: seg.events,
+    controlBarIndices: controls.map((c) => c.controlBarIdx),
+    windowBars: config.sequenceWindowBars
+  });
+  let nullMarketReport = null;
+  if (config.runNullMarketCheck) {
+    report(88, "\u0627\u062C\u0631\u0627\u06CC \u0622\u0632\u0645\u0648\u0646 \u06A9\u0646\u062A\u0631\u0644\u06CC \u0628\u0627\u0632\u0627\u0631 \u062A\u0635\u0627\u062F\u0641\u06CC (Null-Market)...");
+    nullMarketReport = runTrendNullMarketSanityCheck({
+      timeframe: params.timeframe,
+      bars: Math.min(480, closedCandles.length),
+      config,
+      realFdrSurvivorsCount: stats.fdrSurvivorsCount
+    });
+  }
+  report(95, "\u062A\u0648\u0644\u06CC\u062F \u0641\u0631\u0636\u06CC\u0647\u200C\u0647\u0627\u06CC \u0642\u0637\u0639\u06CC \u0622\u0641\u0644\u0627\u06CC\u0646 \u0648 \u0630\u062E\u06CC\u0631\u0647\u200C\u0633\u0627\u0632\u06CC \u0627\u0644\u06AF\u0648\u0647\u0627\u06CC \u06A9\u0634\u0641\u200C\u0634\u062F\u0647...");
+  const patterns = genomeRes.genomes.map((g) => ({
+    id: `pat_${g.id}`,
+    runId,
+    name: g.name,
+    descriptionFa: g.descriptionFa,
+    direction: g.direction,
+    kind: "genome",
+    sourceGenomeId: g.id,
+    featureIds: g.featureIds,
+    conditions: g.featureIds.slice(0, 4).map((fid) => ({
+      featureId: fid,
+      op: (g.representativeVector[fid] ?? 0) >= 0 ? ">=" : "<=",
+      threshold: g.featureRanges[fid]?.median ?? 0
+    })),
+    supportCount: g.memberCount,
+    effectiveSampleSize: g.effectiveSampleSize,
+    effectSizeCohensD: g.discoveryStats.controlSeparationScore,
+    fdrQValue: g.discoveryStats.bestFdrQValue,
+    validationConsistent: g.validityStatus === "validated",
+    createdAt: Date.now()
+  }));
+  const hypotheses = generateOfflineHypotheses({
+    runId,
+    featureStats: stats.featureStats,
+    genomes: genomeRes.genomes
+  });
+  const bullCount = seg.events.filter((e2) => e2.direction === "bullish").length;
+  const bearCount = seg.events.filter((e2) => e2.direction === "bearish").length;
+  const avgAgree = seg.events.length > 0 ? Number((seg.events.reduce((a, e2) => a + e2.agreementCount, 0) / seg.events.length).toFixed(2)) : 0;
+  const totalTrialsLogged = (params.priorTrialsCount ?? 0) + stats.featureStats.filter((f3) => f3.pValue !== null).length;
+  const warningsFa = [];
+  if (params.isSyntheticData) {
+    warningsFa.push("\u0647\u0634\u062F\u0627\u0631: \u0627\u06CC\u0646 \u062F\u0627\u062F\u0647 \u0645\u0635\u0646\u0648\u0639\u06CC/\u0634\u0628\u06CC\u0647\u200C\u0633\u0627\u0632\u06CC\u200C\u0634\u062F\u0647 (Synthetic) \u0627\u0633\u062A \u0648 \u0646\u062A\u0627\u06CC\u062C \u0622\u0646 \u0628\u0627\u0632\u062A\u0627\u0628 \u0628\u0627\u0632\u0627\u0631 \u0648\u0627\u0642\u0639\u06CC \u0646\u06CC\u0633\u062A.");
+  }
+  if (params.dataTier !== "orderflow_native") {
+    warningsFa.push("\u062F\u0627\u062F\u0647 \u0641\u0627\u0642\u062F Orderflow \u0628\u0648\u0645\u06CC \u0627\u0633\u062A\u061B \u0648\u06CC\u0698\u06AF\u06CC\u200C\u0647\u0627\u06CC taker_buy \u0628\u0647\u200C\u0635\u0648\u0631\u062A null \u0628\u0627\u0642\u06CC \u0645\u0627\u0646\u062F\u0646\u062F \u0648 \u0628\u0627 CLV \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646 \u0646\u0634\u062F\u0646\u062F.");
+  }
+  if (!featMatrix.hasCrossAsset) {
+    warningsFa.push("\u0646\u0645\u0627\u062F \u06A9\u0645\u06A9\u06CC \u0647\u0645\u200C\u0632\u0645\u0627\u0646 \u0627\u0646\u062A\u062E\u0627\u0628 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A\u061B \u0648\u06CC\u0698\u06AF\u06CC\u200C\u0647\u0627\u06CC Cross-Asset \u0628\u0647\u200C\u0635\u0648\u0631\u062A null \u06AF\u0632\u0627\u0631\u0634 \u0634\u062F\u0646\u062F.");
+  }
+  warningsFa.push("\u062F\u0627\u062F\u0647 \u0648\u0627\u0642\u0639\u06CC Derivatives (Funding/OI) \u0645\u0648\u062C\u0648\u062F \u0646\u06CC\u0633\u062A \u0648 \u0628\u0627 \u0635\u0641\u0631 \u06CC\u0627 \u062A\u062E\u0645\u06CC\u0646 \u067E\u0631 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.");
+  if (seg.events.length < 10) {
+    warningsFa.push("\u062A\u0639\u062F\u0627\u062F \u0631\u0648\u0646\u062F\u0647\u0627\u06CC \u0627\u062C\u0645\u0627\u0639\u06CC \u06A9\u0645 \u0627\u0633\u062A\u061B \u0628\u0631\u0627\u06CC \u0627\u0639\u062A\u0628\u0627\u0631 \u0622\u0645\u0627\u0631\u06CC \u0628\u0627\u0644\u0627\u062A\u0631 \u0628\u0627\u0632\u0647 \u062A\u0627\u0631\u06CC\u062E\u06CC \u0637\u0648\u0644\u0627\u0646\u06CC\u200C\u062A\u0631 \u062F\u0631\u06CC\u0627\u0641\u062A \u06A9\u0646\u06CC\u062F.");
+  }
+  if (totalTrialsLogged > 120) {
+    warningsFa.push("\u0647\u0634\u062F\u0627\u0631 \u0622\u0632\u0645\u0648\u0646\u200C\u0647\u0627\u06CC \u0645\u062A\u0639\u062F\u062F (Multiple Testing): \u062A\u0639\u062F\u0627\u062F \u06A9\u0644 \u0622\u0632\u0645\u0648\u0646\u200C\u0647\u0627 \u0628\u0627\u0644\u0627 \u0627\u0633\u062A\u061B \u062A\u0646\u0647\u0627 \u06CC\u0627\u0641\u062A\u0647\u200C\u0647\u0627\u06CC \u062A\u0627\u06CC\u06CC\u062F\u0634\u062F\u0647 \u062F\u0631 FDR \u0648 Validation \u0642\u0627\u0628\u0644 \u062A\u06A9\u06CC\u0647\u200C\u0627\u0646\u062F.");
+  }
+  if (nullMarketReport && !nullMarketReport.passedSanityCheck) {
+    warningsFa.push(nullMarketReport.summaryFa);
+  }
+  const summary = {
+    datasetId: params.datasetId,
+    symbol: params.symbol,
+    timeframe: params.timeframe,
+    dataTier: params.dataTier,
+    isSyntheticData: params.isSyntheticData,
+    splitSegment: config.splitSegment,
+    totalBarsAnalyzed: params.candles.length,
+    closedBarsUsed: closedCandles.length,
+    formingBarsExcluded: formingExcluded,
+    bullishEventsCount: bullCount,
+    bearishEventsCount: bearCount,
+    totalConsensusEvents: seg.events.length,
+    avgAgreementCount: avgAgree,
+    discoveryEventsCount: seg.events.filter((e2) => e2.splitSegment === "discovery").length,
+    validationEventsCount: seg.events.filter((e2) => e2.splitSegment === "validation").length,
+    holdoutLockedBars: params.holdoutLockedBars ?? 0,
+    featuresEvaluatedCount: featMatrix.catalog.length,
+    fdrSurvivorsCount: stats.fdrSurvivorsCount,
+    totalTrialsLogged,
+    multipleTestingWarning: totalTrialsLogged > 120,
+    genomesCount: genomeRes.genomes.length,
+    motifsCount: motifsAndDiscords.filter((m2) => m2.kind === "motif").length,
+    discordsCount: motifsAndDiscords.filter((m2) => m2.kind === "discord").length,
+    shapeletsCount: shapelets.length,
+    nullMarketPassed: nullMarketReport ? nullMarketReport.passedSanityCheck : null,
+    durationMs: Date.now() - startedAt,
+    warningsFa
+  };
+  const completedAt = Date.now();
+  const run = {
+    id: runId,
+    name: params.name ?? `\u062A\u062D\u0644\u06CC\u0644 \u0631\u0648\u0646\u062F ${params.symbol} (${params.timeframe})`,
+    datasetId: params.datasetId,
+    symbol: params.symbol,
+    timeframe: params.timeframe,
+    status: "completed",
+    progressPct: 100,
+    currentStepFa: "\u062A\u06A9\u0645\u06CC\u0644 \u0634\u062F",
+    config,
+    summary,
+    anatomies: stats.anatomies,
+    featureStats: stats.featureStats,
+    motifsAndDiscords,
+    shapelets,
+    nullMarketReport,
+    errorMessage: null,
+    startedAt,
+    updatedAt: completedAt,
+    completedAt
+  };
+  report(100, "\u062A\u062D\u0644\u06CC\u0644 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u062A\u06A9\u0645\u06CC\u0644 \u0634\u062F.");
+  return {
+    run,
+    events: seg.events,
+    snapshots: [...trendSnapshots, ...controlSnapshots],
+    genomes: genomeRes.genomes,
+    patterns,
+    hypotheses,
+    featureRows: featMatrix.rows,
+    atrSeries: seg.atrSeries,
+    controlIndices: controls.map((c) => c.controlBarIdx)
+  };
+}
+function buildTrendForecastOverlayData(params) {
+  const markers = [];
+  const modelsMap = /* @__PURE__ */ new Map();
+  for (const p of params.predictions) {
+    modelsMap.set(p.modelId, p.modelName);
+    const out = params.outcomesByPredictionId.get(p.id);
+    const status = out ? out.resolvedStatus : p.status;
+    markers.push({
+      id: `mk_pred_${p.id}`,
+      predictionId: p.id,
+      kind: "prediction",
+      direction: p.direction,
+      status,
+      firstKnownAtMs: p.triggerTimeMs,
+      retrospectiveStartTimeMs: out?.retrospectiveStartTime ?? null,
+      endTimeMs: out?.resolvedTimeMs ?? p.expiresAtMs,
+      price: p.triggerPrice,
+      modelId: p.modelId,
+      modelName: p.modelName,
+      modelVersion: p.modelVersion,
+      rawScore: p.rawScore,
+      calibratedProbability: p.calibratedProbability,
+      titleFa: `${p.direction === "bullish" ? "\u067E\u06CC\u0634\u200C\u0628\u06CC\u0646\u06CC \u0635\u0639\u0648\u062F\u06CC" : "\u067E\u06CC\u0634\u200C\u0628\u06CC\u0646\u06CC \u0646\u0632\u0648\u0644\u06CC"} \xB7 ${p.modelName} v${p.modelVersion}`,
+      detailFa: out ? out.resolutionReasonFa : p.triggerReasonFa,
+      leadTimeBars: out?.leadTimeFromFirstKnownBars ?? null,
+      mfeAtr: out?.mfeAtr ?? null,
+      maeAtr: out?.maeAtr ?? null
+    });
+  }
+  for (const ev of params.events ?? []) {
+    markers.push({
+      id: `mk_ev_${ev.id}`,
+      kind: "trend_event",
+      direction: ev.direction,
+      status: "real_trend",
+      firstKnownAtMs: ev.firstKnownAt,
+      retrospectiveStartTimeMs: ev.retrospectiveStartTime,
+      endTimeMs: ev.retrospectiveEndTime,
+      price: ev.firstKnownPrice,
+      rawScore: ev.consensusConfidence,
+      calibratedProbability: null,
+      titleFa: `\u0631\u0648\u0646\u062F \u0648\u0627\u0642\u0639\u06CC ${ev.direction === "bullish" ? "\u0635\u0639\u0648\u062F\u06CC" : "\u0646\u0632\u0648\u0644\u06CC"} (${ev.movePct}%)`,
+      detailFa: `\u0627\u062C\u0645\u0627\u0639 ${ev.agreementCount}/${ev.totalMethodsEvaluated} \u0631\u0648\u0634 \xB7 \u062A\u0627\u062E\u06CC\u0631 \u062A\u0627\u06CC\u06CC\u062F: ${ev.confirmationLagBars} \u06A9\u0646\u062F\u0644`,
+      leadTimeBars: -ev.confirmationLagBars,
+      mfeAtr: ev.mfeAtr,
+      maeAtr: ev.maeAtr
+    });
+  }
+  const genomeNameById = /* @__PURE__ */ new Map();
+  for (const g of params.genomes ?? []) genomeNameById.set(g.id, g.name);
+  const genomeSpans = (params.events ?? []).filter((ev) => ev.genomeId && genomeNameById.has(ev.genomeId)).map((ev) => ({
+    eventId: ev.id,
+    genomeId: ev.genomeId,
+    genomeName: genomeNameById.get(ev.genomeId),
+    direction: ev.direction,
+    startTimeMs: ev.retrospectiveStartTime,
+    endTimeMs: ev.retrospectiveEndTime
+  }));
+  return {
+    runId: params.runId ?? null,
+    labelFa: params.labelFa,
+    symbol: params.symbol,
+    timeframe: params.timeframe,
+    isSyntheticData: params.isSyntheticData,
+    markers: markers.sort((a, b) => a.firstKnownAtMs - b.firstKnownAtMs),
+    genomeSpans,
+    availableModels: Array.from(modelsMap.entries()).map(([id, name]) => ({ id, name }))
+  };
+}
+
+// server/trendForensicsRunner.ts
+var activeJobs = /* @__PURE__ */ new Map();
+function requestPauseTrendForensicsRun(runId) {
+  const sig = activeJobs.get(runId);
+  if (sig) sig.pauseRequested = true;
+  const run = getTrendForensicsRun(runId);
+  if (!run) return null;
+  if (run.status === "running" || run.status === "queued") {
+    const next = {
+      ...run,
+      status: "paused",
+      currentStepFa: "\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062A\u0648\u0642\u0641 \u0645\u0648\u0642\u062A \u062B\u0628\u062A \u0634\u062F",
+      updatedAt: Date.now()
+    };
+    upsertTrendForensicsRun(next);
+    return next;
+  }
+  return run;
+}
+function requestCancelTrendForensicsRun(runId) {
+  const sig = activeJobs.get(runId);
+  if (sig) sig.cancelRequested = true;
+  const run = getTrendForensicsRun(runId);
+  if (!run) return null;
+  if (run.status === "running" || run.status === "queued" || run.status === "paused") {
+    const next = {
+      ...run,
+      status: "cancelled",
+      currentStepFa: "\u062A\u062D\u0644\u06CC\u0644 \u062A\u0648\u0633\u0637 \u06A9\u0627\u0631\u0628\u0631 \u0644\u063A\u0648 \u0634\u062F",
+      updatedAt: Date.now()
+    };
+    upsertTrendForensicsRun(next);
+    return next;
+  }
+  return run;
+}
+function startTrendForensicsRun(params) {
+  const ds = getDataset(params.datasetId);
+  if (!ds) throw new Error("\u0645\u062C\u0645\u0648\u0639\u0647 \u062F\u0627\u062F\u0647 \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F.");
+  const config = normalizeConfig(params.rawConfig);
+  const runId = params.existingRunId ?? `tfr_${Date.now()}_${stableFingerprint(`${params.datasetId}_${params.timeframe}_${Date.now()}`).slice(0, 6)}`;
+  const now = Date.now();
+  const initialRun = {
+    id: runId,
+    name: params.name?.trim() || `\u062A\u062D\u0644\u06CC\u0644 \u0631\u0648\u0646\u062F ${ds.symbol} (${params.timeframe})`,
+    datasetId: ds.id,
+    symbol: ds.symbol,
+    timeframe: params.timeframe,
+    status: "running",
+    progressPct: 3,
+    currentStepFa: "\u062F\u0631 \u062D\u0627\u0644 \u0622\u0645\u0627\u062F\u0647\u200C\u0633\u0627\u0632\u06CC \u062F\u0627\u062F\u0647\u200C\u0647\u0627...",
+    config,
+    summary: null,
+    anatomies: [],
+    featureStats: [],
+    motifsAndDiscords: [],
+    shapelets: [],
+    nullMarketReport: null,
+    errorMessage: null,
+    startedAt: now,
+    updatedAt: now,
+    completedAt: null
+  };
+  upsertTrendForensicsRun(initialRun);
+  const signal = { pauseRequested: false, cancelRequested: false };
+  activeJobs.set(runId, signal);
+  setImmediate(() => {
+    try {
+      const baseCandles = loadCandles(ds.id);
+      const tfCandles = params.timeframe === ds.baseTimeframe ? baseCandles : aggregateCandles(baseCandles, ds.baseTimeframe, params.timeframe);
+      const dataTier = computeDatasetDataTier(ds.exchange, computeSupplementaryFieldsSummary(baseCandles));
+      const isSyntheticData = ds.exchange === "simulator";
+      const split = createOrResetResearchSplit(ds.id, params.timeframe, tfCandles);
+      const segToUse = config.splitSegment === "full" ? "discovery_plus_validation" : config.splitSegment;
+      const slicedCandles = segToUse === "discovery" ? sliceCandlesForSplit(tfCandles, split, "discovery") : segToUse === "validation" ? sliceCandlesForSplit(tfCandles, split, "validation") : [
+        ...sliceCandlesForSplit(tfCandles, split, "discovery"),
+        ...sliceCandlesForSplit(tfCandles, split, "validation")
+      ];
+      const holdoutLockedBars = tfCandles.filter((c) => c.openTime >= split.holdoutStartMs).length;
+      const auxSeries = [];
+      for (const auxId of config.auxDatasetIds.slice(0, 5)) {
+        if (auxId === ds.id) continue;
+        const auxDs = getDataset(auxId);
+        if (!auxDs) continue;
+        const auxBase = loadCandles(auxId);
+        const auxTf = params.timeframe === auxDs.baseTimeframe ? auxBase : aggregateCandles(auxBase, auxDs.baseTimeframe, params.timeframe);
+        if (auxTf.length >= 25) {
+          auxSeries.push({ symbol: auxDs.symbol, timeframe: params.timeframe, candles: auxTf });
+        }
+      }
+      const priorTrialsCount = countTotalTrendExperiments();
+      const output = executeTrendForensicsPipeline({
+        runId,
+        name: initialRun.name,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        exchange: ds.exchange,
+        marketType: ds.marketType,
+        timeframe: params.timeframe,
+        dataTier,
+        isSyntheticData,
+        candles: slicedCandles,
+        holdoutLockedBars,
+        auxSeries,
+        rawConfig: { ...config, splitSegment: segToUse },
+        priorTrialsCount,
+        onProgress: (pct, stepFa) => {
+          if (signal.cancelRequested || signal.pauseRequested) return;
+          upsertTrendForensicsRun({
+            ...initialRun,
+            status: "running",
+            progressPct: pct,
+            currentStepFa: stepFa,
+            updatedAt: Date.now()
+          });
+        }
+      });
+      if (signal.cancelRequested) {
+        upsertTrendForensicsRun({
+          ...initialRun,
+          status: "cancelled",
+          currentStepFa: "\u0644\u063A\u0648 \u0634\u062F",
+          updatedAt: Date.now()
+        });
+        return;
+      }
+      if (signal.pauseRequested) {
+        upsertTrendForensicsRun({
+          ...initialRun,
+          status: "paused",
+          currentStepFa: "\u0645\u062A\u0648\u0642\u0641 \u0634\u062F",
+          updatedAt: Date.now()
+        });
+        return;
+      }
+      const experiments = output.run.featureStats.filter((fs6) => fs6.stage === "pre_trend" && fs6.pValue !== null).slice(0, 20).map((fs6, idx) => ({
+        id: `texp_${runId}_${idx + 1}`,
+        runId,
+        hypothesisId: null,
+        trialIndex: priorTrialsCount + idx + 1,
+        nameFa: `${fs6.direction === "bullish" ? "\u0635\u0639\u0648\u062F\u06CC" : "\u0646\u0632\u0648\u0644\u06CC"} \xB7 ${fs6.labelFa}`,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        timeframe: params.timeframe,
+        configHash: stableFingerprint(config),
+        testedFeaturesCount: output.run.featureStats.length,
+        rawPValue: fs6.pValue,
+        fdrQValue: fs6.fdrQValue,
+        effectSize: fs6.cohensD,
+        outcome: fs6.fdrSignificant ? "supported" : "inconclusive",
+        notesFa: `Cohen's d=${fs6.cohensD}, \u067E\u0627\u06CC\u062F\u0627\u0631\u06CC \u0628\u0644\u0648\u06A9\u06CC=${fs6.blockStabilityPct}%`,
+        createdAt: Date.now()
+      }));
+      saveTrendForensicsRunArtifacts({
+        run: output.run,
+        events: output.events,
+        snapshots: output.snapshots,
+        genomes: output.genomes,
+        patterns: output.patterns,
+        hypotheses: output.hypotheses,
+        experiments
+      });
+    } catch (err) {
+      upsertTrendForensicsRun({
+        ...initialRun,
+        status: "failed",
+        progressPct: 0,
+        currentStepFa: "\u062E\u0637\u0627 \u062F\u0631 \u0627\u062C\u0631\u0627",
+        errorMessage: err instanceof Error ? err.message : String(err),
+        updatedAt: Date.now()
+      });
+    } finally {
+      activeJobs.delete(runId);
+    }
+  });
+  return initialRun;
+}
+
+// server/trendForensicsResolver.ts
+function resolvePendingTrendPredictionsForDataset(datasetId) {
+  const pending = listTrendPredictions({ datasetId, status: "PENDING", limit: 500 });
+  if (pending.length === 0) {
+    return { checkedCount: 0, resolvedCount: 0, updatedModelsCount: 0 };
+  }
+  const groups = /* @__PURE__ */ new Map();
+  for (const p of pending) {
+    const key = `${p.datasetId}::${p.timeframe}`;
+    const list = groups.get(key) ?? [];
+    list.push(p);
+    groups.set(key, list);
+  }
+  let totalResolved = 0;
+  const touchedModels = /* @__PURE__ */ new Set();
+  for (const [, list] of groups.entries()) {
+    const { datasetId: dsId, timeframe } = list[0];
+    const ds = getDataset(dsId);
+    if (!ds) continue;
+    const base = loadCandles(dsId);
+    if (base.length < 10) continue;
+    const series = timeframe === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, timeframe);
+    const events = listTrendEvents({ datasetId: dsId, limit: 300 });
+    const existingOutcomes = new Map(
+      listTrendOutcomes(list.map((p) => p.id)).map((o) => [o.predictionId, o])
+    );
+    const newOutcomes = [];
+    for (const pred of list) {
+      const resolved = resolveSinglePrediction({
+        prediction: pred,
+        existingOutcome: existingOutcomes.get(pred.id) ?? null,
+        candles: series,
+        realEvents: events
+      });
+      if (resolved && !existingOutcomes.has(pred.id)) {
+        newOutcomes.push(resolved);
+        touchedModels.add(`${pred.modelId}::${pred.modelVersion}::${dsId}::${timeframe}`);
+      }
+    }
+    if (newOutcomes.length > 0) {
+      totalResolved += commitResolvedOutcomes(newOutcomes);
+    }
+  }
+  for (const key of touchedModels) {
+    const [modelId, verStr, dsId, tf] = key.split("::");
+    const ds = getDataset(dsId);
+    if (!ds) continue;
+    const preds = listTrendPredictions({ datasetId: dsId, modelId, limit: 500 }).filter(
+      (p) => p.modelVersion === Number(verStr)
+    );
+    const outs = new Map(listTrendOutcomes(preds.map((p) => p.id)).map((o) => [o.predictionId, o]));
+    const events = listTrendEvents({ datasetId: dsId, limit: 300 });
+    const met = computePredictionMetrics({
+      modelId,
+      modelVersion: Number(verStr),
+      datasetId: dsId,
+      symbol: ds.symbol,
+      timeframe: tf,
+      splitSegment: "live_ledger",
+      transferMode: preds[0]?.transferMode ?? "zero_shot",
+      predictions: preds,
+      outcomesByPredictionId: outs,
+      realEvents: events,
+      totalBarsInWindow: Math.max(1, ds.candleCount)
+    });
+    saveTrendModelMetrics(met);
+  }
+  return {
+    checkedCount: pending.length,
+    resolvedCount: totalResolved,
+    updatedModelsCount: touchedModels.size
+  };
+}
+
+// server/trendForensicsRoutes.ts
+var ALLOWED_ALGORITHMS = /* @__PURE__ */ new Set([
+  "prototype_matching",
+  "sequence_dtw",
+  "rule_based",
+  "logistic_regression",
+  "shallow_decision_tree"
+]);
+var ALLOWED_STATUSES = /* @__PURE__ */ new Set([
+  "draft",
+  "research_candidate",
+  "validation_passed",
+  "frozen_ready",
+  "deployed",
+  "retired",
+  "rejected"
+]);
+function badReq(res, message, status = 400) {
+  res.status(status).json({ error: message });
+}
+function registerTrendForensicsRoutes(app) {
+  app.get("/api/trend-forensics/status", (_req, res) => {
+    try {
+      res.json({
+        aiStatus: getGeminiAiStatus(),
+        runsCount: listTrendForensicsRuns(void 0, 100).length,
+        modelsCount: listTrendModels(false).length,
+        pendingPredictionsCount: listTrendPredictions({ status: "PENDING", limit: 500 }).length
+      });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0648\u0636\u0639\u06CC\u062A \u062A\u062D\u0644\u06CC\u0644 \u0631\u0648\u0646\u062F", 500);
+    }
+  });
+  app.get("/api/trend-forensics/runs", (req, res) => {
+    try {
+      const datasetId = typeof req.query.datasetId === "string" ? req.query.datasetId : void 0;
+      res.json({ runs: listTrendForensicsRuns(datasetId, 50) });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u062F\u0631\u06CC\u0627\u0641\u062A \u0644\u06CC\u0633\u062A \u0627\u062C\u0631\u0627\u0647\u0627", 500);
+    }
+  });
+  app.get("/api/trend-forensics/runs/:id", (req, res) => {
+    const run = getTrendForensicsRun(req.params.id);
+    if (!run) return badReq(res, "\u0627\u062C\u0631\u0627\u06CC \u062A\u062D\u0644\u06CC\u0644 \u0631\u0648\u0646\u062F \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+    res.json({ run });
+  });
+  app.post("/api/trend-forensics/runs", (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const datasetId = String(body.datasetId ?? "").trim();
+      const timeframe = String(body.timeframe ?? "15m").trim();
+      if (!datasetId) return badReq(res, "\u0634\u0646\u0627\u0633\u0647 \u062F\u06CC\u062A\u0627\u0633\u062A \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A");
+      const run = startTrendForensicsRun({
+        datasetId,
+        timeframe,
+        name: typeof body.name === "string" ? body.name : void 0,
+        rawConfig: body.config
+      });
+      res.status(202).json({ run });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0634\u0631\u0648\u0639 \u062A\u062D\u0644\u06CC\u0644 \u0631\u0648\u0646\u062F");
+    }
+  });
+  app.post("/api/trend-forensics/runs/:id/pause", (req, res) => {
+    const run = requestPauseTrendForensicsRun(req.params.id);
+    if (!run) return badReq(res, "\u0627\u062C\u0631\u0627 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+    res.json({ run });
+  });
+  app.post("/api/trend-forensics/runs/:id/resume", (req, res) => {
+    try {
+      const prev = getTrendForensicsRun(req.params.id);
+      if (!prev) return badReq(res, "\u0627\u062C\u0631\u0627 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+      const run = startTrendForensicsRun({
+        datasetId: prev.datasetId,
+        timeframe: prev.timeframe,
+        name: prev.name,
+        rawConfig: prev.config,
+        existingRunId: prev.id
+      });
+      res.status(202).json({ run });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0627\u0632\u0633\u0631\u06AF\u06CC\u0631\u06CC \u0627\u062C\u0631\u0627");
+    }
+  });
+  app.post("/api/trend-forensics/runs/:id/cancel", (req, res) => {
+    const run = requestCancelTrendForensicsRun(req.params.id);
+    if (!run) return badReq(res, "\u0627\u062C\u0631\u0627 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+    res.json({ run });
+  });
+  app.delete("/api/trend-forensics/runs/:id", (req, res) => {
+    const ok = deleteTrendForensicsRun(req.params.id);
+    if (!ok) return badReq(res, "\u0627\u062C\u0631\u0627 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+    res.json({ ok: true });
+  });
+  app.get("/api/trend-forensics/events", (req, res) => {
+    try {
+      const runId = typeof req.query.runId === "string" ? req.query.runId : void 0;
+      const datasetId = typeof req.query.datasetId === "string" ? req.query.datasetId : void 0;
+      const dirRaw = typeof req.query.direction === "string" ? req.query.direction : void 0;
+      const direction = dirRaw === "bullish" || dirRaw === "bearish" ? dirRaw : void 0;
+      res.json({ events: listTrendEvents({ runId, datasetId, direction, limit: 300 }) });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u062F\u0631\u06CC\u0627\u0641\u062A \u0631\u0648\u06CC\u062F\u0627\u062F\u0647\u0627\u06CC \u0631\u0648\u0646\u062F", 500);
+    }
+  });
+  app.get("/api/trend-forensics/genomes", (req, res) => {
+    try {
+      const runId = typeof req.query.runId === "string" ? req.query.runId : void 0;
+      const dirRaw = typeof req.query.direction === "string" ? req.query.direction : void 0;
+      const direction = dirRaw === "bullish" || dirRaw === "bearish" ? dirRaw : void 0;
+      res.json({ genomes: listTrendGenomes({ runId, direction }) });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u062F\u0631\u06CC\u0627\u0641\u062A \u0698\u0646\u0648\u0645\u200C\u0647\u0627\u06CC \u0631\u0648\u0646\u062F", 500);
+    }
+  });
+  app.get("/api/trend-forensics/genomes/:id", (req, res) => {
+    const genome = getTrendGenome(req.params.id);
+    if (!genome) return badReq(res, "\u0698\u0646\u0648\u0645 \u0631\u0648\u0646\u062F \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+    res.json({ genome });
+  });
+  app.get("/api/trend-forensics/patterns", (req, res) => {
+    const runId = typeof req.query.runId === "string" ? req.query.runId : void 0;
+    res.json({ patterns: listTrendPatterns(runId) });
+  });
+  app.get("/api/trend-forensics/hypotheses", (_req, res) => {
+    res.json({
+      hypotheses: listTrendHypotheses(120),
+      experiments: listTrendExperiments(120)
+    });
+  });
+  app.post("/api/trend-forensics/research/propose", async (req, res) => {
+    try {
+      const runId = String(req.body?.runId ?? "").trim();
+      const mode = req.body?.mode === "gemini" ? "gemini" : "offline";
+      const run = runId ? getTrendForensicsRun(runId) : listTrendForensicsRuns(void 0, 1)[0];
+      if (!run) return badReq(res, "\u0627\u0628\u062A\u062F\u0627 \u06CC\u06A9 \u062A\u062D\u0644\u06CC\u0644 \u062A\u0627\u0631\u06CC\u062E\u0686\u0647 \u0627\u062C\u0631\u0627 \u06A9\u0646\u06CC\u062F.");
+      if (mode === "offline") {
+        const genomes = listTrendGenomes({ runId: run.id });
+        const proposed = generateOfflineHypotheses({
+          runId: run.id,
+          featureStats: run.featureStats,
+          genomes
+        });
+        upsertTrendHypotheses(proposed);
+        return res.json({ source: "offline_engine", hypotheses: proposed });
+      }
+      const topBull = run.featureStats.filter((f3) => f3.direction === "bullish" && f3.stage === "pre_trend" && f3.unavailableReason === null).sort((a, b) => Math.abs(b.cohensD ?? 0) - Math.abs(a.cohensD ?? 0)).slice(0, 6).map((f3) => ({ id: f3.featureId, label: f3.labelFa, cohensD: f3.cohensD, q: f3.fdrQValue, stab: f3.blockStabilityPct }));
+      const topBear = run.featureStats.filter((f3) => f3.direction === "bearish" && f3.stage === "pre_trend" && f3.unavailableReason === null).sort((a, b) => Math.abs(b.cohensD ?? 0) - Math.abs(a.cohensD ?? 0)).slice(0, 6).map((f3) => ({ id: f3.featureId, label: f3.labelFa, cohensD: f3.cohensD, q: f3.fdrQValue, stab: f3.blockStabilityPct }));
+      const aiHyps = await proposeTrendForensicsHypothesesWithGemini({
+        runId: run.id,
+        symbol: run.symbol,
+        timeframe: run.timeframe,
+        dataTier: run.summary?.dataTier ?? "ohlcv_only",
+        isSyntheticData: run.summary?.isSyntheticData ?? false,
+        bullishEventsCount: run.summary?.bullishEventsCount ?? 0,
+        bearishEventsCount: run.summary?.bearishEventsCount ?? 0,
+        topBullishFeatures: topBull,
+        topBearishFeatures: topBear,
+        genomesSummary: listTrendGenomes({ runId: run.id }).slice(0, 4).map((g) => ({
+          name: g.name,
+          direction: g.direction,
+          members: g.memberCount,
+          avgMovePct: g.discoveryStats.avgMovePct
+        }))
+      });
+      upsertTrendHypotheses(aiHyps);
+      res.json({ source: "gemini_ai", hypotheses: aiHyps });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u062A\u0648\u0644\u06CC\u062F \u0641\u0631\u0636\u06CC\u0647", 400);
+    }
+  });
+  app.post("/api/trend-forensics/null-market", (req, res) => {
+    try {
+      const runId = typeof req.body?.runId === "string" ? req.body.runId : void 0;
+      const run = runId ? getTrendForensicsRun(runId) : listTrendForensicsRuns(void 0, 1)[0];
+      const cfg = run ? run.config : normalizeConfig(DEFAULT_TREND_FORENSICS_CONFIG);
+      const report = runTrendNullMarketSanityCheck({
+        timeframe: run?.timeframe ?? "15m",
+        bars: 400,
+        config: cfg,
+        realFdrSurvivorsCount: run?.summary?.fdrSurvivorsCount ?? 0
+      });
+      res.json({ report });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0627\u062C\u0631\u0627\u06CC \u0622\u0632\u0645\u0648\u0646 Null-Market");
+    }
+  });
+  app.get("/api/trend-forensics/models", (req, res) => {
+    const includeArchived = req.query.includeArchived === "true";
+    res.json({ models: listTrendModels(includeArchived) });
+  });
+  app.get("/api/trend-forensics/models/:id", (req, res) => {
+    const model = getTrendModel(req.params.id);
+    if (!model) return badReq(res, "\u0645\u062F\u0644 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+    res.json({
+      model,
+      versions: listTrendModelVersions(model.id),
+      metrics: listTrendModelMetrics(model.id)
+    });
+  });
+  app.post("/api/trend-forensics/models/from-genome", (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const genomeId = String(body.genomeId ?? "").trim();
+      const genome = getTrendGenome(genomeId);
+      if (!genome) return badReq(res, "\u0698\u0646\u0648\u0645 \u0645\u0646\u0628\u0639 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+      const run = getTrendForensicsRun(genome.runId);
+      if (!run) return badReq(res, "\u0627\u062C\u0631\u0627\u06CC \u0645\u0646\u0628\u0639 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+      const ds = getDataset(run.datasetId);
+      if (!ds) return badReq(res, "\u062F\u06CC\u062A\u0627\u0633\u062A \u0645\u0646\u0628\u0639 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+      const algorithmRaw = String(body.algorithm ?? "prototype_matching");
+      const algorithm = ALLOWED_ALGORITHMS.has(algorithmRaw) ? algorithmRaw : "prototype_matching";
+      const base = loadCandles(ds.id);
+      const tfCandles = run.timeframe === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, run.timeframe);
+      const dataTier = computeDatasetDataTier(ds.exchange, computeSupplementaryFieldsSummary(base));
+      const split = createOrResetResearchSplit(ds.id, run.timeframe, tfCandles);
+      const discCandles = sliceCandlesForSplit(tfCandles, split, "discovery");
+      const valCandles = sliceCandlesForSplit(tfCandles, split, "validation");
+      const noHoldout = [...discCandles, ...valCandles];
+      const fm = buildForensicsFeatureMatrix({
+        candles: noHoldout,
+        timeframe: run.timeframe,
+        dataTier,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        exchange: ds.exchange,
+        marketType: ds.marketType
+      });
+      const events = listTrendEvents({ runId: run.id, limit: 300 });
+      const atrSeries = computeWilderAtr(noHoldout, 14);
+      const discEnd = Math.max(25, discCandles.length);
+      const controlIndices = [];
+      for (let i2 = 24; i2 < discEnd; i2 += 8) controlIndices.push(i2);
+      const artifact = buildModelArtifactFromGenome({
+        genome,
+        algorithm,
+        candles: noHoldout,
+        featureRows: fm.rows,
+        events,
+        controlIndices,
+        sequenceWindowBars: run.config.sequenceWindowBars
+      });
+      const policy = {
+        threshold: Math.max(0.25, Math.min(0.95, Number(body.threshold ?? run.config.matchingThreshold))),
+        cooldownBars: run.config.cooldownBars,
+        deduplicationBars: run.config.cooldownBars,
+        invalidationAtrMult: run.config.failureAtrStop,
+        horizonBars: run.config.forecastHorizonBars,
+        successAtrTarget: run.config.successAtrTarget,
+        failureAtrStop: run.config.failureAtrStop,
+        requireDataTier: artifact.featureIds.some((f3) => f3 === "takerImbalance1" || f3 === "takerImbalance3" || f3 === "orderflowAbsorption") ? "orderflow_native" : "any"
+      };
+      const modelId = `tm_${Date.now()}_${stableFingerprint(genome.id + algorithm).slice(0, 6)}`;
+      const modelName = String(body.name ?? `${genome.name} (${algorithm})`).trim().slice(0, 120);
+      const rawPreds = generateModelPredictions({
+        modelId,
+        modelName,
+        modelVersion: 1,
+        deploymentId: null,
+        direction: genome.direction,
+        artifact,
+        calibration: {
+          isCalibrated: false,
+          method: "none",
+          validationEce: null,
+          validationBrier: null,
+          sampleCount: 0,
+          noteFa: "\u0627\u0631\u0632\u06CC\u0627\u0628\u06CC \u0627\u0648\u0644\u06CC\u0647"
+        },
+        policy,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        timeframe: run.timeframe,
+        transferMode: "zero_shot",
+        candles: noHoldout,
+        featureRows: fm.rows,
+        atrSeries,
+        isSyntheticData: ds.exchange === "simulator",
+        startBarIdx: Math.max(25, discEnd),
+        endBarIdx: noHoldout.length - 1,
+        similarSource: genome
+      });
+      const valOutcomes = /* @__PURE__ */ new Map();
+      const valScores = [];
+      const valLabels = [];
+      for (const p of rawPreds) {
+        const o = resolveSinglePrediction({ prediction: p, candles: noHoldout, realEvents: events });
+        if (o) {
+          valOutcomes.set(p.id, o);
+          if (o.resolvedStatus === "SUCCESS" || o.resolvedStatus === "FAILED") {
+            valScores.push(p.rawScore);
+            valLabels.push(o.resolvedStatus === "SUCCESS" ? 1 : 0);
+          }
+        }
+      }
+      const calibration = fitModelCalibration(valScores, valLabels);
+      const valEvents = events.filter((e2) => e2.splitSegment === "validation");
+      const valMetrics = computePredictionMetrics({
+        modelId,
+        modelVersion: 1,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        timeframe: run.timeframe,
+        splitSegment: "validation",
+        transferMode: "in_sample",
+        predictions: rawPreds,
+        outcomesByPredictionId: valOutcomes,
+        realEvents: valEvents,
+        totalBarsInWindow: Math.max(1, valCandles.length)
+      });
+      const passedVal = valMetrics.sampleCount >= 4 && (valMetrics.predictionMetrics.precision ?? 0) >= 0.5 && (valMetrics.predictionMetrics.blockStabilityPct ?? 0) >= 50;
+      const fingerprint = computeModelFingerprint(artifact, policy);
+      const now = Date.now();
+      const model = {
+        id: modelId,
+        name: modelName,
+        descriptionFa: String(body.descriptionFa ?? genome.descriptionFa).slice(0, 400),
+        direction: genome.direction,
+        algorithm,
+        status: passedVal ? "validation_passed" : "research_candidate",
+        latestVersion: 1,
+        activeVersion: 1,
+        sourceSymbol: ds.symbol,
+        sourceTimeframe: run.timeframe,
+        sourceDataTier: dataTier,
+        sourceGenomeId: genome.id,
+        tags: [genome.direction, algorithm, ds.symbol],
+        modelFingerprint: fingerprint,
+        validationSummary: {
+          precision: valMetrics.predictionMetrics.precision,
+          recall: valMetrics.predictionMetrics.recall,
+          f1: valMetrics.predictionMetrics.f1,
+          falseAlarmsPer1000Bars: valMetrics.predictionMetrics.falseAlarmsPer1000Bars,
+          sampleCount: valMetrics.sampleCount,
+          effectiveSampleSize: valMetrics.effectiveSampleSize,
+          blockStabilityPct: valMetrics.predictionMetrics.blockStabilityPct,
+          isCalibrated: calibration.isCalibrated
+        },
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null
+      };
+      const version = {
+        id: `tmv_${modelId}_v1`,
+        modelId,
+        version: 1,
+        direction: genome.direction,
+        algorithm,
+        featureSchemaVersion: TREND_FORENSICS_SCHEMA_VERSION,
+        modelFingerprint: fingerprint,
+        artifact,
+        calibration,
+        policy,
+        sourceDatasetId: ds.id,
+        sourceSymbol: ds.symbol,
+        sourceTimeframe: run.timeframe,
+        sourceDataTier: dataTier,
+        sourceRunId: run.id,
+        sourceGenomeId: genome.id,
+        notesFa: String(body.notesFa ?? "\u0627\u06CC\u062C\u0627\u062F\u0634\u062F\u0647 \u0627\u0632 \u0698\u0646\u0648\u0645 \u0631\u0648\u0646\u062F").slice(0, 400),
+        trainingMetrics: null,
+        validationMetrics: valMetrics,
+        isImmutable: true,
+        createdAt: now
+      };
+      upsertTrendModelWithVersion(model, version);
+      saveTrendModelMetrics(valMetrics);
+      res.status(201).json({ model, version });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0630\u062E\u06CC\u0631\u0647 \u0645\u062F\u0644 \u0627\u0644\u06AF\u0648");
+    }
+  });
+  app.patch("/api/trend-forensics/models/:id", (req, res) => {
+    const model = getTrendModel(req.params.id);
+    if (!model) return badReq(res, "\u0645\u062F\u0644 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+    const body = req.body ?? {};
+    const nextStatus = typeof body.status === "string" && ALLOWED_STATUSES.has(body.status) ? body.status : model.status;
+    const updated = {
+      ...model,
+      name: typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 120) : model.name,
+      descriptionFa: typeof body.descriptionFa === "string" ? body.descriptionFa.slice(0, 400) : model.descriptionFa,
+      status: nextStatus,
+      archivedAt: body.archived === true ? Date.now() : body.archived === false ? null : model.archivedAt,
+      updatedAt: Date.now()
+    };
+    updateTrendModelMeta(updated);
+    res.json({ model: updated });
+  });
+  app.delete("/api/trend-forensics/models/:id", (req, res) => {
+    const ok = deleteTrendModel(req.params.id);
+    if (!ok) return badReq(res, "\u0645\u062F\u0644 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+    res.json({ ok: true });
+  });
+  app.post("/api/trend-forensics/apply", (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const modelId = String(body.modelId ?? "").trim();
+      const datasetId = String(body.datasetId ?? "").trim();
+      const timeframe = String(body.timeframe ?? "15m").trim();
+      const transferMode = body.transferMode === "target_calibrated" ? "target_calibrated" : "zero_shot";
+      const model = getTrendModel(modelId);
+      if (!model) return badReq(res, "\u0645\u062F\u0644 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+      const version = getTrendModelVersion(modelId, body.modelVersion ? Number(body.modelVersion) : model.activeVersion);
+      if (!version) return badReq(res, "\u0646\u0633\u062E\u0647 \u0645\u062F\u0644 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+      const ds = getDataset(datasetId);
+      if (!ds) return badReq(res, "\u062F\u06CC\u062A\u0627\u0633\u062A \u0645\u0642\u0635\u062F \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+      const base = loadCandles(ds.id);
+      const tfCandles = timeframe === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, timeframe);
+      const targetDataTier = computeDatasetDataTier(ds.exchange, computeSupplementaryFieldsSummary(base));
+      const isSyntheticData = ds.exchange === "simulator";
+      const fm = buildForensicsFeatureMatrix({
+        candles: tfCandles,
+        timeframe,
+        dataTier: targetDataTier,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        exchange: ds.exchange,
+        marketType: ds.marketType
+      });
+      const compat = checkModelCompatibility({
+        modelVersion: version,
+        targetDatasetId: ds.id,
+        targetSymbol: ds.symbol,
+        targetTimeframe: timeframe,
+        targetDataTier,
+        availableFeatures: fm.featureIds
+      });
+      compat.transferMode = transferMode;
+      if (!compat.compatible && transferMode === "zero_shot") {
+        return res.status(409).json({
+          error: "\u0646\u0627\u0633\u0627\u0632\u06AF\u0627\u0631\u06CC \u062F\u0627\u062F\u0647 \u0645\u0642\u0635\u062F \u0628\u0627 \u0645\u062F\u0644 (\u0628\u062F\u0648\u0646 \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u062C\u0639\u0644\u06CC).",
+          compatibility: compat
+        });
+      }
+      const split = createOrResetResearchSplit(ds.id, timeframe, tfCandles);
+      const evalCandles = [
+        ...sliceCandlesForSplit(tfCandles, split, "discovery"),
+        ...sliceCandlesForSplit(tfCandles, split, "validation")
+      ];
+      const evalFm = buildForensicsFeatureMatrix({
+        candles: evalCandles,
+        timeframe,
+        dataTier: targetDataTier,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        exchange: ds.exchange,
+        marketType: ds.marketType
+      });
+      const evalFmRows = evalFm.rows;
+      const atrSeries = computeWilderAtr(evalCandles, 14);
+      let policyToUse = { ...version.policy };
+      if (transferMode === "target_calibrated") {
+        const discLimit = Math.floor(evalCandles.length * 0.65);
+        const scores = [];
+        for (let i2 = 25; i2 < discLimit; i2++) {
+          scores.push(
+            scoreModelAtBar({
+              artifact: version.artifact,
+              rawFeatures: evalFmRows[i2],
+              candles: evalCandles,
+              barIdx: i2
+            })
+          );
+        }
+        scores.sort((a, b) => a - b);
+        if (scores.length > 20) {
+          const q92 = scores[Math.floor(scores.length * 0.92)];
+          policyToUse.threshold = Number(Math.max(0.3, Math.min(0.95, q92)).toFixed(3));
+        }
+      }
+      const depId = `dep_${modelId}_v${version.version}_${ds.id}_${timeframe}_${transferMode}`;
+      upsertTrendDeployment({
+        id: depId,
+        modelId,
+        modelVersion: version.version,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        timeframe,
+        transferMode,
+        compatibility: compat,
+        active: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      });
+      const genome = model.sourceGenomeId ? getTrendGenome(model.sourceGenomeId) : null;
+      const preds = generateModelPredictions({
+        modelId,
+        modelName: model.name,
+        modelVersion: version.version,
+        deploymentId: depId,
+        direction: model.direction,
+        artifact: version.artifact,
+        calibration: version.calibration,
+        policy: policyToUse,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        timeframe,
+        transferMode,
+        candles: evalCandles,
+        featureRows: evalFmRows,
+        atrSeries,
+        isSyntheticData,
+        similarSource: genome
+      });
+      const insertedCount = insertTrendPredictions(preds);
+      const resolveStats = resolvePendingTrendPredictionsForDataset(ds.id);
+      const allPreds = listTrendPredictions({ datasetId: ds.id, modelId, limit: 400 }).filter(
+        (p) => p.modelVersion === version.version
+      );
+      const outs = new Map(listTrendOutcomes(allPreds.map((p) => p.id)).map((o) => [o.predictionId, o]));
+      const events = listTrendEvents({ datasetId: ds.id, limit: 300 });
+      const metrics = computePredictionMetrics({
+        modelId,
+        modelVersion: version.version,
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        timeframe,
+        splitSegment: ds.symbol === model.sourceSymbol ? "validation" : "cross_symbol",
+        transferMode,
+        predictions: allPreds,
+        outcomesByPredictionId: outs,
+        realEvents: events,
+        totalBarsInWindow: evalCandles.length
+      });
+      saveTrendModelMetrics(metrics);
+      const overlay = buildTrendForecastOverlayData({
+        labelFa: `${model.name} (${ds.symbol} ${timeframe})`,
+        symbol: ds.symbol,
+        timeframe,
+        isSyntheticData,
+        predictions: allPreds,
+        outcomesByPredictionId: outs,
+        events,
+        genomes: genome ? [genome] : []
+      });
+      res.json({
+        compatibility: compat,
+        insertedPredictions: insertedCount,
+        resolvedCount: resolveStats.resolvedCount,
+        metrics,
+        overlay
+      });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0627\u062C\u0631\u0627\u06CC \u0645\u062F\u0644 \u0631\u0648\u06CC \u0646\u0645\u0627\u062F \u0645\u0642\u0635\u062F");
+    }
+  });
+  app.get("/api/trend-forensics/deployments", (req, res) => {
+    const datasetId = typeof req.query.datasetId === "string" ? req.query.datasetId : void 0;
+    res.json({ deployments: listTrendDeployments(datasetId) });
+  });
+  app.get("/api/trend-forensics/predictions", (req, res) => {
+    const datasetId = typeof req.query.datasetId === "string" ? req.query.datasetId : void 0;
+    const modelId = typeof req.query.modelId === "string" ? req.query.modelId : void 0;
+    const status = typeof req.query.status === "string" && req.query.status !== "ALL" ? req.query.status : void 0;
+    const predictions = listTrendPredictions({ datasetId, modelId, status, limit: 300 });
+    const outcomes = listTrendOutcomes(predictions.map((p) => p.id));
+    const outcomesByPredictionId = Object.fromEntries(outcomes.map((o) => [o.predictionId, o]));
+    res.json({ predictions, outcomesByPredictionId });
+  });
+  app.post("/api/trend-forensics/resolve", (req, res) => {
+    try {
+      const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId : void 0;
+      const stats = resolvePendingTrendPredictionsForDataset(datasetId);
+      res.json(stats);
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u062D\u0644\u200C\u0648\u0641\u0635\u0644 \u0646\u062A\u0627\u06CC\u062C \u067E\u06CC\u0634\u200C\u0628\u06CC\u0646\u06CC");
+    }
+  });
+  app.get("/api/trend-forensics/metrics", (req, res) => {
+    const modelId = typeof req.query.modelId === "string" ? req.query.modelId : void 0;
+    res.json({ metrics: listTrendModelMetrics(modelId) });
+  });
+  app.get("/api/trend-forensics/overlay", (req, res) => {
+    try {
+      const datasetId = String(req.query.datasetId ?? "").trim();
+      const timeframe = String(req.query.timeframe ?? "15m").trim();
+      const modelId = typeof req.query.modelId === "string" && req.query.modelId !== "all" ? req.query.modelId : void 0;
+      const ds = getDataset(datasetId);
+      if (!ds) return badReq(res, "\u062F\u06CC\u062A\u0627\u0633\u062A \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+      const predictions = listTrendPredictions({ datasetId, modelId, limit: 300 });
+      const outcomes = new Map(listTrendOutcomes(predictions.map((p) => p.id)).map((o) => [o.predictionId, o]));
+      const events = listTrendEvents({ datasetId, limit: 250 });
+      const genomes = listTrendGenomes({});
+      const overlay = buildTrendForecastOverlayData({
+        labelFa: `\u067E\u06CC\u0634\u200C\u0628\u06CC\u0646\u06CC \u0631\u0648\u0646\u062F ${ds.symbol} (${timeframe})`,
+        symbol: ds.symbol,
+        timeframe,
+        isSyntheticData: ds.exchange === "simulator",
+        predictions,
+        outcomesByPredictionId: outcomes,
+        events,
+        genomes
+      });
+      res.json({ overlay });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0633\u0627\u062E\u062A \u0644\u0627\u06CC\u0647 \u0646\u0645\u0648\u062F\u0627\u0631");
+    }
+  });
+  app.post("/api/trend-forensics/optimizer", (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const datasetId = String(body.datasetId ?? "").trim();
+      const timeframe = String(body.timeframe ?? "15m").trim();
+      const ds = getDataset(datasetId);
+      if (!ds) return badReq(res, "\u062F\u06CC\u062A\u0627\u0633\u062A \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+      const base = loadCandles(ds.id);
+      const tfCandles = timeframe === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, timeframe);
+      const dataTier = computeDatasetDataTier(ds.exchange, computeSupplementaryFieldsSummary(base));
+      const split = createOrResetResearchSplit(ds.id, timeframe, tfCandles);
+      const noHoldout = [
+        ...sliceCandlesForSplit(tfCandles, split, "discovery"),
+        ...sliceCandlesForSplit(tfCandles, split, "validation")
+      ];
+      const result = runTrendForensicsOptimizer({
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        timeframe,
+        dataTier,
+        candlesNoHoldout: noHoldout,
+        baseConfig: normalizeConfig(body.config),
+        budget: Number(body.budget ?? 10)
+      });
+      res.json({ result });
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0627\u062C\u0631\u0627\u06CC \u0628\u0647\u06CC\u0646\u0647\u200C\u0633\u0627\u0632 \u0631\u0648\u0646\u062F");
+    }
+  });
+  app.post("/api/trend-forensics/knowledge-adapter", (req, res) => {
+    try {
+      const enabled = req.body?.enabled === true;
+      const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId : "";
+      const timeframe = typeof req.body?.timeframe === "string" ? req.body.timeframe : "15m";
+      const models = listTrendModels(false);
+      const versionsByModelId = /* @__PURE__ */ new Map();
+      for (const m2 of models) {
+        const v = getTrendModelVersion(m2.id, m2.activeVersion);
+        if (v) versionsByModelId.set(m2.id, v);
+      }
+      if (!enabled || !datasetId) {
+        return res.json(
+          buildTrendKnowledgeSignals({
+            enabled: false,
+            models,
+            versionsByModelId,
+            candles: [],
+            featureRows: []
+          })
+        );
+      }
+      const ds = getDataset(datasetId);
+      if (!ds) return badReq(res, "\u062F\u06CC\u062A\u0627\u0633\u062A \u06CC\u0627\u0641\u062A \u0646\u0634\u062F", 404);
+      const base = loadCandles(ds.id);
+      const tfCandles = timeframe === ds.baseTimeframe ? base : aggregateCandles(base, ds.baseTimeframe, timeframe);
+      const fm = buildForensicsFeatureMatrix({
+        candles: tfCandles,
+        timeframe,
+        dataTier: computeDatasetDataTier(ds.exchange, computeSupplementaryFieldsSummary(base)),
+        datasetId: ds.id,
+        symbol: ds.symbol,
+        exchange: ds.exchange,
+        marketType: ds.marketType
+      });
+      const lastIndices = tfCandles.length > 0 ? [tfCandles.length - 1] : [];
+      res.json(
+        buildTrendKnowledgeSignals({
+          enabled: true,
+          models,
+          versionsByModelId,
+          candles: tfCandles,
+          featureRows: fm.rows,
+          barIndices: lastIndices
+        })
+      );
+    } catch (err) {
+      badReq(res, err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0622\u062F\u0627\u067E\u062A\u0648\u0631 \u062F\u0627\u0646\u0634 \u0631\u0648\u0646\u062F");
+    }
+  });
+}
+
 // server/ingestion.ts
 var activeRunners = /* @__PURE__ */ new Map();
 var activeDatasetJobs = /* @__PURE__ */ new Map();
@@ -93266,6 +98967,10 @@ async function runJobLoop(jobId, options = {}) {
                 merged.duplicatesRemoved
               );
             });
+            try {
+              resolvePendingTrendPredictionsForDataset(job.datasetId);
+            } catch {
+            }
             const lastBatchOpen = boundedRaw[boundedRaw.length - 1].openTime;
             const stepAfterBatch = addTimeframeStep(batchEnd, job.timeframe, 1);
             const stepAfterLast = addTimeframeStep(lastBatchOpen, job.timeframe, 1);
@@ -93455,6 +99160,11 @@ function getAggregatedSeriesCached(datasetId, version, baseTimeframe, targetTime
 async function startServer() {
   await initializeIngestionStore();
   recoverOrphanedDiscoverySessions();
+  recoverOrphanedTrendForensicsRuns();
+  try {
+    resolvePendingTrendPredictionsForDataset();
+  } catch {
+  }
   const isOfflineApp = process.env.CHART_VIEW_OFFLINE === "1";
   const bindHost = process.env.CHART_VIEW_HOST?.trim() || (isOfflineApp ? "127.0.0.1" : "0.0.0.0");
   const port = Number(process.env.PORT || (isOfflineApp ? 3131 : 3e3));
@@ -94140,6 +99850,7 @@ async function startServer() {
   registerResearchRoutes(app);
   registerDiscoveryRoutes(app);
   registerAdaptiveRoutes(app);
+  registerTrendForensicsRoutes(app);
   app.use("/api", (err, _req, res, _next) => {
     handleRouteError(res, err, "\u062E\u0637\u0627\u06CC \u062F\u0627\u062E\u0644\u06CC \u0633\u0631\u0648\u0631", 500);
   });

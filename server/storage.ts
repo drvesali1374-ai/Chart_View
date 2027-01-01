@@ -33,6 +33,12 @@ import {
   listAdaptiveRuns,
 } from './adaptiveStore';
 import {
+  clearTrendForensicsTablesForReplace,
+  exportTrendForensicsBackupSlice,
+  restoreTrendForensicsBackupSlice,
+  type TrendForensicsBackupSlice,
+} from './trendForensicsStore';
+import {
   computeQualitySummary,
   detectDataGaps,
   normalizeAndValidateCandles,
@@ -998,6 +1004,7 @@ const WORKSPACE_STATE_KEYS = [
   'chartWorkspace',
   'dataManager',
   'adaptiveWorkspace',
+  'trendForensicsWorkspace',
 ] as const;
 
 export function getWorkspaceState(): WorkspacePersistedState {
@@ -1046,7 +1053,8 @@ export function patchWorkspaceState(patch: WorkspacePersistedState): WorkspacePe
         (key === 'strategyWorkspace' ||
           key === 'chartWorkspace' ||
           key === 'dataManager' ||
-          key === 'adaptiveWorkspace') &&
+          key === 'adaptiveWorkspace' ||
+          key === 'trendForensicsWorkspace') &&
         val &&
         typeof val === 'object'
       ) {
@@ -1289,6 +1297,7 @@ export interface FullBackupPackage {
   optimizationRuns?: GeneralOptimizationRun[];
   adaptiveRuns?: AdaptiveRunResult[];
   adaptiveOptimizations?: AdaptiveOptimizationResult[];
+  trendForensics?: TrendForensicsBackupSlice;
 }
 
 export interface LocalBackupFileEntry {
@@ -1697,6 +1706,7 @@ export function exportFullBackup(): FullBackupPackage {
     optimizationRuns: listOptimizationRuns(undefined, 150),
     adaptiveRuns: listAdaptiveRuns(100),
     adaptiveOptimizations: listAdaptiveOptimizations(100),
+    trendForensics: exportTrendForensicsBackupSlice(),
   };
 }
 
@@ -1819,6 +1829,7 @@ export function importFullBackup(
       // Preserve holdout_access_logs monotonically — NEVER erase audit logs on restore!
     });
     candlesCache.clear();
+    clearTrendForensicsTablesForReplace();
   }
 
   const normalizedPresets: StrategyPreset[] = (Array.isArray(bkp.presets) ? bkp.presets : [])
@@ -2221,6 +2232,10 @@ export function importFullBackup(
     warnings.push(
       `برای حفظ اعتبار علمی، وضعیت مصرف‌شده (CONSUMED) در ${preservedConsumedCount} تقسیم‌بندی Holdout حفظ شد.`
     );
+  }
+
+  if (bkp.trendForensics) {
+    restoreTrendForensicsBackupSlice(bkp.trendForensics);
   }
 
   if (processedDatasets.length > 0) {
